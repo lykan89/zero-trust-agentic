@@ -107,17 +107,20 @@ jobs:
           key: fastembed-${{ hashFiles('manifests/release.json') }}
 
       - name: Wait until the services answer
+        # vault-init configures Vault and exits; it restarts until Postgres accepts its login, so wait for
+        # "exited 0" (docker compose wait only sees containers that are still running).
         run: |
-          docker compose wait vault-init
           for i in $(seq 1 90); do
-            docker compose exec -T postgres pg_isready -U app -d zta >/dev/null 2>&1 \
+            [ "$(docker compose ps -a --format '{{.State}} {{.ExitCode}}' vault-init)" = "exited 0" ] \
+              && docker compose exec -T postgres pg_isready -U app -d zta >/dev/null 2>&1 \
               && curl -fsS http://127.0.0.1:8181/health >/dev/null \
               && curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null \
               && curl -fsS http://127.0.0.1:8180/realms/zta/.well-known/openid-configuration >/dev/null \
               && { echo "services up after $((i * 2)) s"; exit 0; }
             sleep 2
           done
-          docker compose ps
+          docker compose ps -a
+          docker compose logs --no-color --tail=50 vault-init
           exit 1
 
       - name: Check every setting
