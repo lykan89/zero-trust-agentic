@@ -1,6 +1,6 @@
 # Pull-request pipeline (build guide day 14, CHECKLIST "Finish"). Every pull request and every push to main runs:
 #   policy   - OPA's own unit tests for policy/ (docker compose run --rm opa test /policy -v)
-#   secrets  - gitleaks over the whole git history
+#   secrets  - gitleaks over the whole git history (reviewed false positives: .gitleaks.toml)
 #   trivy    - Trivy on the repository: known-vulnerable packages, secrets, misconfigurations
 #   tests    - the full pytest suite (attack tests included) against the real services from docker-compose.yml,
 #              then the signed release manifest check (python -m services.integrity verify)
@@ -52,7 +52,7 @@ jobs:
         run: >-
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro"
           zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-          git /repo --redact --verbose --no-banner
+          git /repo --config /repo/.gitleaks.toml --redact --verbose --no-banner
 
   trivy:
     name: Trivy (dependencies, secrets, config)
