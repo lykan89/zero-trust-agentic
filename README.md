@@ -200,6 +200,9 @@ the sign-in tests skip; without the downloaded reranker model its tests skip. `t
 scripted model, so the suite never calls a paid API. The policy's own unit tests:
 `docker compose run --rm opa test /policy -v` (41). Attack tests and what each proves: tests/attacks/README.md.
 
+CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
+`main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
+
 ## Sign in and tokens (iteration 1; Keycloak since 2026-12-18)
 
 ```

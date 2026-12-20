@@ -235,6 +235,10 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 ## Finish: cloud, CI and proof (from the build guide, weeks 3 and 4)
 
 - [ ] PR pipeline: actions pinned by SHA, least permissions, SonarQube Cloud Free
+      - [x] ~~Started 2026-12-20 (.github/workflows/ci.yml): actions pinned by SHA, no token permissions beyond
+            read, OPA unit tests, gitleaks over the full history, Trivy (packages, secrets, config), pytest against
+            the compose services, signed-manifest check; Dependabot for the action pins~~
+      - [ ] Semgrep rules and the attack-gate script (hand-written), SonarQube Cloud, branch protection on main
 - [ ] Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
 - [ ] AWS foundation and deploy of the same system
 - [ ] Network and runtime: Cilium policies, Falco rules, kill-switch runbook
