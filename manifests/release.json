@@ -1,0 +1,65 @@
+{
+  "agent_tools": {
+    "kb_search": "07f6074aa97f93bdf334aa89a00085f15c2e17b1d517ce54823b9c5ac8f4926c",
+    "research": "1b8e57614abc33e4c92d2fc20f5178385d4004dc6a9f2fe631661abeedc30dd8",
+    "run_python": "587c2038092597f7e8b6e29dbe14ab7b0aef443c27e290587575515905d72a6a",
+    "send_email": "1f1440f6e046f920a39b15495968d00b4bc4b50f885fb6a73dd9ab68c7510883",
+    "ticket_read": "9cad81822e17c7b03c95d0b3814475ed99c6cd6825facfc601fd893a9f213db0"
+  },
+  "agents": {
+    "kb-researcher": {
+      "card_sha256": "a538e7730bd3590eb3a98d96480c3f0ad9461b11085c06b9e7c275ceebc30e73",
+      "url": "http://127.0.0.1:8520/a2a"
+    },
+    "support-assistant": {
+      "card_sha256": "7b8693fd350045e0a8ce9e4f2365a363b09cb73ac76e6049aa11d070fe049468",
+      "url": "http://localhost:8500/a2a"
+    }
+  },
+  "format": 1,
+  "mcp_tools": {
+    "code-runner": {
+      "run_python": "b82c27067af83c2aa4f09bec0d4296ef866084242b4e61afe7531664ab800f80"
+    },
+    "email": {
+      "send_email": "fe54a370eb051793016f8d8c3a785b01e4b33207df98a4cab7702cc464817827"
+    },
+    "kb-search": {
+      "kb_search": "557fb1b53e22aeca4c50955ac133ee4e3bf783449eafcad7fdf02afd1d950805"
+    },
+    "tickets": {
+      "ticket_read": "fb2d89bb1fcf128b08666b3baf58604e377ade63e42b6cf0cb26de526b35a943"
+    }
+  },
+  "models": {
+    "BAAI/bge-small-en-v1.5": {
+      "files": {
+        "config.json": "13582bcf2effc85b7bf3d3f5532e686bc1c9ce86bb009d10f0ec33cbe92299dd",
+        "model_optimized.onnx": "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431",
+        "special_tokens_map.json": "5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a",
+        "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+        "tokenizer_config.json": "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53"
+      },
+      "revision": "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+      "source": "Qdrant/bge-small-en-v1.5-onnx-Q"
+    },
+    "Xenova/ms-marco-MiniLM-L-6-v2": {
+      "files": {
+        "config.json": "d827779a72d27ae68cf878a6fc2e954542663fe21ca515d9f4783fc96be2d37e",
+        "onnx/model.onnx": "c623d0bcb99f4622beb413eaef00cfbe5db20df9f1dd982da4b4f26022881870",
+        "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+        "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+        "tokenizer_config.json": "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53"
+      },
+      "revision": "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+      "source": "Xenova/ms-marco-MiniLM-L-6-v2"
+    }
+  },
+  "note": "Signed release manifest. Do not edit: change the code, then run python -m services.integrity sign.",
+  "prompts": {
+    "a2a.researcher": "6e4683eb2fdbc5dffcb0b088f0412ed7ff8b5d499bf43f3532c33e280fcf7c2c",
+    "plan.planner": "87add74210aaeb639e1d94c4cbea5e409b0f850512c79808e053a93fc157b07c",
+    "plan.quarantine": "f76d2ab4d3ea136b6b9bf7b878ad9114f979003072fa4be1fa09f4488dc43afa",
+    "react.system": "f18c11746994bb8e61f7d9ed8e9deb1e49364df561979a4e8c5cf73724e4a91e"
+  }
+}

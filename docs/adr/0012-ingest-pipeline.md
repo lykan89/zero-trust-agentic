@@ -1,0 +1,33 @@
+# ADR 0012: Flow 2: uploaded documents are cleaned, screened and can be quarantined
+
+Status: accepted (2026-12-17, Plan gap)
+
+## Context
+
+Anyone employed can add documents; a PDF can carry instructions in white, tiny or off-page text, a Markdown
+file in comments, any file in zero-width or tag characters.
+
+## Decision
+
+- `POST /documents` (OPA rule `upload`: role per section, kinds pdf/docx/markdown, 20 MB). Sniff the real
+  type (HTML/SVG/XML refused, macros refused, zip-bomb guard).
+- Cleaning drops hidden PDF text (colour vs background, size, position), hidden DOCX runs, comments and
+  hidden HTML in Markdown, after NFKC; strips zero-width, bidi, tag and control characters. Counts are findings.
+- PII masked (tenant's own addresses kept), chunked (260 words, 40 overlap), each chunk scored for injection;
+  above the tier's threshold (public_upload 0.5, internal 0.8) it is quarantined for a manager.
+- Written by its own login `zta_ingest` (INSERT/DELETE only, RLS WITH CHECK); trust tier stored per chunk.
+
+## Why
+
+Cleaning removes what a person cannot see; quarantine catches what is visible but instruction-like.
+
+## Consequences
+
+Reviewers see masked text (`<EMAIL_ADDRESS>`) in quarantine (break-it B-14). The uploader sees, per chunk,
+the start of each searchable chunk after masking and, for a held chunk, only its score, threshold and the
+signals that fired, never its text (Streamlit "Upload documents" page, 2026-12-17). The score is a heuristic:
+plan mode and taint labels still stand behind it.
+
+## Where
+
+services/ingest/, seed/011_ingest.sql, tests/attacks/test_ingest_poisoning.py

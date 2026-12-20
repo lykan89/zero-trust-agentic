@@ -1,0 +1,64 @@
+{
+  "capabilities": {
+    "extendedAgentCard": false,
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "text/plain"
+  ],
+  "description": "Answers support questions for one organisation: knowledge base, tickets, approved email. Acts only for the person whose access token it gets.",
+  "name": "support-assistant",
+  "provider": {
+    "organization": "zero-trust-agentic",
+    "url": "http://localhost:8500"
+  },
+  "securityRequirements": [
+    {
+      "schemes": {
+        "bearer": {
+          "list": []
+        }
+      }
+    }
+  ],
+  "securitySchemes": {
+    "bearer": {
+      "httpAuthSecurityScheme": {
+        "bearerFormat": "JWT",
+        "description": "An Ed25519 JWT from this deployment's token service with aud zta-api.",
+        "scheme": "Bearer"
+      }
+    }
+  },
+  "signatures": [
+    {
+      "protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiIwNjIyNmFkMzEyY2JjZDExIn0",
+      "signature": "0a0QSB7v6pN270JzxC-Ij33mze56aHWCbUzJBUsEho7cqPn4u5vboZASisAC5TXNfcDIP3uQOIuxOdv5V3R1Cw"
+    }
+  ],
+  "skills": [
+    {
+      "description": "Answer a question about the organisation's tickets and knowledge base.",
+      "examples": [
+        "How long do refunds take?"
+      ],
+      "id": "support",
+      "name": "Support questions",
+      "tags": [
+        "support"
+      ]
+    }
+  ],
+  "supportedInterfaces": [
+    {
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0",
+      "url": "http://localhost:8500/a2a"
+    }
+  ],
+  "version": "8.0.0"
+}

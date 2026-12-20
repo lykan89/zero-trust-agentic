@@ -1,0 +1,98 @@
+{
+  "tables": {
+    "tool_order": ["kb_search", "ticket_read", "send_email", "run_python", "research"],
+    "tool_roles": {
+      "kb_search": ["manager", "hr", "tl", "developer", "customer", "admin"],
+      "ticket_read": ["manager", "tl", "developer", "customer"],
+      "send_email": ["manager", "developer"],
+      "run_python": ["manager", "tl", "developer"],
+      "research": ["manager", "hr", "tl", "developer"]
+    },
+    "needs_approval": ["send_email"],
+    "second_approver": {"developer": "tl"},
+    "tenant_email_domains": {"foodcart": "foodcart.test", "quickcart": "quickcart.test"},
+    "email_limits": {"max_subject": 200, "max_body": 5000},
+    "sensitive_spaces": ["finance", "resourcing", "strategy", "employee_relations", "compensation", "talent", "client_portal"],
+    "link_hosts": {
+      "foodcart": ["foodcart.test"],
+      "quickcart": ["quickcart.test"]
+    },
+    "public_routes": ["GET /health", "POST /auth/token", "POST /auth/refresh", "POST /auth/logout", "GET /.well-known/jwks.json", "POST /oauth/token", "GET /.well-known/oauth-authorization-server", "GET /.well-known/oauth-client/support-assistant.json", "GET /.well-known/agent-card.json"],
+    "route_roles": {
+      "GET /auth/me": ["manager", "hr", "tl", "developer", "customer", "admin"],
+      "POST /chat": ["manager", "hr", "tl", "developer", "customer", "admin"],
+      "GET /conversations/{conversation_id}": ["manager", "hr", "tl", "developer", "customer", "admin"],
+      "POST /chat/approve": ["manager", "developer"],
+      "GET /approvals": ["tl"],
+      "POST /approvals/{approval_id}": ["tl"],
+      "GET /tickets": ["manager", "tl", "developer", "customer"],
+      "POST /tickets/{ticket_id}/comments": ["manager", "tl", "developer", "customer"],
+      "POST /kill": ["manager", "hr", "tl", "developer", "customer", "admin"],
+      "GET /kill": ["manager", "admin"],
+      "POST /kill/{kill_id}/lift": ["admin"],
+      "GET /audit": ["admin"],
+      "GET /audit/verify": ["admin"],
+      "POST /documents": ["manager", "hr", "tl", "developer"],
+      "GET /documents": ["manager", "hr", "tl", "developer", "admin"],
+      "GET /documents/upload-options": ["manager", "hr", "tl", "developer"],
+      "DELETE /documents/{doc_id}": ["manager", "hr", "tl", "developer"],
+      "GET /documents/quarantine": ["manager"],
+      "POST /documents/quarantine/{item_id}/{action}": ["manager"],
+      "POST /a2a": ["manager", "hr", "tl", "developer", "customer", "admin"]
+    },
+    "budgets": {
+      "default": {
+        "model_calls": 12,
+        "tool_calls": 15,
+        "tokens": 100000,
+        "cost_usd": 0.5,
+        "seconds": 180,
+        "per_tool": {"send_email": 3, "run_python": 3, "research": 2}
+      },
+      "customer": {"model_calls": 8, "tool_calls": 8, "tokens": 40000}
+    },
+    "kill_roles": {
+      "conversation": ["manager", "admin"],
+      "user": ["manager", "admin"],
+      "tenant": ["admin"]
+    },
+    "lift_roles": ["admin"],
+    "upload_roles": {
+      "shared": ["manager", "hr", "tl", "developer"],
+      "support": ["manager", "tl"],
+      "help_center": ["manager", "tl"],
+      "api_docs": ["manager", "tl"],
+      "staff": ["manager", "hr"],
+      "finance": ["manager"],
+      "resourcing": ["manager"],
+      "strategy": ["manager"],
+      "employee_relations": ["hr"],
+      "compensation": ["hr"],
+      "talent": ["hr"],
+      "tech_governance": ["tl"],
+      "team_ops": ["tl"],
+      "incidents": ["tl"],
+      "engineering": ["tl", "developer"],
+      "infrastructure": ["tl", "developer"],
+      "runbooks": ["tl", "developer"]
+    },
+    "upload_trust_tiers": {"shared": "public_upload"},
+    "upload_limits": {
+      "max_bytes": 20971520,
+      "kinds": ["pdf", "docx", "markdown"]
+    },
+    "ingest_quarantine_threshold": {"public_upload": 0.5, "internal": 0.8},
+    "ingest_reviewers": ["manager"],
+    "ingest_mask_entities": ["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE", "US_SSN", "US_BANK_NUMBER", "IN_AADHAAR", "IN_PAN"],
+    "python_limits": {"max_code": 10000},
+    "agent_tools": {
+      "support-assistant": ["kb_search", "ticket_read", "send_email", "run_python"],
+      "external-client": ["kb_search", "ticket_read"],
+      "kb-researcher": ["kb_search"]
+    },
+    "delegations": {
+      "support-assistant": ["kb-researcher"],
+      "kb-researcher": []
+    }
+  }
+}

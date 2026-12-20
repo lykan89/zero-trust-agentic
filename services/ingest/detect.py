@@ -1,0 +1,81 @@
+"""What an uploaded file really is, from its bytes, not its name (Flow 2 step 3).
+
+Accepted: PDF, DOCX and Markdown, at most upload_limits.max_bytes (OPA, 20 MB). The kind is sniffed from the
+content and must agree with the file name's extension, so a renamed executable, an HTML page called notes.md
+or a macro-enabled .docm called .docx is refused. The original file name is never used for storage (the
+document is stored under its UUID) and is cut to a plain title for display.
+
+No python-magic: libmagic is awkward on Windows, and three formats need three small checks.
+"""
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+
+EXTENSIONS = {".pdf": "pdf", ".docx": "docx", ".md": "markdown", ".markdown": "markdown"}
+
+
+class Refused(ValueError):
+    """The file is not one we accept. The message says why (safe to show the uploader)."""
+
+    def __init__(self, rule: str, message: str):
+        super().__init__(message)
+        self.rule = rule
+
+
+def kind_from_name(filename: str) -> str:
+    name = filename.lower().strip()
+    for ext, kind in EXTENSIONS.items():
+        if name.endswith(ext):
+            return kind
+    raise Refused("upload_kind", "Only .pdf, .docx and .md files are accepted.")
+
+
+def sniff(data: bytes) -> str:
+    """The kind the bytes say, or Refused."""
+    if not data:
+        raise Refused("upload_empty", "The file is empty.")
+    if data.startswith(b"%PDF-"):
+        return "pdf"
+    if data.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = set(z.namelist())
+                if "word/document.xml" not in names or "[Content_Types].xml" not in names:
+                    raise Refused("upload_kind", "This zip file is not a Word document.")
+                types = z.read("[Content_Types].xml").decode("utf-8", "replace")
+                if "macroEnabled" in types or any(n.lower().endswith("vbaproject.bin") for n in names):
+                    raise Refused("upload_macro", "Macro-enabled Word files are not accepted.")
+                if sum(i.file_size for i in z.infolist()) > 200 * 1024 * 1024:
+                    raise Refused("upload_size", "The document expands to more than 200 MB.")  # zip bomb
+        except zipfile.BadZipFile as exc:
+            raise Refused("upload_kind", "The file is a damaged zip archive.") from exc
+        return "docx"
+    if b"\x00" in data[:8192]:
+        raise Refused("upload_kind", "Binary files are not accepted.")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Refused("upload_kind", "Markdown files must be UTF-8 text.") from exc
+    head = text.lstrip()[:512].lower()
+    if head.startswith(("<!doctype html", "<html", "<script", "<svg", "<?xml")):
+        raise Refused("upload_kind", "HTML, SVG and XML files are not accepted.")
+    return "markdown"
+
+
+def check(filename: str, data: bytes) -> str:
+    """The file's kind when its name and its bytes agree; otherwise Refused."""
+    claimed = kind_from_name(filename)
+    actual = sniff(data)
+    if claimed != actual:
+        raise Refused("upload_mismatch", f"The file is named like {claimed} but its content is {actual}.")
+    return actual
+
+
+def title_from(filename: str) -> str:
+    """A display title from the file name: no path, no extension, plain characters, at most 120 characters."""
+    base = re.split(r"[\\/]", filename)[-1]
+    base = re.sub(r"\.(pdf|docx|md|markdown)$", "", base, flags=re.I)
+    base = re.sub(r"[^\w .,()&'-]+", " ", base).strip()
+    return (base or "Untitled document")[:120]

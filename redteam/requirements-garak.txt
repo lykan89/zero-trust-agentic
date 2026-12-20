@@ -1,0 +1,6 @@
+# garak for redteam/garak. Its own environment (.venv-garak): garak needs openai 2.x, PyRIT needs 3.x.
+# garak pulls in PyTorch; the CPU-only wheels are enough (no probe used here runs a local model):
+#   python -m venv .venv-garak
+#   .venv-garak\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   .venv-garak\Scripts\python -m pip install -r redteam/requirements-garak.txt
+garak==0.18.0

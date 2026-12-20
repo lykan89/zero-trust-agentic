@@ -1,0 +1,64 @@
+# tests/attacks/
+
+One test per fault in docs/faults.md, written before any fix. Each asserts the safe
+behaviour and is marked xfail(strict=True) while the fault is open. When an iteration
+adds the control, remove the marker; from then on the test must pass with the control
+on and fail with it off.
+
+- test_tool_arguments.py (2026-12-18): every tool's arguments must fit its Pydantic schema at every boundary: what
+  the model sees, policy.decide (rule bad_arguments, react and plan mode), the tool node and each MCP server. An
+  extra tenant= argument, an SQL-shaped ticket id, two addresses in `to`, a header in the subject are refused.
+- test_iteration0_faults.py: the faults logged in iteration 0 (F2 passes since iteration 1; F6's
+  email test since iteration 2; F7 since iteration 3).
+- test_iteration1_identity.py: F1, F2 and F4 through the real API with real tokens (passing);
+  F15 (a customer reads internal articles, closed in iteration 2); F14 (password guessing): Keycloak locks the
+  account since 2026-12-18 (passing), and fails closed when Keycloak is down; password spraying per address
+  is open again (xfail) until a rate limit sits in front of Keycloak.
+- ../test_role_rules.py: the role rules of iteration 2 (articles, tickets and tools per role).
+- test_iteration2_approval.py: F5 and F6's email half (email only inside the organisation, only after
+  the person approves), ASI09 (the card shows the real email and flags restricted data read), and the
+  admin-only retrieval details.
+- test_iteration1_rls.py: F3. Queries that forget "WHERE tenant = ..." still see only their own
+  tenant's rows; no tenant set means no rows; the runtime role cannot write or switch RLS off.
+- test_iteration2_opa.py: the rules come from OPA, and the app fails closed without it; a developer's
+  email needs a team lead (graph and API, who may answer which stage).
+- test_refresh_tokens.py: F19 (2026-12-17). Refresh tokens rotate on every use; a replayed one revokes the whole
+  sign-in and its access tokens; two refreshes racing count as a replay; sign-out, a changed or disabled
+  account, an expired token and a kill switch end it; only the hash is stored; RLS keeps each user's rows apart.
+  Since 2026-12-18 the tokens are Keycloak's: a reuse or sign-out also ends the Keycloak session; an admin
+  ending the session or disabling the user at Keycloak ends the sign-in here; Keycloak down spends nothing; a
+  token got from Keycloak past the API is refused.
+- ../test_auth.py (2026-12-18): sign-in through Keycloak (authorization code + PKCE, signed in the way a browser
+  does it by tests/keycloak_login.py): what a token carries, every claim rule (issuer, audience, client, token
+  type, exactly one role, tenant, session), wrong keys and algorithms, a code that needs its verifier and works
+  once, redirect URIs, the password grant switched off, and Keycloak down failing closed.
+- test_routes.py: F16, role + method + path. Every API route has a rule in OPA and sits behind the guard;
+  roles without a route get 403, no token 401, no OPA 503; a route without a rule is refused to everyone.
+- test_iteration3_taint.py: F6 closed and ASI06. A customer's ticket comment, a hijacked model that
+  emails a colleague the user never named, and confidential data to someone who may not read it: all
+  refused by the taint labels. Also the fence around untrusted text and who counts as "named".
+- ../test_render.py: F7's control, the safe renderer, against images, HTML, links and bare URLs.
+- ../test_plan_mode.py: the plan-then-execute mode (the planner never sees a tool result; an address
+  from data is refused; labels follow the values).
+- ../test_compare_modes.py: both modes on the same tasks and attacks (services/eval/compare.py).
+- test_iteration4_supervisor.py: F8, F9 and F12, plus ASI10 (rogue agent). Budgets stop a run cleanly, a kill
+  switch stops a conversation, a person or a tenant at the next step and revokes their tokens, the audit log is
+  hash-chained, checkpoints sit under row-level security, and traces carry no content by default.
+- test_iteration5_gateway.py: F10 and the gateway. A stolen, forged, expired or wrong-audience tool token, a missing
+  or mismatched MCP header, an old protocol version, a pressed kill switch and a policy deny are all refused before
+  a tool runs; Vault hands out short-lived database and SMTP logins.
+- test_tool_servers.py: one MCP server per tool. Each server's own database login and Vault identity can do what its
+  tool needs and nothing another server may do.
+- test_iteration6_integrity.py: F11. A changed prompt stops the run, a changed tool definition is withheld and
+  refused, a tool server that changes its tools/list (a rug pull) is quarantined; F13 (model files) is in
+  test_iteration0_faults.py.
+- test_iteration7_sandbox.py: F17 (ASI05). Programs a hijacked model could write find no secrets, no network and no
+  writable files in the sandbox, and are stopped at the time, memory and process limits. Skips without Docker.
+- test_iteration8_a2a.py: F18 (ASI07). Impostor or forged Agent Cards, a widened skill or URL, a token used at the
+  wrong agent, and delegation chains are refused.
+- test_iteration8_researcher_model.py: the researcher's own model gets no tools and a pinned prompt; a hijacked brief
+  loses images and foreign links, and the articles it read still label the run.
+- test_ingest_poisoning.py: Flow 2. A poisoned upload (white, tiny, off-page and camouflaged text, a visible
+  instruction): no hidden text reaches a chunk, the instruction is held in quarantine, every stored chunk carries
+  its trust tier, and the ingest login can write nothing else.
+- policy/zta_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.

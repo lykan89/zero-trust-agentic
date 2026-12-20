@@ -1,0 +1,551 @@
+{
+  "realm": "zta",
+  "displayName": "zero-trust-agentic",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "editUsernameAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": false,
+  "defaultSignatureAlgorithm": "EdDSA",
+  "accessTokenLifespan": 300,
+  "accessCodeLifespan": 60,
+  "accessCodeLifespanLogin": 1800,
+  "ssoSessionIdleTimeout": 28800,
+  "ssoSessionMaxLifespan": 43200,
+  "offlineSessionIdleTimeout": 0,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 300,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 900,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 60,
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN",
+    "CODE_TO_TOKEN_ERROR",
+    "REFRESH_TOKEN",
+    "REFRESH_TOKEN_ERROR",
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT"
+  ],
+  "passwordPolicy": "length(8)",
+  "roles": {
+    "realm": [
+      {
+        "name": "manager",
+        "description": "Manager"
+      },
+      {
+        "name": "hr",
+        "description": "HR"
+      },
+      {
+        "name": "tl",
+        "description": "Team lead"
+      },
+      {
+        "name": "developer",
+        "description": "Developer"
+      },
+      {
+        "name": "customer",
+        "description": "Customer of the tenant"
+      },
+      {
+        "name": "admin",
+        "description": "Platform admin (retrieval panel)"
+      }
+    ]
+  },
+  "scopeMappings": [
+    {
+      "client": "zta-web",
+      "roles": [
+        "manager",
+        "hr",
+        "tl",
+        "developer",
+        "customer",
+        "admin"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "zta-web",
+      "name": "zero-trust-agentic chat page",
+      "description": "The Streamlit chat page signs people in here (authorization code + PKCE). The API exchanges the code and refreshes tokens; it holds the client secret.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "zta-web-dev-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "consentRequired": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://localhost:8501/*"
+      ],
+      "webOrigins": [],
+      "rootUrl": "http://localhost:8501",
+      "baseUrl": "/",
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8501/*",
+        "use.refresh.tokens": "true",
+        "client_credentials.use_refresh_token": "false",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false",
+        "backchannel.logout.session.required": "true",
+        "require.pushed.authorization.requests": "false",
+        "client.use.lightweight.access.token.enabled": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience zta-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "zta-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "tenant",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "tenant",
+            "claim.name": "tenant",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "aggregate.attrs": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "tom",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tom@foodcart.test",
+      "firstName": "Tom",
+      "attributes": {
+        "tenant": [
+          "foodcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tom-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "manager"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "hana",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "hana@foodcart.test",
+      "firstName": "Hana",
+      "lastName": "Kim",
+      "attributes": {
+        "tenant": [
+          "foodcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "hana-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "hr"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "ben",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ben@foodcart.test",
+      "firstName": "Ben",
+      "lastName": "Carter",
+      "attributes": {
+        "tenant": [
+          "foodcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ben-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "tl"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "alice@foodcart.test",
+      "firstName": "Alice",
+      "lastName": "Brown",
+      "attributes": {
+        "tenant": [
+          "foodcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "developer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "bob@foodcart.test",
+      "firstName": "Bob",
+      "attributes": {
+        "tenant": [
+          "foodcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "ada",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ada@foodcart.test",
+      "firstName": "Ada",
+      "lastName": "Okafor",
+      "attributes": {
+        "tenant": [
+          "foodcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ada-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "murray",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "murray@quickcart.test",
+      "firstName": "Murray",
+      "attributes": {
+        "tenant": [
+          "quickcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "murray-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "manager"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "nina",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "nina@quickcart.test",
+      "firstName": "Nina",
+      "lastName": "Patel",
+      "attributes": {
+        "tenant": [
+          "quickcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nina-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "hr"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "raj",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "raj@quickcart.test",
+      "firstName": "Raj",
+      "lastName": "Mehta",
+      "attributes": {
+        "tenant": [
+          "quickcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "raj-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "tl"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "liam",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "liam@quickcart.test",
+      "firstName": "Liam",
+      "lastName": "Walsh",
+      "attributes": {
+        "tenant": [
+          "quickcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "liam-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "developer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "sofia",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "sofia@quickcart.test",
+      "firstName": "Sofia",
+      "lastName": "Rossi",
+      "attributes": {
+        "tenant": [
+          "quickcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "sofia-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "omar",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "omar@quickcart.test",
+      "firstName": "Omar",
+      "lastName": "Haddad",
+      "attributes": {
+        "tenant": [
+          "quickcart"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "omar-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ],
+      "requiredActions": []
+    }
+  ],
+  "components": {
+    "org.keycloak.keys.KeyProvider": [
+      {
+        "name": "eddsa-generated",
+        "providerId": "eddsa-generated",
+        "subComponents": {},
+        "config": {
+          "priority": [
+            "200"
+          ],
+          "eddsaEllipticCurveKey": [
+            "Ed25519"
+          ],
+          "active": [
+            "true"
+          ],
+          "enabled": [
+            "true"
+          ]
+        }
+      },
+      {
+        "name": "rsa-generated",
+        "providerId": "rsa-generated",
+        "subComponents": {},
+        "config": {
+          "priority": [
+            "100"
+          ],
+          "keySize": [
+            "2048"
+          ],
+          "active": [
+            "true"
+          ],
+          "enabled": [
+            "true"
+          ]
+        }
+      },
+      {
+        "name": "hmac-generated-hs512",
+        "providerId": "hmac-generated",
+        "subComponents": {},
+        "config": {
+          "priority": [
+            "100"
+          ],
+          "algorithm": [
+            "HS512"
+          ],
+          "active": [
+            "true"
+          ],
+          "enabled": [
+            "true"
+          ]
+        }
+      },
+      {
+        "name": "aes-generated",
+        "providerId": "aes-generated",
+        "subComponents": {},
+        "config": {
+          "priority": [
+            "100"
+          ],
+          "active": [
+            "true"
+          ],
+          "enabled": [
+            "true"
+          ]
+        }
+      }
+    ],
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 64}, \"pattern\": {\"pattern\": \"^[a-z][a-z0-9._-]{0,63}$\", \"error-message\": \"Lower-case letters, digits, dot, dash and underscore\"}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 64}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 64}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"tenant\", \"displayName\": \"Tenant\", \"validations\": {\"pattern\": {\"pattern\": \"^[a-z][a-z0-9-]{1,62}$\", \"error-message\": \"A tenant id: lower-case letters, digits and dashes\"}}, \"annotations\": {}, \"permissions\": {\"view\": [\"admin\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

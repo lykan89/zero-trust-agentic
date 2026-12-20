@@ -1,0 +1,8 @@
+# Dark theme with orange accents. Streamlit reads this from the folder you run it in (the repo root).
+[theme]
+base = "dark"
+primaryColor = "#FF8C1A"
+backgroundColor = "#0F0F12"
+secondaryBackgroundColor = "#1C1C21"
+textColor = "#F3F3F3"
+linkColor = "#FFA64D"

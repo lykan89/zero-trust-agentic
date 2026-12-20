@@ -1,0 +1,8 @@
+# The answer-quality eval (services/eval/quality.py, docs/adr/0020): the app's own requirements plus DeepEval.
+# Install into its own environment, never the app's .venv: DeepEval brings pytest-asyncio, pytest-xdist,
+# pytest-rerunfailures, pytest-repeat and its own pytest plugin, which would change the default test run.
+#   python -m venv .venv-eval && .venv-eval/bin/pip install -r requirements-eval.txt
+# Pinned to an exact version; upgrade deliberately and re-run the eval (a new DeepEval can change its prompts, and
+# with them the scores).
+-r requirements.txt
+deepeval==4.3.7

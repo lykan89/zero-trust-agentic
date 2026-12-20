@@ -1,0 +1,33 @@
+# Secrets and keys: never committed
+.env
+.keys/
+
+# Python environments and caches
+.venv/
+.venv-*/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data: model downloads, uploaded files, red-team output
+.cache/
+.uploads/
+redteam/results/
+
+# Local-only notes and raw eval output (see .local/README.md), and Claude's local settings
+.local/
+.claude/
+
+.streamlit/secrets.toml
+
+# Secrets
+*.pem
+*.key
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars

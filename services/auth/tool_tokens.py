@@ -1,0 +1,182 @@
+"""Downscoped tool tokens: OAuth 2.0 Token Exchange (RFC 8693) for the tool gateway (iteration 5).
+
+The user's access token (issued by Keycloak; audience zta-api, 5 minutes, every tool their role has) never
+reaches a tool.
+For each tool call the agent exchanges it for a tool token that is good for one thing:
+
+    aud    zta-tools/<server>: the one MCP server that serves the tool (kb-search, tickets, email,
+           code-runner; services/mcp_servers/), never the API and never another tool server
+    scope  "tool:<name>": exactly one tool, and only one the user's role may use (OPA tools_for)
+    exp    60 seconds (TOOL_TOKEN_TTL_SECONDS)
+    act    {"sub": "support-assistant"}: the agent acts for sub (the user), RFC 8693 delegation
+    client_id   the agent's Client ID Metadata Document URL (CIMD, MCP 2026-07-28 prefers it to dynamic
+                client registration)
+    parent_jti  the access token it came from, so a kill switch that revokes that token also stops every
+                tool token made from it (the gateway checks)
+    approval    for a tool that needs approval (send_email): the id of the approved call, else empty
+
+A stolen tool token reaches one tool for a minute; a stolen access token reaches no tool directly, because
+the gateway accepts only aud=zta-tools; a tool token is refused by the API for the same reason.
+
+Two ways in, one function (mint):
+- in-process: exchange_for(ctx, tool), used by the agent. The API edge has already verified the subject
+  token when the request arrived; ctx is that verification's result.
+- POST /oauth/token (services/api/main.py), the RFC 8693 endpoint for other clients: grant_type
+  urn:ietf:params:oauth:grant-type:token-exchange, subject_token (an access token), audience zta-tools,
+  scope tool:<name>, client_id (a trusted CIMD URL). It never issues an approval: a tool that needs
+  approval only gets a token from inside an approved run.
+Tool tokens are signed with the API's own Ed25519 key (GET /.well-known/jwks.json); access tokens are Keycloak's.
+"""
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+
+import jwt
+
+from services import config, killswitch, mcp_servers as servers, policy
+
+from . import keycloak, refresh, tokens, users
+
+GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
+ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
+JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
+
+
+class ExchangeRefused(Exception):
+    """RFC 6749 error code and description."""
+
+    def __init__(self, error: str, description: str):
+        super().__init__(description)
+        self.error, self.description = error, description
+
+
+def client_metadata() -> dict[str, Any]:
+    """The agent's Client ID Metadata Document (served at its own client_id URL)."""
+    return {
+        "client_id": config.AGENT_CLIENT_ID,
+        "client_name": "Support assistant (zero-trust-agentic)",
+        "client_uri": config.API_URL,
+        "grant_types": [GRANT_TYPE],
+        "token_endpoint_auth_method": "none",  # in-process today; private_key_jwt once it runs as its own service
+        "scope": " ".join(f"tool:{t}" for t in _all_tools()),
+        "software_id": "zta-support-assistant",
+    }
+
+
+def authorization_server_metadata() -> dict[str, Any]:
+    """RFC 8414 metadata, so clients find the token endpoint and know CIMD client ids are accepted."""
+    base = config.API_URL.rstrip("/")
+    return {"issuer": config.JWT_ISSUER, "token_endpoint": f"{base}/oauth/token", "jwks_uri": f"{base}/.well-known/jwks.json",
+            "grant_types_supported": [GRANT_TYPE], "token_endpoint_auth_methods_supported": ["none"],
+            "client_id_metadata_document_supported": True, "scopes_supported": [f"tool:{t}" for t in _all_tools()],
+            "authorization_response_iss_parameter_supported": True}
+
+
+def _all_tools() -> list[str]:
+    try:
+        return policy.tool_names()
+    except policy.PolicyUnavailable:
+        return []
+
+
+def _trusted_client(client_id: str) -> None:
+    """Only clients whose metadata document we know. A real authorization server fetches the CIMD URL
+    (https only, size and time limits) and caches it; this one serves the only client it trusts itself."""
+    if client_id != config.AGENT_CLIENT_ID:
+        raise ExchangeRefused("invalid_client", "Unknown client_id: only the support assistant's metadata URL is trusted.")
+    if GRANT_TYPE not in client_metadata()["grant_types"]:
+        raise ExchangeRefused("unauthorized_client", "This client may not use token exchange.")
+
+
+def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, tool: str,
+         approval: str | None = None, client_id: str | None = None) -> tuple[str, dict]:
+    if tool not in policy.tools_for(role):  # downscoping: never a tool the role does not have
+        raise ExchangeRefused("invalid_scope", f"Your role ({role}) may not use {tool}.")
+    if tool not in policy.agent_tools(agent_id):  # iteration 8: nor one the agent does not have
+        raise ExchangeRefused("invalid_scope", f"The agent {agent_id} may not use {tool}.")
+    server = servers.server_for(tool)
+    if server is None:
+        raise ExchangeRefused("invalid_scope", f"No tool server serves {tool}.")
+    now = int(time.time())
+    claims = {"iss": config.JWT_ISSUER, "aud": server.audience, "sub": user, "tenant": tenant,
+              "role": role, "scope": f"tool:{tool}", "act": {"sub": agent_id}, "client_id": client_id or config.AGENT_CLIENT_ID,
+              "parent_jti": str(parent_jti), "approval": approval or "", "iat": now, "nbf": now,
+              "exp": now + config.TOOL_TOKEN_TTL_SECONDS, "jti": str(uuid.uuid4())}
+    token = jwt.encode(claims, tokens._private_key(), algorithm=tokens.ALGORITHM,
+                       headers={"kid": tokens.key_id(), "typ": "at+jwt"})
+    return token, claims
+
+
+def exchange_for(ctx, tool: str, approval: str | None = None) -> str:
+    """The agent's exchange: ctx (the verified access token) for a one-tool, one-minute token."""
+    _trusted_client(config.AGENT_CLIENT_ID)
+    revoked = killswitch.token_revoked(ctx, token_id=ctx.token_id, issued_at=getattr(ctx, "issued_at", None))
+    if revoked or killswitch.blocking(ctx):
+        raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
+    token, _ = mint(user=ctx.user, tenant=ctx.tenant, role=ctx.role, agent_id=ctx.agent_id, parent_jti=str(ctx.token_id),
+                    tool=tool, approval=approval)
+    return token
+
+
+def exchange_http(form: dict[str, str]) -> dict[str, Any]:
+    """POST /oauth/token. Returns the RFC 8693 response or raises ExchangeRefused."""
+    if form.get("grant_type") != GRANT_TYPE:
+        raise ExchangeRefused("unsupported_grant_type", "Only token exchange is supported.")
+    _trusted_client(form.get("client_id", ""))
+    if form.get("subject_token_type") not in (ACCESS_TOKEN_TYPE, JWT_TOKEN_TYPE):
+        raise ExchangeRefused("invalid_request", "subject_token_type must be an access token.")
+    scopes = form.get("scope", "").split()
+    if len(scopes) != 1 or not scopes[0].startswith("tool:"):
+        raise ExchangeRefused("invalid_scope", "Ask for exactly one scope, tool:<name>.")
+    tool = scopes[0].removeprefix("tool:")
+    server = servers.server_for(tool)
+    audience = form.get("audience", config.TOOL_TOKEN_AUDIENCE)
+    # "zta-tools" (any tool server: the token gets the right one) or exactly the tool's own server
+    if audience != config.TOOL_TOKEN_AUDIENCE and (server is None or audience != server.audience):
+        raise ExchangeRefused("invalid_target", f"Tokens are only issued for {config.TOOL_TOKEN_AUDIENCE}/<the tool's server>.")
+    try:  # the subject token is a Keycloak access token, checked like the API edge checks it
+        claims = keycloak.verify_access_token(form.get("subject_token", ""))
+    except keycloak.InvalidToken as exc:
+        raise ExchangeRefused("invalid_grant", f"The subject token is not valid: {exc}") from exc
+    except keycloak.IdpUnavailable as exc:
+        raise ExchangeRefused("temporarily_unavailable", "The identity provider cannot be reached.") from exc
+    scope = killswitch.Scope(claims.tenant, claims.role, claims.sub)
+    if not users.allowed(users.get_user(claims.sub), claims.tenant, claims.role):
+        raise ExchangeRefused("invalid_grant", "The subject token's account is disabled or has changed.")
+    if refresh.session_revoked(scope, claims.sid) is not None:
+        raise ExchangeRefused("invalid_grant", "The subject token's sign-in has ended.")
+    if killswitch.token_revoked(scope, token_id=claims.jti, issued_at=claims.iat) or killswitch.blocking(scope):
+        raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
+    if tool in policy.needs_approval():
+        raise ExchangeRefused("invalid_scope", f"{tool} needs an approved request; it is only issued inside a run.")
+    token, minted = mint(user=claims.sub, tenant=claims.tenant, role=claims.role, agent_id="external-client",
+                         parent_jti=str(claims.jti), tool=tool, client_id=form.get("client_id"))
+    return {"access_token": token, "issued_token_type": ACCESS_TOKEN_TYPE, "token_type": "Bearer",
+            "expires_in": minted["exp"] - minted["iat"], "scope": minted["scope"]}
+
+
+class InvalidToolToken(Exception):
+    pass
+
+
+def verify(token: str, audience: str | None = None) -> dict[str, Any]:
+    """A tool token's claims, or InvalidToolToken: signature, algorithm, issuer, expiry, and the audience: exactly
+    `audience` (a tool server checks its own), or with None any tool server's (the gateway, which then checks
+    that it is the audience of the server the request goes to)."""
+    accepted = [audience] if audience else sorted(servers.audiences())
+    try:
+        claims = jwt.decode(token, tokens.public_key(), algorithms=[tokens.ALGORITHM], audience=accepted,
+                            issuer=config.JWT_ISSUER, leeway=tokens.LEEWAY_SECONDS,
+                            options={"require": ["iss", "aud", "sub", "exp", "iat", "jti", "scope", "parent_jti"]})
+    except jwt.ExpiredSignatureError as exc:
+        raise InvalidToolToken("tool token expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise InvalidToolToken(f"invalid tool token: {type(exc).__name__}") from exc
+    if claims["exp"] - claims["iat"] > config.TOOL_TOKEN_TTL_SECONDS + 1:
+        raise InvalidToolToken("tool token lives too long")
+    for key in ("tenant", "role"):
+        if not isinstance(claims.get(key), str) or not claims[key]:
+            raise InvalidToolToken(f"tool token has no {key}")
+    return claims

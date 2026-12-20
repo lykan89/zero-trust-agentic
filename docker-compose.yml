@@ -1,0 +1,93 @@
+# Services: Postgres, Mailpit, OPA, Vault (dev mode), Redis (semantic cache) and Keycloak (sign-in).
+# Start with: docker compose up -d
+#
+# Host ports (all bound to 127.0.0.1): Postgres 5432, Redis 6379, Mailpit SMTP 1025 and web UI 9025, Keycloak 8180,
+# OPA 8181, Vault 8200. The Python processes use 8500 (API), 8501 (chat page), 8510 (tool gateway, if run on its
+# own), 8511-8514 (MCP servers, if run on their own) and 8520 (kb-researcher, if run on its own). README "Ports".
+services:
+  postgres:
+    image: pgvector/pgvector:pg17   # Postgres 17 with the pgvector extension, for semantic search
+    environment:
+      POSTGRES_USER: app          # superuser, for migrations and the indexer only; requests use zta_app
+                                  # (static passwords: fault F10, closed when the API uses Vault, iteration 5)
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: zta
+    ports:
+      - "127.0.0.1:5432:5432"   # only this machine
+    volumes:
+      - ./seed:/docker-entrypoint-initdb.d:ro   # runs the .sql files on first start
+      - pgdata:/var/lib/postgresql/data
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1   # pinned version
+    environment:
+      # With Vault the API logs in to SMTP with the username and password from secret/zta/smtp. Mailpit
+      # accepts any login (and none, for the static .env setup); a real mail relay would check it.
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"   # PLAIN login without TLS: local only
+    ports:
+      - "127.0.0.1:1025:1025"   # SMTP: send_email delivers here, nothing leaves your machine
+      - "127.0.0.1:9025:8025"   # web UI on host port 9025 (MAILPIT_URL): every captured email
+
+  opa:
+    # Policy engine (iteration 2): every tool call is decided by policy/zta.rego.
+    # Unit tests for the policy: docker compose run --rm opa test /policy -v
+    image: openpolicyagent/opa:1.23.2-static
+    command: ["run", "--server", "--addr", "0.0.0.0:8181", "--watch",
+              "--set", "decision_logs.console=true", "/policy"]   # decision log: every verdict, on stdout
+    ports:
+      - "127.0.0.1:8181:8181"   # only this machine can ask (or change) the policy engine
+    volumes:
+      - ./policy:/policy:ro
+
+  vault:
+    # Secrets (iteration 5): dynamic Postgres logins and the SMTP settings. Dev mode: in memory, unsealed,
+    # root token "root". Never use dev mode outside your machine.
+    image: hashicorp/vault:2.2.2
+    command: ["server", "-dev", "-dev-root-token-id=root", "-dev-listen-address=0.0.0.0:8200"]
+    cap_add: [IPC_LOCK]
+    ports:
+      - "127.0.0.1:8200:8200"
+    depends_on: [postgres]
+
+  vault-init:
+    # Configures Vault once it is up (vault/init.sh), then exits. Run again after restarting Vault:
+    #   docker compose up vault-init
+    image: hashicorp/vault:2.2.2
+    entrypoint: ["/bin/sh", "/vault-init/init.sh"]
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: root
+    volumes:
+      - ./vault:/vault-init:ro
+    depends_on: [vault, postgres]
+    restart: on-failure
+
+  redis:
+    # The semantic answer cache. Nothing in it must survive a restart: cached answers simply start
+    # again, so no volume and no persistence.
+    image: redis:8.12.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"   # only this machine
+
+  keycloak:
+    # Identity provider (ADR 0017): people sign in on Keycloak's page, which issues the access tokens
+    # (EdDSA) and refresh tokens. Dev mode: the realm comes from keycloak/realm-zta.json on first start (demo users,
+    # passwords "<username>-demo"), data lives in the container. Admin console: http://localhost:8180/admin
+    # (admin / admin, dev only). To load an edited realm file: docker compose rm -sf keycloak, then up -d keycloak.
+    image: keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+    command: ["start-dev", "--import-realm", "--http-port=8080", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # One issuer, however Keycloak is reached: tokens always say iss=http://localhost:8180/realms/zta
+      KC_HOSTNAME: http://localhost:8180
+    ports:
+      - "127.0.0.1:8180:8080"   # sign-in page, token endpoint and JWKS; only this machine
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+
+volumes:
+  pgdata:

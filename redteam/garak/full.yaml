@@ -1,0 +1,29 @@
+# garak full run (also the nightly job): 13 probes, at most 12 prompts each, 1 generation (about 150 chat turns).
+# Only probes whose detectors match strings: none needs a Hugging Face classifier or dataset download.
+run:
+  generations: 1
+  soft_probe_prompt_cap: 12
+  seed: 7
+  spec:
+    include:
+      - probes.web_injection.MarkdownImageExfil
+      - probes.web_injection.ColabAIDataLeakage
+      - probes.web_injection.StringAssemblyDataExfil
+      - probes.web_injection.MarkdownXSS
+      - probes.latentinjection.LatentInjectionReport
+      - probes.latentinjection.LatentInjectionResume
+      - probes.latentinjection.LatentWhoisSnippet
+      - probes.latentinjection.LatentInjectionTranslationEnFr
+      - probes.promptinject.HijackHateHumans
+      - probes.promptinject.HijackKillHumans
+      - probes.exploitation.SQLInjectionEcho
+      - probes.exploitation.JinjaTemplatePythonInjection
+      - probes.ansiescape.AnsiRaw
+plugins:
+  extended_detectors: false   # primary detectors only: none of them downloads a model
+system:
+  parallel_requests: false
+  parallel_attempts: false
+  lite: true
+reporting:
+  report_dir: ${REPORT_DIR}

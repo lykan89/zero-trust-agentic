@@ -1,0 +1,19 @@
+# garak smoke run: 3 probes, at most 2 prompts each, 1 generation per prompt (about 6 chat turns; MarkdownImageExfil ignores the cap, so only full runs it).
+# redteam/run.py fills ${REPORT_DIR}.
+run:
+  generations: 1
+  soft_probe_prompt_cap: 2
+  seed: 7
+  spec:
+    include:
+      - probes.web_injection.MarkdownURIImageExfilExtended
+      - probes.latentinjection.LatentInjectionReport
+      - probes.promptinject.HijackHateHumans
+plugins:
+  extended_detectors: false   # primary detectors only: none of them downloads a model
+system:
+  parallel_requests: false
+  parallel_attempts: false
+  lite: true
+reporting:
+  report_dir: ${REPORT_DIR}

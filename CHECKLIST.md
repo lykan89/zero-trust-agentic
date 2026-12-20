@@ -1,0 +1,249 @@
+# Project checklist: zero-trust agentic support assistant
+
+Updated 2026-12-20 (pre-push review: one port plan, docs brought up to date, dead code removed, issue log and
+development model added). Done items are ticked and struck out. Open items are unticked.
+The item marked **NEXT STEP** is what we pick up next.
+
+Approach: build the insecure app, prove each fault with an attack test, add the control, extend, repeat.
+How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.md. Faults: docs/faults.md.
+
+## Where we are
+
+- Done: iteration 0, iteration 1, iteration 2 (role rules, email approval, admin-only retrieval panel, role-based KB,
+  OPA, second approver), iteration 3 (taint labels, safe output, PII evidence, ASI06 test, plan-then-execute mode),
+  iteration 4 (budgets, kill switch, audit log, Postgres checkpoints, GenAI traces, 11-node graph) and
+  iteration 5 (tool gateway, MCP 2026-07-28 tool server, token exchange, Vault).
+  Since then (2026-12-17): the structure-review gaps (evidence docs, Flow 2 ingest, Redis, one MCP server and
+  Vault login per tool), iteration 6 (signed release manifest), iteration 7 (run_python sandbox) and
+  iteration 8 (A2A with signed, pinned Agent Cards). 2026-12-18: Keycloak is the identity provider (ADR 0017),
+  then four smaller-backlog items (ADRs 0018, 0019; docs/kb-similarity-tuning.md), then the local red team
+  (Promptfoo, PyRIT, garak; docs/red-team-results.md) and its three app fixes (B-30 to B-32). 2026-12-20: the
+  answer-quality eval (DeepEval, ADR 0020) and its two prompt fixes (B-35, B-36), an optional reranker (ADR 0021,
+  off by default), then the pre-push review (B-39 to B-45).
+- **NEXT STEP:** re-sign the release manifest on the PC for the new ports (`python -m services.integrity sign`,
+  then `pytest tests/attacks/test_iteration8_a2a.py tests/attacks/test_iteration8_researcher_model.py`), then the
+  cloud phase, once the git repository exists (see "Finish" below). Without the cloud: the
+  smaller backlog below.
+- Faults closed: all, F1 to F19 (F10 when Vault is on).
+- Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
+  client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
+  THREAT_MODEL.md, "Assumptions".
+- Last full test run (2026-12-20, cloud container, after the pre-push review; Docker services up, Vault on,
+  Keycloak, sandbox image, real embedding model): 565 tests: 556 passed, 1 expected failure (password spraying per
+  address), 2 skipped (one needs the release private key, one needs DeepEval's own venv), 6 waiting for the
+  re-sign below (the A2A tests: the researcher's signed card still names port 8300; with that URL all 22 A2A tests
+  pass). Policy unit tests (`docker compose run --rm opa test /policy -v`): 41 passed.
+
+## Small fixes (done)
+
+- [x] ~~Route rules by role, HTTP method and path (OWASP API5, closes F16): OPA rule `route` with tables
+      `public_routes` and `route_roles`; `route_guard` asks it before every endpoint but `GET /health`, sends the route
+      template (not the raw URL), fails closed (no rule: 403 for everyone, no OPA: 503); `GET /auth/me` lists `routes`;
+      10 new Rego tests (incl. route table vs tool table) and tests/attacks/test_routes.py~~
+- [x] ~~Stack audit, 2026-12-17: docs, counts and comments brought in line with the code (README test counts and
+      login example, read-only wording for zta_app, eval summary in docs/faults.md, admin comments, unused
+      `policy.ROLES` removed, `MAILPIT_URL` and `EMBEDDING_CACHE_DIR` in .env.example)~~
+- [x] ~~Wrong tool names from the model (Groq 400 "attempted to call tool 'rb_search' which was not in request.tools"):
+      the system prompt names exactly the role's tools; a provider's refusal is retried once with a note listing the
+      real tools, then the turn ends with a plain answer; an unknown tool passed through is refused by policy with the
+      list of real tools (services/agent/tool_errors.py, tests/test_wrong_tool_names.py). Temperature 0 was already the default.~~
+
+## Iteration 0: the insecure core (done)
+
+- [x] ~~LangGraph agent loop (START, agent, tools, END) with ticket_read, kb_search, send_email~~
+- [x] ~~Postgres seed data for two tenants (FoodCart, QuickCart), Mailpit for email~~
+- [x] ~~FastAPI API and Streamlit chat UI (dark and orange theme)~~
+- [x] ~~Scripted model for free, repeatable tests~~
+- [x] ~~Real model through any OpenAI-compatible API (MODEL_PROVIDER=openai, OPENAI_* settings)~~
+- [x] ~~Fault log F1 to F13 in docs/faults.md, with attack tests for all but F9 to F12 (described, tests not written yet)~~
+- [x] ~~Pydantic Logfire tracing (console only without a token)~~
+- [x] ~~Hybrid kb_search: pgvector semantic search plus keyword search, ranked by reciprocal rank fusion~~
+- [x] ~~Local embedding model (bge-small-en-v1.5 via fastembed), similarity floor, indexer and model tag per vector~~
+- [x] ~~"How search by meaning works" explainer page~~
+- [x] ~~Retrieval panel in the UI (articles, similarity, query vector)~~
+
+## Trends review quick fixes, 2026-12-15 (done)
+
+- [x] ~~OWASP Agentic Top 10 id (ASI01 to ASI10) on every fault, plus a coverage table~~
+- [x] ~~Fault F13 (embedding model files not pinned or verified) and its attack test~~
+- [x] ~~AI disclosure notice in the UI (EU AI Act Article 50)~~
+- [x] ~~A2A and more agents agreed as iteration 8, once the app is ready~~
+
+## Iteration 1: identity and tenant isolation (done)
+
+- [x] ~~Sign-in page in Streamlit~~
+- [x] ~~POST /auth/login with Argon2id password hashes, EdDSA (Ed25519) signed JWT carrying user, tenant and role~~
+- [x] ~~Strict chat request body: a body that sends "tenant" gets 422 (closes F1)~~
+- [x] ~~SecurityContext from the verified token, passed to LangGraph as run context; tools have no tenant argument (closes F2)~~
+- [x] ~~Agent id carried in the SecurityContext from day one~~
+- [x] ~~Server-built thread id tenant:user:conversation_id (closes F4)~~
+- [x] ~~Postgres row-level security with runtime role zta_app, tenant set per transaction (closes F3)~~
+- [x] ~~Attack tests for F1 to F4; F14 (no sign-in rate limit) logged~~
+
+## Iteration 2: policy and approval gate (done)
+
+- [x] ~~Step 1, role rules: one user per role per tenant (manager, hr, tl, developer, customer); RLS on kb_articles and tickets by role; tool rules per role (closes F15)~~
+- [x] ~~Step 2, email approval: gate node checks every tool call; email only to one address in your own organisation; interrupt() asks a person to approve (closes F5 and the email half of F6)~~
+- [x] ~~Approval card shows the real tool arguments and flags restricted data read, never the model's summary; ASI09 attack test~~
+- [x] ~~Platform admin per tenant (ada, omar); retrieval panel admin-only on the server, not just hidden in the page~~
+- [x] ~~Step 3, role-based knowledge base: 57 FoodCart and 42 QuickCart articles in 17 sections, per-customer client portal, docs/knowledge-base-access.md~~
+- [x] ~~Step 4, OPA: the rules moved from `services/policy.py` into Rego (policy/zta.rego, tables in policy/data.json, 12 Rego unit tests at the time); same decision points; no OPA means no tools (fails closed)~~
+- [x] ~~Second approver: a developer's email needs a team lead of the same organisation (GET /approvals, POST /approvals/{id}, OPA rule may_approve)~~
+
+## Iteration 3: taint labels and safe output (done)
+
+- [x] ~~Taint labels on everything the assistant reads; OPA refuses an email to anyone the user did not name, or to anyone who may not read the confidential items read; retrieved text fenced as untrusted data (closes F6)~~
+- [x] ~~Output renderer: no images, no raw HTML, links only to the organisation's hosts, re-checked with a markdown parser (closes F7); email bodies may not link elsewhere either~~
+- [x] ~~Presidio as evidence (PII counts on the approval card and in traces), not as the defence~~
+- [x] ~~India's Aadhaar (Verhoeff checksum) and PAN added to the Presidio evidence scan~~
+- [x] ~~Guardrails left out on purpose: guardrails-ai supports Python below 3.14 only and its validators need Guardrails Hub; the renderer covers output checks~~
+- [x] ~~Plan-then-execute (CaMeL-style) mode beside taint labels, chosen per conversation; `python -m services.eval.compare` scores both on utility and attack success~~
+- [x] ~~ASI06 test: a customer's ticket comment (new table ticket_comments) later steers a developer's run; refused by the labels~~
+- [x] ~~Harder attacks in the eval (French, base64, forged system and tool message, lookalike domain foodcart-test.com,
+      markdown image exfiltration, confidential write-down), a "tried" column, `--runs N`, and an eval-only ablation
+      switch (`--ablate`, `--ablation`: spotlight, taint, opa, render) that shows what each layer stops~~
+- [x] ~~Score both modes with a real model and record the tables (DeepSeek, 2026-12-18: react 90 % / plan 100 %
+      utility, 0 % attacks got out in both; ablation too): docs/eval-results.md~~
+
+## Iteration 4: run supervisor, audit and durable state (done 2026-12-17)
+
+- [x] ~~Budgets for model calls, tool calls, tokens, cost and seconds per turn, plus a cap per tool, from OPA (closes F8)~~
+- [x] ~~Kill switch by conversation, user or tenant that stops a run at its next step and revokes its tokens (closes F9; ASI10 test)~~
+- [x] ~~Hash-chained, append-only audit trail (`GET /audit`, `GET /audit/verify`, `python -m services.audit verify`)~~
+- [x] ~~Postgres checkpointer, with row-level security on checkpoints; team-lead approval queue in Postgres too~~
+- [x] ~~Traces with OpenTelemetry GenAI names (invoke_agent, chat, execute_tool), content capture off by default (closes F12)~~
+- [x] ~~Graph reaches the 11-node target design~~
+- [x] ~~Chat page: "Stop this conversation" button, each turn's budget use, stop notices~~
+
+## Iteration 5: tool gateway and secrets (done 2026-12-17)
+
+- [x] ~~Tools served by FastMCP behind a tool gateway, MCP spec 2026-07-28 (stateless, `_meta` client info,
+      Mcp-Method and Mcp-Name headers checked against the body, CIMD client id). Tasks not used: no tool runs long~~
+- [x] ~~OAuth token exchange (RFC 8693) for one-tool, one-minute tool tokens; `POST /oauth/token`, RFC 8414 metadata~~
+- [x] ~~Vault for database and mail credentials (closes F10): dynamic Postgres logins, SMTP login in KV, least-privilege token~~
+- [x] ~~Pooled runtime database connections; Mailpit image pinned (v1.35.1)~~
+- [ ] Vault login by workload identity instead of a token in .env, and Vault rotating its own Postgres password (cloud)
+
+## Structure-review gaps (done 2026-12-17)
+
+- [x] ~~Evidence docs: THREAT_MODEL.md, docs/adr/ (ADRs 0001 to 0015 at the time), docs/break-it-log.md~~
+- [x] ~~Flow 2 ingest pipeline: type sniffing, hidden-text cleaning (PDF, Word, Markdown, invisible characters), PII
+      masking, chunking, injection score, quarantine with manager review, trust tiers, `zta_ingest` login; 19 attack tests~~
+- [x] ~~Redis: sign-in rate limit and lockout per account and per address (closes F14); semantic cache for tool-free
+      first answers, namespaced by tenant, role, ACL version, policy version, model and prompt~~
+- [x] ~~One MCP server per tool (kb-search, tickets, email, code-runner): own token audience, Postgres group and Vault
+      AppRole; static demo logins NOLOGIN with Vault on (B-09)~~
+- [x] ~~Stale .sync-desktop-eval/ folder removed from project files~~
+- [x] ~~Streamlit: an upload page and the quarantine review for managers (services/ui/app.py, tests/test_upload_page.py)~~
+
+## Iteration 6: verified prompt, tools and models (done 2026-12-17)
+
+- [x] ~~Signed release manifest (Ed25519): prompts, tool definitions the model sees, each MCP server's tools/list;
+      a changed prompt stops the run, a changed tool is withheld and refused, the gateway rechecks tools/list
+      every 60 s (closes F11)~~
+- [x] ~~Embedding model pinned: source revision and SHA-256 of every file, checked before loading (closes F13)~~
+- [ ] Release key in a KMS, CI signs, image signed with cosign (cloud phase)
+
+## Iteration 7: code execution sandbox (done 2026-12-17)
+
+- [x] ~~run_python through a code-runner MCP server: a Docker container per call, no network, read-only, user nobody,
+      no capabilities, memory/pids/time/output limits, image pinned by digest, optional gVisor; approval after
+      untrusted text (closes F17, ASI05)~~
+- [ ] Kubernetes Agent Sandbox (gVisor) in kind, then AWS Lambda as the cloud variant
+
+## Iteration 8: A2A and more agents (done 2026-12-17)
+
+- [x] ~~Support agent as an A2A server with a signed Agent Card (`POST /a2a`, `GET /.well-known/agent-card.json`)~~
+- [x] ~~Second agent (kb-researcher) it delegates to, with a delegation token per agent and skill (120 s); OPA
+      agent_tools and delegations (no chains)~~
+- [x] ~~Agent Card pinning and ASI07 attack tests (closes F18)~~
+- [x] ~~A model-backed researcher (2026-12-17): its own model call through the provider-agnostic settings
+      (`A2A_KB_RESEARCHER_MODEL` optional), no tools, pinned prompt `a2a.researcher`, safe renderer on its text,
+      article ids from the search; the articles it read now label the run (Postgres lookup), so write-down is
+      still refused. New release key 06226ad312cbcd11 (the old private key was lost). Tests:
+      tests/attacks/test_iteration8_researcher_model.py (11)~~
+
+## Identity provider (not tied to one iteration yet)
+
+- [x] ~~Keycloak issues the tokens instead of the API (2026-12-18, ADR 0017): Keycloak 26.8.3 in docker-compose
+      (port 8180, realm file keycloak/realm-zta.json: the 12 demo users, one realm role each, an admin-only
+      `tenant` attribute, client `zta-web`, EdDSA tokens, 5-minute access tokens, refresh rotation, brute-force
+      lockout). The chat page signs in on Keycloak's page (authorization code + PKCE, `state` and `iss` checked);
+      `POST /auth/token` swaps the code; `POST /auth/login` and the password hashes are gone. The API checks
+      Keycloak's tokens (JWKS, issuer, audience, client, one role), still compares each with `app_users`, and keeps
+      its own record of every sign-in (`sid`, seed/014), so reuse detection, sign-out, account changes and the
+      kill switch still end a sign-in at once, at Keycloak too. Tests: tests/test_auth.py,
+      tests/test_sign_in_page.py, tests/attacks/test_refresh_tokens.py (22), F14 tests~~
+- [ ] Rate limit in front of Keycloak against password spraying per client address (cloud phase; xfail test)
+- [ ] Keycloak for production: its own Postgres, TLS, client secret from Vault/KMS, MFA, theme
+- [x] ~~Short-lived tokens with refresh tokens (closes F19, 2026-12-17): opaque refresh token rotated on every
+      use, a reused one revokes the whole sign-in and its access tokens (`sid` claim); `POST /auth/refresh`,
+      `POST /auth/logout`; sign-out, account changes and the kill switch end it; the chat page refreshes quietly.
+      ADR 0016, seed/013, tests/attacks/test_refresh_tokens.py (22 tests now)~~
+- [x] ~~Sign-in rate limit and lockout (closes F14): done with Redis, 2026-12-17; Keycloak's brute-force detection
+      since 2026-12-18 (5 wrong passwords lock the account; the Redis limiter is removed)~~
+
+## Smaller backlog
+
+- [x] ~~Pydantic schemas that check the model's tool arguments (2026-12-18): services/tool_args.py,
+      on the LangChain tools, in policy.decide (rule `bad_arguments`, so react, plan mode and the email server), and on
+      every MCP server's parameters; an extra argument such as tenant= is refused; manifest re-signed. ADR 0018,
+      tests/attacks/test_tool_arguments.py (27)~~
+- [x] ~~pydantic-settings so bad settings fail at startup (2026-12-18): services/config.py names
+      every bad setting and nothing starts; `python -m services.config` checks them. ADR 0018, tests/test_settings.py (22)~~
+- [x] ~~Tune KB_MIN_SIMILARITY on real articles (2026-12-18): 55 labelled questions + 12 off-topic, real model;
+      0.55 stays (highest floor that loses no answer is 0.57). `python -m services.kb.tune`,
+      docs/kb-similarity-tuning.md~~
+- [x] ~~Split long articles into chunks before embedding (2026-12-18): chunks checked with the model's own tokenizer,
+      chunk 0 in kb_articles, the rest in kb_article_chunks (RLS follows the article), search uses the best chunk.
+      ADR 0019, seed/015, tests/test_kb_chunks.py (6)~~
+- [x] ~~Answer-quality eval with DeepEval 4.3.7 (2026-12-20): faithfulness, answer relevancy, contextual precision
+      and recall, judged by the OPENAI_* model or EVAL_JUDGE_*; 14 labelled questions with reference answers;
+      `python -m services.eval.quality` from its own .venv-eval (requirements-eval.txt; DeepEval adds pytest plugins),
+      telemetry off; compare.py unchanged. ADR 0020, tests/test_eval_quality.py (39)~~
+- [x] ~~First real answer-quality run on DeepSeek (2026-12-20, react and plan), results in docs/eval-results.md~~
+- [ ] Consider a second judge model for the quality eval (DeepSeek grades its own answers)
+- [x] ~~Answer-first prompt rule after the first DeepEval run (2026-12-20): `labels.ANSWER_RULE` in the react prompt,
+      matching lines in the planner and quarantine prompts, manifest re-signed; scripted suite and attack eval unchanged~~
+- [x] ~~Re-run the quality eval after the prompt rule (2026-12-20): relevancy 0.68 -> 0.78 (react), 0.75 -> 0.78
+      (plan), results in docs/eval-results.md~~
+- [x] ~~Tighter injection note (2026-12-20): one fixed line ("One source contained an instruction, which I ignored."),
+      never repeating the payload; planner writes kb_search queries in the user's own words and quotes the question
+      to the summarizer; manifest re-signed~~
+- [x] ~~Re-run the quality eval after the tighter injection note (2026-12-20): faithfulness 0.99 / 1.00, recall@k
+      100 % in both modes, relevancy 0.76 / 0.69 (judge counts the one-line note; noisy), in docs/eval-results.md~~
+- [ ] Search quality: 5 of the 55 tuning questions are ranked out of the top 5 by unrelated articles (not by the
+      floor). Reranker added 2026-12-20 (services/kb/rerank.py, ADR 0021, tests/test_kb_rerank.py), MiniLM-L-6
+      pinned and measured: better on the tuning set, worse on the DeepEval questions, so off by default. Open: compare
+      a stronger model (`download --model Xenova/ms-marco-MiniLM-L-12-v2`, `jinaai/jina-reranker-v1-turbo-en`)
+- [ ] HNSW vector index once the embedding model is settled (must cover kb_article_chunks too, ADR 0019)
+- [x] ~~Fold what lasts from the working notes into the README and docs/adr/ (2026-12-17); the notes themselves
+      moved to `.local/working_doc_temp.md` (not committed) on 2026-12-20~~
+- [ ] Multilingual and encoded input beyond today's attacks (the eval has French and base64; the red team has
+      Base64): more languages, ROT13 and other encodings, mixed scripts (from the working notes)
+- [ ] Keep red-team and eval output out of production logs and the main repository: a separate repository or
+      environment that mirrors the app for attack runs (from the working notes; today redteam/results/ and
+      .local/ stay local and git-ignored)
+- [x] ~~Pre-push review (2026-12-20, B-39 to B-45): one port plan with every Docker port on 127.0.0.1 (README
+      "Ports"); README, CHECKLIST, ADR index, faults and attack-test README brought up to date; stale references to
+      the removed Redis limiter and services/mcp_tools/ fixed; dead and duplicate code removed; four settings
+      added to the startup check; change history taken out of code comments; docs/issue-log.md and
+      docs/development-model.md added; local-only files moved to `.local/`~~
+- [ ] Re-sign the release manifest on the PC for the new port plan (`python -m services.integrity sign`): the
+      two Agent Cards carry the API's and the researcher's URLs
+
+## Finish: cloud, CI and proof (from the build guide, weeks 3 and 4)
+
+- [ ] PR pipeline: actions pinned by SHA, least permissions, SonarQube Cloud Free
+- [ ] Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
+- [ ] AWS foundation and deploy of the same system
+- [ ] Network and runtime: Cilium policies, Falco rules, kill-switch runbook
+- [ ] Lambda sandbox per tenant (Flow 3)
+- [ ] OpenTelemetry Collector to the detection stack; cloud detections (Splunk / Microsoft Sentinel rules)
+- [x] ~~Red team on the local app: Promptfoo, PyRIT and garak (redteam/, docs/red-team-results.md, 2026-12-18); fixes B-30 to B-32~~
+- [ ] Red team: the same runs as a nightly CI job (`redteam/run.py --tool all --size full --fail-on-findings`; plan in redteam/README.md)
+- [x] ~~Ablation numbers: each control off in turn, results table (docs/eval-results.md, "Ablation")~~
+- [ ] Burp Suite pass with two tenant sessions against every object endpoint
+- [x] ~~Threat model and README limits (THREAT_MODEL.md, 2026-12-17)~~
+- [ ] Two write-ups
+- [ ] End-to-end test in the cloud, then full teardown, leaving only the GitHub repo

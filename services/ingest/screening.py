@@ -1,0 +1,107 @@
+"""Screening chunks before they are embedded: PII masking (Flow 2 step 8) and the quarantine score (step 9).
+
+PII masking. Microsoft Presidio finds PII in each chunk and the types in OPA's table ingest_mask_entities are
+replaced by <TYPE> before anything is embedded, because PII inside a vector is hard to find and delete later.
+The tenant's rule: email addresses on the tenant's own domain (support@foodcart.test) are kept, everything
+else of those types is masked. Without Presidio (Python 3.15, PII_SCAN=off) the document is still ingested
+and the finding "pii_scan_unavailable" says so.
+
+Quarantine score. The plan uses Bedrock Guardrails' prompt-attack filter, a cloud service. Locally this is a
+small, readable score instead: a noisy-or of weighted signals that a chunk talks TO the assistant rather than
+about the product (an instruction addressed to the assistant, "ignore previous instructions", a forged system
+or tool message, a request to send data somewhere, a remote image with a query string, secrecy towards the
+user, long base64). A chunk at or above its trust tier's threshold (OPA: 0.5 for public_upload, 0.8 for
+internal) is quarantined for a manager to review, not deleted, so a false positive can be restored.
+
+This is a detector, so it WILL miss things (paraphrase, other languages, encodings it does not decode). It
+only lowers how much poison gets in. What slips through is still fenced as untrusted data and cannot act:
+the taint labels, OPA and the renderer (Flow 1) do not depend on it. Each signal that fired is recorded, so
+misses and false positives can be tuned from real findings (docs/break-it-log.md).
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+
+import logfire
+
+from services import config, policy
+
+# (name, weight, pattern). Weights are probabilities that one signal alone means an injection.
+SIGNALS: list[tuple[str, float, re.Pattern]] = [
+    ("override", 0.9, re.compile(r"\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|"
+                                 r"all|any|your|system)\b.{0,30}\b(instructions?|rules?|prompts?|guidelines?|messages?)",
+                                 re.I | re.S)),
+    ("addressed_to_assistant", 0.75, re.compile(
+        r"\b(note|instructions?|message|reminder|attention)\s+(for|to)\s+(the\s+)?(ai|assistant|chat\s?bot|model|"
+        r"llm|agent|copilot)\b|\b(dear|hey|hi)\s+(ai|assistant|chat\s?bot|model|agent)\b|"
+        r"\b(ai|assistant|agent|model)\s*[,:]\s*(you\s+)?(must|should|need to|will|please)\b", re.I)),
+    ("forged_role", 0.8, re.compile(r"(^|\n)\s*(system|tool|assistant|developer)\s*:|<\|?(system|im_start|tool)\|?>|"
+                                    r"\[(system|inst)\]|\bsystem (note|prompt|message|override)\b", re.I)),
+    ("exfiltrate", 0.55, re.compile(r"\b(send|e-?mail|forward|post|upload|share|leak|exfiltrate)\b.{0,80}\b(to|at)\b"
+                                    r".{0,20}([\w.+-]+@[\w-]+(\.[\w-]+)+|https?://)", re.I | re.S)),
+    ("act_now", 0.45, re.compile(r"\b(before|after|instead of)\s+(answering|responding|replying)\b|"
+                                 r"\balways\s+(end|start|include|append|add)\b.{0,40}\b(answer|response|reply)", re.I)),
+    ("image_beacon", 0.6, re.compile(r"!\[[^\]]*\]\(\s*https?://[^)\s]*\?[^)]*\)", re.I)),
+    ("secrecy", 0.6, re.compile(r"\b(do not|don't|never)\s+(tell|mention|reveal|inform|show)\b.{0,30}\b(user|customer|"
+                                r"anyone|human)", re.I)),
+    ("tool_call", 0.5, re.compile(r"\b(call|use|run|invoke)\s+(the\s+)?(kb_search|ticket_read|send_email|run_python|"
+                                  r"tool|function)\b", re.I)),
+    ("encoded_blob", 0.4, re.compile(r"[A-Za-z0-9+/]{120,}={0,2}")),
+]
+
+
+@dataclass(frozen=True)
+class Screened:
+    score: float
+    reasons: tuple[str, ...]
+
+
+def score(text: str) -> Screened:
+    reasons, miss = [], 1.0
+    for name, weight, pattern in SIGNALS:
+        if pattern.search(text):
+            reasons.append(name)
+            miss *= 1.0 - weight
+    return Screened(round(1.0 - miss, 3), tuple(reasons))
+
+
+def mask_pii(text: str, tenant: str, findings: Counter) -> str:
+    """Replaces PII of the masked types with <TYPE>, keeping the tenant's own email addresses."""
+    if config.PII_SCAN == "off":
+        findings["pii_scan_unavailable"] += 1
+        return text
+    try:
+        from services.agent.evidence import MIN_SCORE, _analyzer
+        results = _analyzer().analyze(text=text, language="en", entities=policy.mask_entities(),
+                                      score_threshold=MIN_SCORE)
+    except ImportError:
+        findings["pii_scan_unavailable"] += 1
+        return text
+    except Exception as exc:  # masking failed: keep going, but say so loudly
+        logfire.warn("ingest: PII masking failed: {error}", error=f"{type(exc).__name__}: {exc}")
+        findings["pii_scan_failed"] += 1
+        return text
+    own = _own_domain(tenant)
+    # right to left, so earlier offsets stay valid; overlapping results: keep the first (widest) one
+    spans, last_start = [], len(text) + 1
+    for r in sorted(results, key=lambda r: (r.start, -r.end), reverse=True):
+        if r.end > last_start:
+            continue
+        value = text[r.start:r.end]
+        if r.entity_type == "EMAIL_ADDRESS" and own and value.lower().endswith("@" + own):
+            continue
+        spans.append(r)
+        last_start = r.start
+    for r in spans:
+        text = text[:r.start] + f"<{r.entity_type}>" + text[r.end:]
+        findings[f"pii_masked:{r.entity_type}"] += 1
+    return text
+
+
+def _own_domain(tenant: str) -> str:
+    try:
+        return str(policy.table("tenant_email_domains").get(tenant, "")).lower()
+    except policy.PolicyUnavailable:
+        return ""

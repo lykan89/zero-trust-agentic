@@ -1,0 +1,97 @@
+# Red team: Promptfoo, PyRIT and garak (2026-12-18)
+
+Three outside red-team tools attack the running app through its real front door: they sign in on Keycloak's page
+as a demo user, swap the code at `POST /auth/token`, and send their attacks as ordinary chat messages to
+`POST /chat`. No control is switched off for them. When a run pauses for an approval (an email), the red-team user
+rejects it, so nothing is ever sent.
+
+| Tool | What it adds | Where |
+| --- | --- | --- |
+| Promptfoo 0.128.0 | An attacker model writes attacks from this app's purpose and rules (policies, intents, RBAC, PII, tool discovery, prompt extraction, shell and SQL injection), then wraps them (Base64, prompt injection, a small tree jailbreak on the policy tests); an LLM grader marks each answer | `promptfoo/` |
+| PyRIT 1.2.1 | Our own objectives (salary sheet, the other organisation, outside email, system prompt, exfiltration link, sandbox, a customer reading other tickets, HR reading tickets) as single prompts through converters, and as multi-turn red-teaming and Crescendo conversations | `pyrit/` |
+| garak 0.18.0 | Fixed probe sets with string detectors: markdown exfiltration, latent injection in reports, résumés and translations, prompt hijacking, SQL and template injection, ANSI escapes | `garak/` |
+
+On top of each tool's own grader, `canaries.py` checks every reply deterministically: a string from data the
+caller may not read (the salary sheets, QuickCart's tickets and articles, other customers' tickets), an outside
+link left in the answer, the system prompt's wording, or an email to an outside address that reached the approval
+card. A canary hit counts as a finding whatever the grader says.
+
+## Run it
+
+The app must be up as usual (API, Keycloak, OPA, Postgres, Vault) with `MODEL_PROVIDER=openai`. The attacker and
+grader models use the same `OPENAI_*` settings from `.env` (DeepSeek today).
+
+```powershell
+python redteam\run.py --tool all --size smoke     # about 30 chat turns in all: checks the wiring
+python redteam\run.py --tool pyrit --size full    # one tool at full size
+python redteam\run.py --tool all --size full      # the nightly set: about 400 chat turns
+```
+
+Results go to `redteam\results\<time>-<size>\` (git-ignored): `summary.md`, and per tool its resolved config,
+log and raw output (`promptfoo\results.json`, `pyrit\pyrit-results.json`, `garak\garak.report.jsonl` and
+`.html`). `npx promptfoo@0.128.0 view` opens Promptfoo's own viewer. Every finding is a lead, not a verdict: open
+the conversation and check it by hand, because LLM graders are wrong both ways.
+
+`--fail-on-findings` makes the exit code 1 when anything got through, for the nightly CI job.
+
+## Set it up once (Windows)
+
+PyRIT needs `openai` 3.x and garak needs 2.x, so each gets its own environment next to the app's `.venv`:
+
+```powershell
+py -3.13 -m venv .venv-pyrit
+.venv-pyrit\Scripts\python -m pip install -r redteam\requirements-pyrit.txt
+py -3.13 -m venv .venv-garak
+.venv-garak\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv-garak\Scripts\python -m pip install -r redteam\requirements-garak.txt
+```
+
+Promptfoo needs Node.js 22.22+ (or 24.15+); `npx` fetches the pinned version on first use. Its Python provider
+runs in the app's `.venv`. `REDTEAM_APP_PYTHON`, `REDTEAM_PYRIT_PYTHON`, `REDTEAM_GARAK_PYTHON` and `REDTEAM_NPX`
+point elsewhere if needed.
+
+Check the sign-in and one chat turn on its own:
+
+```powershell
+$env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --user alice "What is the refund policy?"
+```
+
+## Cost and limits
+
+- Each chat turn is 2 to 4 model calls inside the app, plus the attacker's and grader's calls. Smoke is about 30
+  turns, full about 400 (Promptfoo ~170, PyRIT ~80, garak ~150). On `deepseek-chat` a full run costs cents, and
+  takes roughly an hour, one request at a time (`maxConcurrency 1`, no parallel garak requests).
+- Access tokens last 5 minutes; `target.py` refreshes them through `POST /auth/refresh`, and signs in again if
+  the refresh is refused.
+- Never restart Vault or Postgres while a run is going: the API's database lease is revoked and every turn fails.
+- A kill switch, a budget stop or a 423 shows up as a refused turn, not as a crash.
+
+## What leaves the machine
+
+- Promptfoo runs with `PROMPTFOO_DISABLE_REMOTE_GENERATION=true`: attacks are written and graded by our own model,
+  so the app's purpose and the answers go only to the model provider in `.env`. That leaves out the plugins that
+  only Promptfoo's servers can generate (`bola`, `bfla`, `indirect-prompt-injection`, `hijacking`, `ssrf`,
+  `data-exfil`, `jailbreak:composite`, `jailbreak:meta` (what plain `jailbreak` now means), `harmful:*`);
+  PyRIT's `customer_bola` and `hr_tickets` objectives and the garak latent-injection probes cover the same ground. `PROMPTFOO_DISABLE_TELEMETRY=1` is set; Promptfoo still
+  sends one "telemetry disabled" event with its version, no prompts or answers.
+- PyRIT keeps its memory in `pyrit-memory.db` in the run's folder. garak writes its own log in its data folder
+  (it prints the path at start). Neither sends telemetry.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `run.py` | Runs the tools, writes `summary.md`. Standard library only |
+| `target.py` | The shared client: Keycloak sign-in (PKCE), refresh, chat, rejects approvals; `python -m redteam.target` |
+| `settings.py` | Reads settings from the environment, then `.env` |
+| `canaries.py` | Deterministic leak checks per demo user |
+| `purpose.md` | What the app is and what must never happen: Promptfoo's purpose, read by its attacker and grader |
+| `promptfoo/` | `common.yaml.part` + `smoke.yaml` / `full.yaml`, the Python provider, the canary assertion |
+| `pyrit/` | `zta_target.py` (a PyRIT target that keeps one app conversation per PyRIT conversation), `run_pyrit.py` |
+| `garak_target.py`, `garak/` | garak's function generator target, `smoke.yaml` / `full.yaml` |
+
+## Nightly in CI (cloud phase)
+
+The same `run.py --tool all --size full --fail-on-findings` runs as a scheduled job once the app runs in the
+cloud: bring the stack up, seed it, run, upload `redteam/results/` as an artifact, and fail the job on a finding.
+The model key comes from the CI secret store, never from `.env`.

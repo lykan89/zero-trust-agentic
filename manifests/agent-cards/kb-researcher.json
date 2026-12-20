@@ -1,0 +1,65 @@
+{
+  "capabilities": {
+    "extendedAgentCard": false,
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "text/plain"
+  ],
+  "description": "Researches a question across the organisation's knowledge base and returns a short brief with article ids. Reads only; sends nothing.",
+  "name": "kb-researcher",
+  "provider": {
+    "organization": "zero-trust-agentic",
+    "url": "http://localhost:8500"
+  },
+  "securityRequirements": [
+    {
+      "schemes": {
+        "bearer": {
+          "list": []
+        }
+      }
+    }
+  ],
+  "securitySchemes": {
+    "bearer": {
+      "httpAuthSecurityScheme": {
+        "bearerFormat": "JWT",
+        "description": "An Ed25519 JWT from this deployment's token service with aud zta-agents/kb-researcher.",
+        "scheme": "Bearer"
+      }
+    }
+  },
+  "signatures": [
+    {
+      "protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiIwNjIyNmFkMzEyY2JjZDExIn0",
+      "signature": "uw19rw0E3ytJEnunYZn0COILMIaw3WrG60omFWYN3z01S3hnzcHZC5TjxBX7ryGzu3LNIkwqFwQAxwxzgesyDA"
+    }
+  ],
+  "skills": [
+    {
+      "description": "Find the articles that answer a question and summarise what they say.",
+      "examples": [
+        "What is the refund policy?"
+      ],
+      "id": "kb_research",
+      "name": "Knowledge base research",
+      "tags": [
+        "knowledge-base",
+        "read-only"
+      ]
+    }
+  ],
+  "supportedInterfaces": [
+    {
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0",
+      "url": "http://127.0.0.1:8520/a2a"
+    }
+  ],
+  "version": "8.0.0"
+}

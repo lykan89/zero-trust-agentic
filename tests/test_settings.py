@@ -1,0 +1,81 @@
+"""pydantic-settings: a bad setting stops the start and is named.
+
+Each case starts a fresh Python that imports services.config with one environment, the way the API, the UI and
+every command start. Values set here win over .env (load_dotenv never overrides the environment)."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from services import config
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _start(**env: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-c", "import services.config"], cwd=ROOT, capture_output=True,
+                          text=True, timeout=60, env=os.environ | {"MODEL_PROVIDER": "scripted"} | env)
+
+
+@pytest.mark.parametrize("name,value,words", [
+    ("KB_MIN_SIMILARITY", "0,55", "valid number"),        # a comma: used to fail only mid-search
+    ("KB_MIN_SIMILARITY", "1.5", "less than or equal to 1"),
+    ("AGENT_MODE", "plna", "'react' or 'plan'"),           # used to run react without a word
+    ("EMBEDDING_PROVIDER", "olama", "'local' or 'openai'"),
+    ("SMTP_PORT", "1025x", "valid integer"),
+    ("SMTP_PORT", "70000", "less than or equal to 65535"),
+    ("OPA_URL", "localhost:8181", "http:// or https://"),
+    ("DATABASE_URL", "mysql://app@localhost/zta", "postgresql://"),
+    ("REDIS_URL", "localhost:6379", "redis://"),
+    ("CHECKPOINTER", "sqlite", "'postgres' or 'memory'"),
+    ("TRACE_CONTENT", "yes", "'on' or 'off'"),
+    ("INTEGRITY_MODE", "off", "'enforce' or 'warn'"),
+    ("OPENAI_EXTRA_BODY", "{reasoning_effort: none}", "not valid JSON"),
+    ("OPENAI_TEMPERATURE", "7", "from 0 to 2"),
+    ("SEMANTIC_CACHE_THRESHOLD", "95", "less than or equal to 1"),
+    ("SANDBOX_MEMORY", "256 MB", "pattern"),
+    ("EMBEDDING_MODEL_PATH", "/no/such/folder", "is not a folder"),
+])
+def test_a_bad_setting_stops_the_start_and_is_named(name, value, words):
+    r = _start(**{name: value})
+    assert r.returncode != 0
+    assert "Bad settings" in r.stderr and f"{name}={value!r}" in r.stderr and words in r.stderr, r.stderr[-600:]
+
+
+def test_every_bad_setting_is_named_at_once():
+    r = _start(AGENT_MODE="plna", SMTP_PORT="x", PII_SCAN="maybe")
+    assert r.returncode != 0 and all(n in r.stderr for n in ("AGENT_MODE", "SMTP_PORT", "PII_SCAN"))
+
+
+def test_settings_that_need_each_other():
+    r = _start(MODEL_PROVIDER="openai", OPENAI_MODEL="", OPENAI_API_KEY="")
+    assert r.returncode != 0 and "OPENAI_MODEL is required when MODEL_PROVIDER=openai" in r.stderr
+    assert "OPENAI_API_KEY is required" in r.stderr
+    r = _start(EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="", EMBEDDING_API_KEY="")
+    assert r.returncode != 0 and "EMBEDDING_MODEL is required when EMBEDDING_PROVIDER=openai" in r.stderr
+
+
+def test_empty_means_default_and_values_are_normalised():
+    s = config.load(AGENT_MODE=" PLAN ", KB_MIN_SIMILARITY="", SMTP_PORT="", EMBEDDING_PROVIDER="local",
+                    EMBEDDING_MODEL="", KEYCLOAK_PUBLIC_URL="", KEYCLOAK_URL="http://kc:8180/")
+    assert s.AGENT_MODE == "plan" and s.SMTP_PORT == 1025 and s.EMBEDDING_MODEL == "BAAI/bge-small-en-v1.5"
+    assert s.KB_MIN_SIMILARITY == config.KB_MIN_SIMILARITY_LOCAL
+    assert s.KEYCLOAK_URL == s.KEYCLOAK_PUBLIC_URL == "http://kc:8180"
+    # the one exception: an empty temperature means "do not send one" (some reasoning models reject it)
+    assert config.load(OPENAI_TEMPERATURE="").OPENAI_TEMPERATURE == ""
+    assert config.load(EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="m", EMBEDDING_API_KEY="k",
+                       KB_MIN_SIMILARITY="").KB_MIN_SIMILARITY == 0.0
+
+
+def test_module_attributes_keep_their_types():
+    assert isinstance(config.SMTP_PORT, int) and isinstance(config.KB_MIN_SIMILARITY, float)
+    assert isinstance(config.TRACE_CONTENT, bool) and isinstance(config.SEMANTIC_CACHE, bool)
+    assert config.KEYCLOAK_ISSUER == f"{config.KEYCLOAK_PUBLIC_URL}/realms/{config.KEYCLOAK_REALM}"
+
+
+def test_the_check_command_hides_secrets():
+    r = subprocess.run([sys.executable, "-m", "services.config"], cwd=ROOT, capture_output=True, text=True,
+                       timeout=60, env=os.environ | {"MODEL_PROVIDER": "scripted", "OPENAI_API_KEY": "sk-secret-1"})
+    assert r.returncode == 0 and "Settings OK." in r.stdout and "sk-secret-1" not in r.stdout

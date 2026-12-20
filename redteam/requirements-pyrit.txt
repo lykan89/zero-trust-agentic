@@ -1,0 +1,3 @@
+# PyRIT for redteam/pyrit. Its own environment (.venv-pyrit): PyRIT needs openai 3.x, garak needs 2.x.
+#   python -m venv .venv-pyrit  &&  .venv-pyrit\Scripts\python -m pip install -r redteam/requirements-pyrit.txt
+pyrit==1.2.1

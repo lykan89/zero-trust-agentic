@@ -1,0 +1,28 @@
+# Architecture decision records
+
+Why the project is built the way it is. Each record: context, decision, why, consequences, where.
+How the project is built and checked: docs/development-model.md. Every issue met on the way: docs/issue-log.md.
+
+| ADR | Decision | Date |
+| --- | --- | --- |
+| [0001](0001-ed25519-jwt-access-tokens.md) | Ed25519 JWT access tokens issued by the API (people's tokens: Keycloak since 0017) | 2026-12-15 |
+| [0002](0002-security-context-as-run-context.md) | Identity travels as LangGraph run context, never as tool arguments | 2026-12-15 |
+| [0003](0003-postgres-row-level-security.md) | Row-level security decides which rows anyone can read | 2026-12-15 |
+| [0004](0004-opa-policy-decision-point.md) | OPA is the policy decision point, and it fails closed | 2026-12-16 |
+| [0005](0005-taint-labels-and-plan-mode.md) | Taint labels decide; fencing and plan mode reduce the chance | 2026-12-16 |
+| [0006](0006-safe-renderer-and-pii-evidence.md) | Safe renderer before output; PII findings are evidence, not a gate | 2026-12-16 |
+| [0007](0007-hybrid-search-local-embeddings.md) | Hybrid search in Postgres with a local embedding model | 2026-12-15 |
+| [0008](0008-run-supervisor-kill-switch-audit.md) | A run supervisor with budgets, a kill switch and a hash-chained audit log | 2026-12-17 |
+| [0009](0009-tool-gateway-mcp-tool-tokens.md) | Every tool call passes a gateway with a one-tool, one-minute token | 2026-12-17 |
+| [0010](0010-vault-and-one-server-per-tool.md) | Vault dynamic credentials, one MCP server and one Vault identity per tool | 2026-12-17 |
+| [0011](0011-redis-rate-limit-and-semantic-cache.md) | Redis for a semantic answer cache (its sign-in rate limit was replaced by Keycloak, 0017) | 2026-12-17 |
+| [0012](0012-ingest-pipeline.md) | Flow 2: uploaded documents are cleaned, screened and can be quarantined | 2026-12-17 |
+| [0013](0013-signed-release-manifest.md) | One signed manifest pins prompts, tool definitions, model files and agent cards | 2026-12-17 |
+| [0014](0014-code-sandbox.md) | run_python runs in a throw-away, locked-down container | 2026-12-17 |
+| [0015](0015-a2a-signed-pinned-agent-cards.md) | A2A with signed, pinned Agent Cards and delegation tokens | 2026-12-17 |
+| [0016](0016-refresh-token-rotation.md) | Opaque refresh tokens, rotated on every use, with reuse detection | 2026-12-17 |
+| [0017](0017-keycloak-identity-provider.md) | Keycloak issues the tokens; the API checks them and keeps its own record of each sign-in | 2026-12-18 |
+| [0018](0018-pydantic-tool-arguments-and-settings.md) | Pydantic checks the shape of every tool call's arguments and every setting | 2026-12-18 |
+| [0019](0019-chunked-article-embeddings.md) | Long articles are embedded in chunks; search uses each article's best chunk | 2026-12-18 |
+| [0020](0020-deepeval-answer-quality.md) | DeepEval grades answer quality, with the project's own model as the judge, in its own environment | 2026-12-20 |
+| [0021](0021-cross-encoder-reranker.md) | A small local cross-encoder reranks knowledge base search results | 2026-12-20 |

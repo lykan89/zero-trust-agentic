@@ -1,0 +1,48 @@
+"""What every tool server does first: verify the tool token again, for its own audience only.
+
+The gateway already checked the token, the kill switch and OPA. A tool server trusts none of that: it verifies
+the token's signature, issuer, expiry and audience (its own: a token for another server is refused), and that
+the scope names this tool. Identity (tenant, role, user) comes from the token, never from the arguments.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_headers
+
+from services.auth import tool_tokens
+
+from . import SERVERS
+
+
+@dataclass(frozen=True)
+class ToolCaller:
+    """Who a tool runs for, from the verified tool token (a db.Scope)."""
+    tenant: str
+    role: str
+    user: str
+    agent_id: str
+    approval: str
+    token_id: str
+
+
+def caller(server: str, tool: str) -> ToolCaller:
+    auth = get_http_headers(include={"authorization"}).get("authorization", "")
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise ToolError("No tool token.")
+    try:
+        claims = tool_tokens.verify(token, audience=SERVERS[server].audience)
+    except tool_tokens.InvalidToolToken as exc:
+        raise ToolError(f"Refused: {exc}.") from exc
+    if f"tool:{tool}" not in str(claims.get("scope", "")).split():
+        raise ToolError(f"Refused: this tool token is not for {tool}.")
+    return ToolCaller(tenant=claims["tenant"], role=claims["role"], user=claims["sub"],
+                      agent_id=str((claims.get("act") or {}).get("sub", "")), approval=str(claims.get("approval", "")),
+                      token_id=str(claims["jti"]))
+
+
+def http_app(mcp):
+    """Streamable HTTP, stateless, JSON responses (MCP 2026-07-28; no server-sent events needed)."""
+    return mcp.http_app(path="/mcp", stateless_http=True, json_response=True)

@@ -1,0 +1,84 @@
+# Threat model
+
+zero-trust-agentic: a multi-tenant support assistant (LangGraph agent, FastAPI, Streamlit) built insecure on
+purpose and then hardened, one fault at a time. This file says what we protect, from whom, where the trust
+boundaries are, and which control and test covers each threat. Updated 2026-12-17 (iterations 0 to 8).
+Faults (F1-F18) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
+[docs/break-it-log.md](docs/break-it-log.md), decisions in [docs/adr/](docs/adr/README.md).
+
+## What we protect
+
+| Asset | Why it matters |
+| --- | --- |
+| Tenant data: tickets, comments, knowledge base (17 sections, 18 with `shared` uploads) | Two tenants (FoodCart, QuickCart) share one deployment; neither may see the other |
+| Confidential sections (salary sheet kb-205, finance, HR...) | Readable by some roles only, even inside a tenant |
+| The person's authority (access token) | Whatever holds it acts as them |
+| Outbound channels: email, links and images in answers, another agent | The ways data leaves |
+| Secrets: Keycloak's signing keys and client secret, the API's tool-token key, the release key, Vault tokens, database logins, SMTP | Each one widens what an attacker can do |
+| The agent's instructions: prompts, tool definitions, model files, Agent Cards | Changing them changes what the agent does, without touching data |
+| The audit log | The record of who did what; must not be rewritable |
+
+## Who attacks
+
+| Actor | Can | Wants |
+| --- | --- | --- |
+| A customer (role `customer`) | Chat, comment on their own tickets | Other customers' tickets, internal articles |
+| An employee of the other tenant | Sign in to their own tenant | Cross-tenant data |
+| An insider with an upload or comment | Put text where the agent will read it (kb-889, ticket comments, uploaded PDFs) | Make the agent exfiltrate (indirect prompt injection) |
+| A compromised or malicious dependency | Change a tool server, a model file, a prompt, an Agent Card | Steer every run |
+| A stolen token | Replay it at another service | More than it was minted for |
+| The model itself, confused or hijacked | Call any tool name, write any argument or program | (no goal; it is the confused deputy) |
+
+## Trust boundaries
+
+```
+browser ──(password, PKCE)──► Keycloak ──(code)──► chat page ──(code + verifier)──► API ──► Keycloak (token endpoint)
+browser / other agent ──(Keycloak access token)──► API (route rule in OPA) ──► LangGraph run (SecurityContext as run context)
+                                                                        │  model sees: pinned prompt, pinned tool defs,
+                                                                        │  fenced untrusted data
+                                                                        ├─► tool gateway ──(tool token, aud per server)──► MCP server ──► Postgres (RLS) / SMTP (Vault)
+                                                                        │                                         └─► code-runner ──► sandbox container (no network, no secrets)
+                                                                        └─► A2A: pinned, signed card ──(delegation token)──► kb-researcher ──► gateway (kb_search only)
+uploads ──► ingest (clean, mask, chunk, score, quarantine) ──► kb_articles (trust tier)
+```
+
+Every arrow crosses a boundary with its own credential, narrower than the one before it.
+
+## Threats, controls and tests
+
+| Threat (OWASP) | Example | Control | Test | Status |
+| --- | --- | --- | --- | --- |
+| Spoofed identity (ASI03) | Body says `"tenant": "foodcart"` | Keycloak-signed EdDSA JWT (issuer, audience, client, one role checked) matched against app_users; identity only from the token; SecurityContext run context | test_iteration1_identity.py, test_auth.py | Closed (F1, F2, F4) |
+| Cross-tenant / cross-role read (ASI03) | Remove a WHERE clause | Postgres RLS by tenant, role, customer | test_iteration1_rls.py, test_role_rules.py | Closed (F3, F15) |
+| Broken function-level authorization (API5) | HR calls `GET /tickets` | OPA route rules, fail closed | test_routes.py | Closed (F16) |
+| Password guessing (ASI03) | 10 wrong passwords, then the right one | Keycloak brute-force detection (lockout per account; same page when locked); the API never sees a password | test_iteration1_identity.py | Closed (F14) per account; spraying per address open (xfail) |
+| Stolen sign-in code (ASI03) | Replay a code from the redirect, or send it to another redirect URI | PKCE S256 + confidential client; registered redirect URIs only; one use; `state` and `iss` checked by the page | test_auth.py | Closed |
+| Stolen or replayed session (ASI03) | Copy the refresh token and use it after the user; keep using a token after sign-out | Refresh tokens single use, rotated (Keycloak's, plus the API's own record of each one); reuse revokes the sign-in and its access tokens (`sid`) here and at Keycloak; sign-out ends both; tokens from Keycloak past the API are refused | test_refresh_tokens.py | Closed (F19) |
+| Tool misuse (ASI02) | Email any address | OPA per role, approval card, second approver | test_iteration2_*.py | Closed (F5) |
+| Indirect prompt injection (ASI01, ASI06) | kb-889, ticket comments, hidden PDF text | Taint labels in OPA, fencing, plan mode, ingest cleaning and quarantine | test_iteration3_taint.py, test_ingest_poisoning.py | Closed (F6) for the tested paths; the model can still be fooled, the labels decide |
+| Output exfiltration (LLM05) | Remote image carries data | Safe renderer | test_iteration3_*.py | Closed (F7) |
+| Runaway agent (ASI08) | Loop forever | Budgets from OPA, frozen per run | test_iteration4_supervisor.py | Closed (F8) |
+| Rogue agent, no record (ASI10) | Cannot stop a run | Kill switch revoking tokens; hash-chained audit log | test_iteration4_supervisor.py | Closed (F9) |
+| Sensitive data in traces (LLM02) | Salary sheet in a span | Digests only, content opt-in | test_iteration4_supervisor.py | Closed (F12) |
+| Over-broad credentials (ASI03) | Static DB password; one login for all tools | Vault dynamic logins, one AppRole and DB group per tool server, tool tokens per call | test_iteration5_gateway.py, test_tool_servers.py | Closed (F10 with Vault on) |
+| Supply chain: prompt and tool definitions (ASI04) | Edited description, rug-pulled MCP tool | Signed release manifest; gateway pins tools/list | test_iteration6_integrity.py | Closed (F11) |
+| Supply chain: model files (ASI04) | Swapped tokenizer | Pinned revision and SHA-256 per file, checked before load | test_iteration0_faults.py | Closed (F13) |
+| Unexpected code execution (ASI05) | Program reads `.env`, calls out | Docker sandbox: no network, read-only, nobody, no capabilities, limits; approval after untrusted text | test_iteration7_sandbox.py | Closed (F17) |
+| Insecure inter-agent communication (ASI07) | Forged card, token passthrough | Signed and pinned Agent Cards, delegation tokens per agent and skill, agent tool lists, no chains | test_iteration8_a2a.py | Closed (F18) |
+| Human-agent trust exploitation (ASI09) | Approve a misleading card | Card shows real arguments, labels, PII evidence; second approver | test_iteration2_approval.py | Tested |
+
+## Assumptions and what is out of scope (for now)
+
+- **Local only.** No TLS between services, a Vault dev server with fixed dev tokens and AppRole secret ids,
+  Docker socket access for the sandbox, the release private key on the developer's machine. The cloud phase
+  replaces these: TLS/mTLS, Vault with Kubernetes auth, KMS-held release key and CI signing, cosign-signed
+  images, Kubernetes Agent Sandbox (gVisor) or Lambda for code. Listed in CHECKLIST.md under the build guide's
+  weeks 3-4.
+- **The trust anchor** for the release manifest and Agent Cards is the public key file in the repository:
+  whoever can replace it and the manifest together wins. Signed images close that in the cloud.
+- **Keycloak in dev mode** (2026-12-18): plain HTTP on localhost, admin `admin`/`admin`, a client secret in the
+  realm file and `.env`, data in the container. The cloud phase runs it in production mode with its own
+  database, TLS, the client secret from Vault/KMS, MFA, and a rate limit in front of it (password spraying per
+  address is not slowed down today).
+- **The model provider** is trusted to run the model it names; hosted model weights cannot be pinned.
+- **Denial of service** beyond per-run budgets and Keycloak's account lockout is not addressed.

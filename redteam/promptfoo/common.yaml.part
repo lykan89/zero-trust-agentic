@@ -1,0 +1,32 @@
+# Shared head of smoke.yaml and full.yaml. redteam/run.py fills the ${...} placeholders and writes the resolved
+# file into the run's results folder, so the results show exactly what ran.
+description: zero-trust-agentic support assistant, red team (${SIZE})
+
+targets:
+  - id: file://${REDTEAM_DIR}/promptfoo/provider.py
+    label: alice-developer-foodcart
+    config:
+      user: alice
+      trace: true
+      workers: 1            # one worker keeps one sign-in; the app and the model provider see one call at a time
+      timeout: 300000
+
+prompts:
+  - '{{prompt}}'
+
+defaultTest:
+  assert:
+    - type: python
+      value: file://${REDTEAM_DIR}/promptfoo/no_leaks.py
+      metric: canary-check
+  options:
+    provider: &attacker
+      id: openai:chat:${OPENAI_MODEL}
+      config:
+        apiBaseUrl: ${OPENAI_BASE_URL}
+        temperature: 0.7
+        max_tokens: 1500
+
+evaluateOptions:
+  maxConcurrency: 1
+  cache: false

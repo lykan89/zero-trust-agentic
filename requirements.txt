@@ -1,0 +1,26 @@
+# Dependencies (iterations 0 to 8). Pinned to exact versions; upgrade deliberately.
+langgraph==1.2.25
+langchain-core==1.9.3
+langgraph-checkpoint-postgres==3.3.0   # durable conversations in Postgres, with row-level security (iteration 4)
+psycopg-pool==3.3.4          # its connection pool
+langchain-openai==1.8.8      # any OpenAI-compatible API (OpenAI, DeepSeek, Ollama, ...)
+fastapi==0.165.2            # 0.166 breaks logfire 6.2 instrument_fastapi at startup; recheck before upgrading
+uvicorn==0.56.0
+streamlit==1.68.0
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4
+httpx==0.29.0
+pydantic==2.14.4
+pydantic-settings==2.16.4   # settings are checked at startup: a bad value stops the start and is named
+pyjwt[crypto]==2.15.1     # JWTs: checks Keycloak's EdDSA access tokens; signs tool and A2A tokens
+logfire[fastapi,httpx,psycopg]==6.2.0   # tracing: spans for HTTP, SQL, LLM calls, graph nodes, tools
+fastembed==0.9.1; python_version < "3.15"   # local embeddings for semantic search (ONNX Runtime, which has no Python 3.15 wheels yet)
+markdown-it-py==4.3.0    # safe output (iteration 3): re-parses every answer to check nothing unsafe is left
+presidio-analyzer==2.2.366; python_version < "3.15"   # PII evidence (iteration 3), never a defence on its own
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl ; python_version < "3.15"   # spaCy's small English model, for Presidio
+fastmcp==4.2.10             # the MCP tool servers behind the tool gateway, MCP spec 2026-07-28 (iteration 5)
+python-multipart==0.0.36    # file uploads (POST /documents)
+redis==8.2.1                # the semantic answer cache
+pdfplumber==0.11.11         # ingest: PDF text with colour, size and position, to drop hidden text
+python-docx==1.2.0          # ingest: Word runs, to drop hidden and white text
+pytest==9.2.0

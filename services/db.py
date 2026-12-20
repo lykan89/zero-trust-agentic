@@ -1,0 +1,114 @@
+"""Database connections: row-level security by tenant (iteration 1) and by role (iteration 2).
+
+Two roles, two URLs:
+- DATABASE_URL, the superuser "app": migrations (seed/*.sql) and the knowledge base indexer only.
+- APP_DATABASE_URL, the runtime role "zta_app": every query a request makes. Not a superuser, no
+  BYPASSRLS, read-only except for adding ticket comments (iteration 3) and the iteration 4 tables (kill
+  switches, the append-only audit log, the approval queue, checkpoints). scoped_rows() sets app.tenant_id, app.role and app.user_id for one
+  transaction, from the verified token, and Postgres's row-level security policies
+  (seed/005_row_level_security.sql, 006_role_rules.sql, 007_knowledge_base.sql and 008_ticket_comments.sql) hide every row of another tenant
+  and every row the user's role may not see, even if a query forgets its WHERE clause.
+
+Iteration 5: with Vault on, both are short-lived logins from Vault instead of these two static
+passwords (services/secrets.py, closes F10). Runtime connections come from a small pool: the settings
+above are per transaction (set_config(..., true)), so a connection handed back to the pool keeps none of
+them, and a pooled connection is retired before its Vault login expires.
+"""
+from __future__ import annotations
+
+import atexit
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Protocol
+
+import psycopg
+from psycopg_pool import ConnectionPool
+
+from services import secrets
+
+SEED = Path(__file__).resolve().parents[1] / "seed"
+MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql", "007_knowledge_base.sql",
+              "008_ticket_comments.sql", "009_run_supervisor.sql", "011_ingest.sql", "012_tool_roles.sql",
+              "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql"]
+# Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
+# of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
+STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)
+
+
+def migrate() -> None:
+    """Brings an existing database up to date, as the owner: the static superuser, or with Vault a
+    15-minute login that acts as the owner (services/secrets.py). Then the checkpoint tables (iteration 4)."""
+    with psycopg.connect(secrets.admin_database_url()) as conn:
+        secrets.assume_owner_role(conn)
+        for name in MIGRATIONS:
+            conn.execute((SEED / name).read_text(encoding="utf-8"))
+        login = "NOLOGIN" if secrets.vault_enabled() else "LOGIN"
+        for role in STATIC_LOGINS:
+            conn.execute(f"ALTER ROLE {role} {login}")
+    from services.agent import checkpoint
+    checkpoint.setup()
+
+
+class Scope(Protocol):
+    """Who is asking: a SecurityContext (services/auth/models.py) has these fields."""
+    tenant: str
+    role: str
+    user: str
+
+
+_pools: dict[str, ConnectionPool] = {}
+_pool_lock = threading.Lock()
+
+
+def _pool(login: str) -> ConnectionPool:
+    """One pool per database login ("runtime" for the API; "kb-search", "tickets", "ingest" for the tool servers
+    and the ingest pipeline). conninfo is asked for each new connection, so a new Vault login is used once the old
+    lease is near its end; max_lifetime retires connections before their login expires."""
+    with _pool_lock:
+        if login not in _pools:
+            pool = ConnectionPool(conninfo=lambda: secrets.database_url(login), min_size=0, max_size=10,
+                                  max_lifetime=secrets.connection_lifetime_seconds(), name=login, open=True)
+            atexit.register(pool.close, timeout=1)
+            _pools[login] = pool
+        return _pools[login]
+
+
+def close_pools() -> None:
+    """Closes every pool (tests, after Vault restarts, or when logins change)."""
+    with _pool_lock:
+        pools = list(_pools.values())
+        _pools.clear()
+    for pool in pools:
+        pool.close(timeout=1)
+
+
+@contextmanager
+def runtime_connection(login: str = "runtime") -> Iterator[psycopg.Connection]:
+    """One transaction on a pooled connection: committed on exit, rolled back on error."""
+    with _pool(login).connection() as conn:
+        yield conn
+
+
+@contextmanager
+def scoped_connection(scope: Scope, login: str = "runtime") -> Iterator[psycopg.Connection]:
+    """A connection of `login` whose one transaction sees only what `scope` may see."""
+    if not (scope.tenant and scope.role and scope.user):
+        raise ValueError("scoped_connection needs a tenant, a role and a user")
+    with runtime_connection(login) as conn:  # commits (and so forgets the scope) on exit
+        # The third argument, true, keeps each setting to this transaction only.
+        conn.execute("SELECT set_config('app.tenant_id', %s, true), set_config('app.role', %s, true), "
+                     "set_config('app.user_id', %s, true)", (scope.tenant, scope.role, scope.user))
+        yield conn
+
+
+def scoped_rows(scope: Scope, sql: str, params: tuple | dict = (), login: str = "runtime") -> list[tuple]:
+    with scoped_connection(scope, login) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def app_rows(sql: str, params: tuple | dict = ()) -> list[tuple]:
+    """Runtime role, no tenant: for app_users (sign-in), which has no tenant policy."""
+    with runtime_connection() as conn:
+        return conn.execute(sql, params).fetchall()
