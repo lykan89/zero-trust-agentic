@@ -1,0 +1,104 @@
+# Vault: dynamic Postgres logins per identity (vault/init.sh, the same script as docker-compose). It runs in dev
+# mode (in memory, unsealed) because the whole session stack is rebuilt every session anyway; unlike local dev,
+# the root token is random and only the init job sees it. A persistent, KMS-unsealed Vault is the next step
+# (the key exists: alias/zta-vault-unseal).
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  labels: {{- include "zta.labels" "vault" | nindent 4 }}
+spec:
+  selector: {{- include "zta.labels" "vault" | nindent 4 }}
+  ports:
+    - {name: http, port: 8200}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault
+  labels: {{- include "zta.labels" "vault" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "zta.labels" "vault" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "zta.labels" "vault" | nindent 8 }}
+    spec:
+      {{- include "zta.podSecurity" . | nindent 6 }}
+        runAsUser: 100
+        runAsGroup: 1000
+      containers:
+        - name: vault
+          image: {{ .Values.images.vault }}
+          args: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200", "-dev-no-store-token"]
+          {{- include "zta.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: SKIP_SETCAP, value: "true"}
+            - {name: VAULT_DISABLE_MLOCK, value: "true"}
+            - name: VAULT_DEV_ROOT_TOKEN_ID
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-root-token}}
+          ports:
+            - containerPort: 8200
+          readinessProbe:
+            httpGet: {path: /v1/sys/health, port: 8200}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: home, mountPath: /home/vault}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: home, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-init
+data:
+  init.sh: {{ .Values.files.vaultInit | quote }}
+---
+# Re-run on every upgrade (a dev Vault forgets everything when it restarts); the script is idempotent.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vault-init-{{ .Release.Revision }}
+  labels: {{- include "zta.labels" "vault-init" | nindent 4 }}
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {{- include "zta.labels" "vault-init" | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "zta.podSecurity" . | nindent 6 }}
+        runAsUser: 100
+        runAsGroup: 1000
+      containers:
+        - name: init
+          image: {{ .Values.images.vault }}
+          command: ["/bin/sh", "/vault-init/init.sh"]
+          {{- include "zta.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: VAULT_ADDR, value: "http://vault:8200"}
+            - {name: PG_HOST, value: postgres}
+            - {name: SMTP_HOST_FOR_APP, value: mailpit}
+            - {name: HOME, value: /tmp}
+            - name: VAULT_TOKEN
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-root-token}}
+            - name: PG_SUPERUSER_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: postgres-password}}
+            - name: API_TOKEN_ID
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-api-token}}
+            - name: SECRET_ID_SUFFIX
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-suffix}}
+          volumeMounts:
+            - {name: script, mountPath: /vault-init, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: script
+          configMap: {name: vault-init}
+        - {name: tmp, emptyDir: {}}

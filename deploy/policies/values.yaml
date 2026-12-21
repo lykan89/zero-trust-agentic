@@ -1,0 +1,7 @@
+# Filled in by infra/session/kyverno.tf.
+namespace: zta
+verifySignatures: true      # needs Kyverno; the digest rule below works without it
+imageGlob: "123456789012.dkr.ecr.us-east-1.amazonaws.com/zta/app*"
+signer:
+  issuer: https://token.actions.githubusercontent.com
+  subject: https://github.com/OWNER/REPO/.github/workflows/release.yml@refs/heads/main

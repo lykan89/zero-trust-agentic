@@ -19,6 +19,11 @@
 # `docker compose up vault-init` again (the API then gets new logins on its next lease).
 set -eu
 export VAULT_ADDR="${VAULT_ADDR:-http://vault:8200}"
+# The cloud deployment (deploy/chart) passes its own values; locally the dev defaults below apply.
+PG_HOST="${PG_HOST:-postgres}"
+PG_SUPERUSER_PASSWORD="${PG_SUPERUSER_PASSWORD:-app}"
+API_TOKEN_ID="${API_TOKEN_ID:-zta-api-dev-token}"
+SECRET_ID_SUFFIX="${SECRET_ID_SUFFIX:-dev-secret}"
 
 until vault status >/dev/null 2>&1; do sleep 1; done
 
@@ -27,9 +32,9 @@ vault secrets enable -path=database database 2>/dev/null || true
 # (vault write -f database/rotate-root/zta) so that only Vault knows it; dev mode would lose it on restart.
 vault write database/config/zta \
   plugin_name=postgresql-database-plugin \
-  connection_url='postgresql://{{username}}:{{password}}@postgres:5432/zta?sslmode=disable' \
+  connection_url="postgresql://{{username}}:{{password}}@${PG_HOST}:5432/zta?sslmode=disable" \
   allowed_roles='zta-runtime,zta-migrate,zta-kb-search,zta-tickets,zta-ingest' \
-  username=app password=app \
+  username=app password="$PG_SUPERUSER_PASSWORD" \
   password_authentication=scram-sha-256
 
 vault write database/roles/zta-runtime db_name=zta default_ttl=1h max_ttl=4h \
@@ -78,10 +83,10 @@ for name in kb-search tickets email ingest sandbox; do
   vault write "auth/approle/role/zta-$name" token_policies="zta-$name" token_ttl=1h token_max_ttl=4h \
     secret_id_ttl=0 token_no_default_policy=true >/dev/null
   vault write "auth/approle/role/zta-$name/role-id" role_id="zta-$name" >/dev/null
-  vault write "auth/approle/role/zta-$name/secret-id/destroy" secret_id="zta-$name-dev-secret" >/dev/null 2>&1 || true
-  vault write "auth/approle/role/zta-$name/custom-secret-id" secret_id="zta-$name-dev-secret" >/dev/null
+  vault write "auth/approle/role/zta-$name/secret-id/destroy" secret_id="zta-$name-$SECRET_ID_SUFFIX" >/dev/null 2>&1 || true
+  vault write "auth/approle/role/zta-$name/custom-secret-id" secret_id="zta-$name-$SECRET_ID_SUFFIX" >/dev/null
 done
 
-vault token revoke zta-api-dev-token >/dev/null 2>&1 || true
-vault token create -id=zta-api-dev-token -policy=zta-api -period=24h -orphan >/dev/null
+vault token revoke "$API_TOKEN_ID" >/dev/null 2>&1 || true
+vault token create -id="$API_TOKEN_ID" -policy=zta-api -period=24h -orphan >/dev/null
 echo "vault-init: done (database roles zta-runtime, zta-migrate, zta-kb-search, zta-tickets, zta-ingest; secret/zta/smtp; token zta-api-dev-token; AppRoles zta-kb-search, zta-tickets, zta-email, zta-ingest, zta-sandbox)"

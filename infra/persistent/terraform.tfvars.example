@@ -1,0 +1,10 @@
+# Copy to persistent.auto.tfvars (git-ignored: *.tfvars) and fill in. Terraform reads *.auto.tfvars by itself.
+alert_email = "you@example.com"
+
+# Defaults, change if you like:
+# monthly_budget_usd = 30
+# daily_budget_usd   = 5
+# domain_name        = ""   # not used now (self-signed certificate on the load balancer)
+# create_cloudtrail  = true # false if the account already has a multi-region trail
+# enable_guardduty    = true # needs the AWS Paid plan
+# enable_security_hub = true # Security Hub + AWS Config; needs the AWS Paid plan

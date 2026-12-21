@@ -1,0 +1,86 @@
+# Platform services from their official images: Redis (answer cache), OPA (policy), Mailpit (captures every email;
+# nothing is ever really sent), Portkey (model gateway: retries, fallback to Bedrock).
+{{- $svcs := list
+  (dict "name" "redis" "image" .Values.images.redis "port" 6379 "uid" 999 "cpu" "50m" "mem" "128Mi" "lim" "256Mi"
+        "args" (list "redis-server" "--save" "" "--appendonly" "no" "--maxmemory" "128mb" "--maxmemory-policy" "allkeys-lru")
+        "probe" (dict "tcpSocket" (dict "port" 6379)))
+  (dict "name" "opa" "image" .Values.images.opa "port" 8181 "uid" 1000 "cpu" "50m" "mem" "128Mi" "lim" "256Mi"
+        "args" (list "run" "--server" "--addr=0.0.0.0:8181" "--log-level=error" "/policy")
+        "probe" (dict "httpGet" (dict "path" "/health" "port" 8181)) "policy" true)
+  (dict "name" "mailpit" "image" .Values.images.mailpit "port" 1025 "uid" 1000 "cpu" "20m" "mem" "64Mi" "lim" "128Mi"
+        "args" (list "--smtp-auth-accept-any" "--smtp-auth-allow-insecure")
+        "probe" (dict "tcpSocket" (dict "port" 1025)) "extraPort" 8025)
+  (dict "name" "portkey" "image" .Values.images.portkey "port" 8787 "uid" 1000 "cpu" "50m" "mem" "256Mi" "lim" "512Mi"
+        "args" (list) "probe" (dict "tcpSocket" (dict "port" 8787)) "writable" true)
+}}
+{{- range $s := $svcs }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $s.name }}
+  labels: {{- include "zta.labels" $s.name | nindent 4 }}
+spec:
+  selector: {{- include "zta.labels" $s.name | nindent 4 }}
+  ports:
+    - {name: main, port: {{ $s.port }}}
+    {{- if $s.extraPort }}
+    - {name: web, port: {{ $s.extraPort }}}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $s.name }}
+  labels: {{- include "zta.labels" $s.name | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "zta.labels" $s.name | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "zta.labels" $s.name | nindent 8 }}
+    spec:
+      {{- include "zta.podSecurity" $ | nindent 6 }}
+        runAsUser: {{ $s.uid }}
+        runAsGroup: {{ $s.uid }}
+      containers:
+        - name: {{ $s.name }}
+          image: {{ $s.image }}
+          {{- if $s.args }}
+          args: {{- toYaml $s.args | nindent 12 }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ not $s.writable }}
+            capabilities: {drop: ["ALL"]}
+          ports:
+            - containerPort: {{ $s.port }}
+          readinessProbe:
+            {{- toYaml $s.probe | nindent 12 }}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: {{ $s.cpu }}, memory: {{ $s.mem }}}
+            limits: {memory: {{ $s.lim }}}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if $s.policy }}
+            - {name: policy, mountPath: /policy, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $s.policy }}
+        - name: policy
+          configMap: {name: opa-policy}
+        {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-policy
+data:
+{{- range $name, $body := .Values.files.policy }}
+  {{ $name }}: {{ $body | quote }}
+{{- end }}

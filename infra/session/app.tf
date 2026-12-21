@@ -1,0 +1,191 @@
+# The app itself: namespace, per-session secrets, AWS identities for the two pods that call AWS, and the Helm
+# release of deploy/chart (all pods: ui, api + researcher, gateway, 4 MCP servers, Postgres, Redis, OPA, Vault,
+# Keycloak, Portkey, Mailpit).
+#
+# Secrets: every password, token and key below is random and made fresh for each session. They sit in this
+# stack's state (encrypted S3 bucket, gone at `down.sh`) and in Kubernetes Secrets (KMS-encrypted). The model
+# provider key is NOT among them: the API pod reads it from SSM Parameter Store with its own AWS identity.
+
+resource "kubernetes_namespace_v1" "zta" {
+  metadata {
+    name = "zta"
+    labels = {
+      # Pod Security Admission: the "restricted" profile (non-root, no privilege escalation, seccomp, no caps).
+      "pod-security.kubernetes.io/enforce" = "restricted"
+      "pod-security.kubernetes.io/audit"   = "restricted"
+      "pod-security.kubernetes.io/warn"    = "restricted"
+    }
+  }
+
+  depends_on = [aws_eks_addon.coredns]
+}
+
+# --- Random per-session secrets ---------------------------------------------------------------------------------
+resource "random_password" "app" {
+  for_each = toset([
+    "postgres", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api", "vault-secret-id",
+  ])
+
+  length  = 32
+  special = false # these go into URLs, shell variables and SQL; 32 alphanumerics is ~190 bits
+}
+
+# The API's own Ed25519 key (tool tokens and A2A tokens); the gateway and MCP servers derive the public key.
+resource "tls_private_key" "jwt" {
+  algorithm = "ED25519"
+}
+
+# --- Keycloak realm: the repository's realm file, made safe for the internet --------------------------------------
+# keycloak/realm-zta.json is a local demo with well-known passwords (public repository). Here every demo user gets
+# a random password, the client gets a random secret, and the only redirect is the load balancer's https URL.
+resource "random_password" "demo_user" {
+  for_each = toset([for u in local.realm_src.users : u.username])
+
+  length      = 20
+  special     = true
+  min_special = 2
+  min_upper   = 2
+  min_lower   = 2
+  min_numeric = 2
+}
+
+locals {
+  public_host = aws_lb.this.dns_name
+  public_url  = "https://${local.public_host}"
+  realm_src   = jsondecode(file("${path.module}/../../keycloak/realm-zta.json"))
+
+  realm = merge(local.realm_src, {
+    sslRequired = "external"
+    users = [for u in local.realm_src.users : merge(u, {
+      credentials = [{ type = "password", value = random_password.demo_user[u.username].result, temporary = false }]
+    })]
+    clients = [for c in local.realm_src.clients : merge(c, {
+      secret       = random_password.app["keycloak-client"].result
+      rootUrl      = local.public_url
+      redirectUris = ["${local.public_url}/*"]
+      webOrigins   = [local.public_url]
+      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.public_url}/*" })
+    }) if c.clientId == "zta-web"]
+  })
+}
+
+# --- AWS identities (EKS Pod Identity) for the two pods that call AWS --------------------------------------------
+data "aws_iam_policy_document" "api" {
+  statement {
+    sid       = "ReadModelKey"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${local.persistent.account_id}:parameter${var.model_api_key_parameter}"]
+  }
+
+  dynamic "statement" {
+    for_each = var.fallback_model_id == "" ? [] : [1]
+    content {
+      sid       = "FallbackModel"
+      actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+      resources = ["arn:aws:bedrock:${var.region}::foundation-model/${var.fallback_model_id}"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_bedrock_guardrail ? [1] : []
+    content {
+      sid       = "IngestGuardrail"
+      actions   = ["bedrock:ApplyGuardrail"]
+      resources = ["arn:aws:bedrock:${var.region}:${local.persistent.account_id}:guardrail/${local.persistent.guardrail_id}"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "code_runner" {
+  statement {
+    sid       = "RunSandbox"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [local.persistent.sandbox_function_arn]
+  }
+}
+
+locals {
+  pod_roles = {
+    api             = { service_account = "zta-api", policy = data.aws_iam_policy_document.api.json }
+    mcp-code-runner = { service_account = "zta-mcp-code-runner", policy = data.aws_iam_policy_document.code_runner.json }
+  }
+}
+
+resource "aws_iam_role" "pod" {
+  for_each           = local.pod_roles
+  name               = "${var.name}-${each.key}"
+  assume_role_policy = data.aws_iam_policy_document.pod_identity_trust.json
+}
+
+resource "aws_iam_role_policy" "pod" {
+  for_each = local.pod_roles
+  name     = "app"
+  role     = aws_iam_role.pod[each.key].id
+  policy   = each.value.policy
+}
+
+resource "aws_eks_pod_identity_association" "pod" {
+  for_each        = local.pod_roles
+  cluster_name    = module.eks.cluster_name
+  namespace       = kubernetes_namespace_v1.zta.metadata[0].name
+  service_account = each.value.service_account
+  role_arn        = aws_iam_role.pod[each.key].arn
+}
+
+# --- The app chart ----------------------------------------------------------------------------------------------
+resource "helm_release" "app" {
+  name      = "zta"
+  chart     = "${path.module}/../../deploy/chart"
+  namespace = kubernetes_namespace_v1.zta.metadata[0].name
+  timeout   = 1200 # first start: image pull, seeding, Keycloak build
+
+  values = [yamlencode({
+    publicHost = local.public_host
+    region     = var.region
+    image = {
+      repository = local.ecr_repository_url
+      digest     = var.app_image_digest
+    }
+    model = {
+      provider        = "openai"
+      baseUrl         = var.model_base_url
+      name            = var.model_name
+      apiKeyParameter = var.model_api_key_parameter
+      fallbackModel   = var.fallback_model_id
+    }
+    guardrail = {
+      id      = var.enable_bedrock_guardrail ? local.persistent.guardrail_id : ""
+      version = var.enable_bedrock_guardrail ? local.persistent.guardrail_version : ""
+    }
+    sandbox = { lambdaFunction = local.persistent.sandbox_function_name }
+    targetGroups = {
+      ui       = aws_lb_target_group.ui.arn
+      keycloak = aws_lb_target_group.keycloak.arn
+    }
+    albSourceCidrs = module.vpc.public_subnets_cidr_blocks
+    secrets = {
+      postgresPassword      = random_password.app["postgres"].result
+      keycloakDbPassword    = random_password.app["keycloak-db"].result
+      keycloakAdminPassword = random_password.app["keycloak-admin"].result
+      keycloakClientSecret  = random_password.app["keycloak-client"].result
+      vaultRootToken        = random_password.app["vault-root"].result
+      vaultApiToken         = random_password.app["vault-api"].result
+      vaultSecretIdSuffix   = random_password.app["vault-secret-id"].result
+      jwtPrivateKeyPem      = tls_private_key.jwt.private_key_pem
+      realmJson             = jsonencode(local.realm)
+    }
+    files = {
+      seed      = { for f in fileset("${path.module}/../../seed", "*.sql") : f => file("${path.module}/../../seed/${f}") }
+      policy    = { for f in ["zta.rego", "data.json"] : f => file("${path.module}/../../policy/${f}") }
+      vaultInit = file("${path.module}/../../vault/init.sh")
+    }
+  })]
+
+  depends_on = [
+    helm_release.policies, # admission rules first, so no pod is ever admitted without them
+    helm_release.lbc,      # the TargetGroupBindings need the controller's webhook
+    aws_eks_addon.ebs_csi, # Postgres' volume
+    aws_eks_pod_identity_association.pod,
+    aws_iam_role_policy.pod,
+  ]
+}

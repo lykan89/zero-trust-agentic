@@ -47,11 +47,13 @@ def _url(value: str, schemes: tuple[str, ...] = ("http", "https")) -> str:
 
 PG = ("postgresql", "postgres")
 OnOff = Literal["on", "off"]
-URL_FIELDS = ("OPENAI_BASE_URL", "EVAL_JUDGE_BASE_URL", "OPA_URL", "API_URL", "MAILPIT_URL", "EMBEDDING_BASE_URL", "KEYCLOAK_URL",
-              "KEYCLOAK_PUBLIC_URL", "KEYCLOAK_REDIRECT_URI", "TOOL_GATEWAY_URL", "AGENT_CLIENT_ID", "VAULT_ADDR",
-              "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL", "MCP_CODE_RUNNER_URL", "A2A_KB_RESEARCHER_URL")
+URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OPA_URL", "API_URL", "MAILPIT_URL",
+              "EMBEDDING_BASE_URL", "KEYCLOAK_URL", "KEYCLOAK_PUBLIC_URL", "KEYCLOAK_REDIRECT_URI", "TOOL_GATEWAY_URL",
+              "AGENT_CLIENT_ID", "VAULT_ADDR", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL",
+              "MCP_CODE_RUNNER_URL", "A2A_KB_RESEARCHER_URL")
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
-                    "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE")
+                    "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
+                    "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND")
 KEEP_EMPTY = ("OPENAI_TEMPERATURE", "EVAL_JUDGE_TEMPERATURE")   # empty has a meaning of its own here
 
 
@@ -80,6 +82,20 @@ class Settings(BaseSettings):
     EVAL_JUDGE_MODEL: str = ""
     EVAL_JUDGE_TEMPERATURE: str = "0"  # empty: don't send; else 0 to 2
     EVAL_JUDGE_EXTRA_BODY: str = ""    # JSON object; empty: OPENAI_EXTRA_BODY
+
+    # ------------------------------------------------------------------ cloud (infra/; all empty locally)
+    # Model gateway (Portkey OSS): when set, model calls go to it instead of OPENAI_BASE_URL, and each request carries
+    # a routing config: the OPENAI_* model first (2 retries, 20 s timeout), then MODEL_FALLBACK_MODEL on
+    # MODEL_FALLBACK_PROVIDER if the first fails. Bedrock credentials come from the pod's AWS identity, per request.
+    MODEL_GATEWAY_URL: str = ""
+    MODEL_FALLBACK_PROVIDER: Literal["", "bedrock"] = ""
+    MODEL_FALLBACK_MODEL: str = ""
+    AWS_REGION: str = Field("us-east-1", pattern=r"^[a-z]{2}(-[a-z]+)+-[0-9]$")
+    # Bedrock Guardrails as a second score in ingest screening (services/ingest/screening.py). "local": the
+    # built-in signals only.
+    GUARDRAIL_PROVIDER: Literal["local", "bedrock"] = "local"
+    GUARDRAIL_ID: str = ""
+    GUARDRAIL_VERSION: str = ""
 
     # ------------------------------------------------------------------ databases
     DATABASE_URL: str = "postgresql://app:app@localhost:5432/zta"  # superuser: migrations, indexer
@@ -223,6 +239,8 @@ class Settings(BaseSettings):
     SANDBOX_CONCURRENCY: int = Field(2, ge=1, le=64)
     SANDBOX_IMAGE: str = ""                                         # empty: python:3.13-slim pinned by digest
     SANDBOX_DOCKER: str = ""                                        # empty: "docker" on the PATH
+    SANDBOX_BACKEND: Literal["docker", "lambda"] = "docker"         # lambda: the signed AWS Lambda function (cloud)
+    SANDBOX_LAMBDA_FUNCTION: str = ""                               # its name, when SANDBOX_BACKEND=lambda
     MCP_KB_SEARCH_URL: str = ""                                     # services/mcp_servers/__init__.py
     MCP_TICKETS_URL: str = ""
     MCP_EMAIL_URL: str = ""
@@ -293,6 +311,13 @@ class Settings(BaseSettings):
                          for name in ("EMBEDDING_MODEL", "EMBEDDING_API_KEY") if not getattr(self, name)]
         if self.KB_RERANK_MODEL_PATH and not Path(self.KB_RERANK_MODEL_PATH).is_dir():
             problems.append(f"KB_RERANK_MODEL_PATH={self.KB_RERANK_MODEL_PATH!r} is not a folder")
+        if self.MODEL_FALLBACK_PROVIDER and not (self.MODEL_FALLBACK_MODEL and self.MODEL_GATEWAY_URL):
+            problems.append(f"MODEL_FALLBACK_PROVIDER={self.MODEL_FALLBACK_PROVIDER!r} needs MODEL_FALLBACK_MODEL and "
+                            "MODEL_GATEWAY_URL")
+        if self.GUARDRAIL_PROVIDER == "bedrock" and not (self.GUARDRAIL_ID and self.GUARDRAIL_VERSION):
+            problems.append("GUARDRAIL_PROVIDER='bedrock' needs GUARDRAIL_ID and GUARDRAIL_VERSION")
+        if self.SANDBOX_BACKEND == "lambda" and not self.SANDBOX_LAMBDA_FUNCTION:
+            problems.append("SANDBOX_BACKEND='lambda' needs SANDBOX_LAMBDA_FUNCTION")
         if problems:
             raise ValueError("\n  - ".join(problems))
         if self.KB_MIN_SIMILARITY is None:
@@ -334,6 +359,13 @@ OPENAI_BASE_URL: str = settings.OPENAI_BASE_URL
 OPENAI_MODEL: str = settings.OPENAI_MODEL
 OPENAI_TEMPERATURE: str = settings.OPENAI_TEMPERATURE
 OPENAI_EXTRA_BODY: str = settings.OPENAI_EXTRA_BODY
+MODEL_GATEWAY_URL: str = settings.MODEL_GATEWAY_URL
+MODEL_FALLBACK_PROVIDER: str = settings.MODEL_FALLBACK_PROVIDER
+MODEL_FALLBACK_MODEL: str = settings.MODEL_FALLBACK_MODEL
+AWS_REGION: str = settings.AWS_REGION
+GUARDRAIL_PROVIDER: str = settings.GUARDRAIL_PROVIDER
+GUARDRAIL_ID: str = settings.GUARDRAIL_ID
+GUARDRAIL_VERSION: str = settings.GUARDRAIL_VERSION
 EVAL_JUDGE_API_KEY: str = settings.EVAL_JUDGE_API_KEY
 EVAL_JUDGE_BASE_URL: str = settings.EVAL_JUDGE_BASE_URL
 EVAL_JUDGE_MODEL: str = settings.EVAL_JUDGE_MODEL

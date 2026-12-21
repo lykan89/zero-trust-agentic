@@ -1,0 +1,61 @@
+{{- define "zta.labels" -}}
+app.kubernetes.io/name: {{ . }}
+app.kubernetes.io/part-of: zta
+{{- end -}}
+
+{{- define "zta.image" -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
+{{- end -}}
+
+{{/* Pod-level hardening shared by every pod. */}}
+{{- define "zta.podSecurity" -}}
+automountServiceAccountToken: false
+securityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+{{- end -}}
+
+{{- define "zta.containerSecurity" -}}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+{{- end -}}
+
+{{/* Settings every app container shares (services/config.py). */}}
+{{- define "zta.appEnv" -}}
+- name: AWS_REGION
+  value: {{ .Values.region | quote }}
+- name: OPA_URL
+  value: http://opa:8181
+- name: VAULT_ADDR
+  value: http://vault:8200
+- name: DATABASE_URL
+  value: postgresql://vault-login@postgres:5432/zta
+- name: APP_DATABASE_URL
+  value: postgresql://vault-login@postgres:5432/zta
+- name: INGEST_DATABASE_URL
+  value: postgresql://vault-login@postgres:5432/zta
+- name: REDIS_URL
+  value: redis://redis:6379/0
+- name: KEYCLOAK_URL
+  value: http://keycloak:8080/auth
+- name: KEYCLOAK_PUBLIC_URL
+  value: https://{{ .Values.publicHost }}/auth
+- name: KEYCLOAK_REDIRECT_URI
+  value: https://{{ .Values.publicHost }}/
+- name: AGENT_CLIENT_ID
+  value: http://localhost:8500/.well-known/oauth-client/support-assistant.json
+- name: JWT_PRIVATE_KEY_PATH
+  value: /var/run/zta/jwt/private.pem
+- name: EMBEDDING_CACHE_DIR
+  value: /app/.cache/fastembed
+- name: INTEGRITY_MODE
+  value: enforce
+- name: LOGFIRE_CONSOLE
+  value: "true"
+- name: LOGFIRE_ENVIRONMENT
+  value: aws
+{{- end -}}

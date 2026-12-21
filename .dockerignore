@@ -1,0 +1,9 @@
+# Only services/, seed/, manifests/, .streamlit/ and requirements.txt go into the image.
+*
+!requirements.txt
+!services/
+!seed/
+!manifests/
+!.streamlit/
+**/__pycache__
+**/*.pyc

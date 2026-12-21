@@ -19,9 +19,15 @@ Windows already puts every container inside a separate Linux VM. In the cloud th
 Agent Sandbox (gVisor) or AWS Lambda; see docs/adr/0014-code-sandbox.md.
 
 If Docker is not available the tool says so and nothing runs: there is no fallback to the host.
+
+SANDBOX_BACKEND=lambda (the cloud deployment, infra/session/sandbox.tf) sends the program to a Lambda function
+instead: services/sandbox_lambda/handler.py, signed with AWS Signer (Lambda refuses unsigned code), in a subnet
+with no route out and a security group that allows no outbound traffic, an execution role that may do nothing,
+and at most 2 runs at once. The same limits apply (time, output size, Python -I); memory is the function's.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import threading
@@ -37,6 +43,8 @@ IMAGE = config.env("SANDBOX_IMAGE") or (
     "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7")
 RUNTIME = config.env("SANDBOX_RUNTIME")  # "" (runc) or "runsc" (gVisor)
 DOCKER = config.env("SANDBOX_DOCKER") or "docker"
+BACKEND = config.env("SANDBOX_BACKEND") or "docker"
+LAMBDA_FUNCTION = config.env("SANDBOX_LAMBDA_FUNCTION")
 TIMEOUT_SECONDS = int(config.env("SANDBOX_TIMEOUT_SECONDS") or "10")
 MEMORY = config.env("SANDBOX_MEMORY") or "256m"
 MAX_CODE = 10_000      # characters; OPA's python_limits says the same
@@ -97,6 +105,8 @@ def run(code: str) -> Result:
     """Runs one program in a fresh sandbox. Raises SandboxUnavailable when Docker is not there."""
     if len(code) > MAX_CODE:
         raise ValueError(f"the program is longer than {MAX_CODE} characters")
+    if BACKEND == "lambda":
+        return run_lambda(code)
     if not shutil.which(DOCKER):
         raise SandboxUnavailable("Docker is not installed or not on PATH")
     name = f"zta-sandbox-{uuid.uuid4().hex[:12]}"
@@ -120,6 +130,32 @@ def run(code: str) -> Result:
         span.set_attribute("timed_out", timed_out)
         span.set_attribute("seconds", round(seconds, 2))
         return Result(exit_code, body, timed_out, seconds)
+
+
+def run_lambda(code: str, client=None) -> Result:
+    """Runs one program in the signed sandbox Lambda function. Raises SandboxUnavailable if it cannot run."""
+    if not LAMBDA_FUNCTION:
+        raise SandboxUnavailable("SANDBOX_LAMBDA_FUNCTION is not set")
+    started = time.monotonic()
+    with _slots, logfire.span("sandbox run", runtime="lambda", function=LAMBDA_FUNCTION) as span:
+        try:
+            if client is None:
+                from services import cloud
+
+                client = cloud.client("lambda")
+            reply = client.invoke(FunctionName=LAMBDA_FUNCTION, InvocationType="RequestResponse",
+                                  Payload=json.dumps({"code": code, "timeout": TIMEOUT_SECONDS,
+                                                      "max_output": MAX_OUTPUT}).encode())
+            body = json.loads(reply["Payload"].read() or b"{}")
+        except Exception as exc:   # noqa: BLE001 - any AWS or network error means nothing ran
+            raise SandboxUnavailable(f"the sandbox function could not be called ({type(exc).__name__})") from exc
+        if reply.get("FunctionError") or "exit_code" not in body:
+            raise SandboxUnavailable(f"the sandbox function failed: {str(body.get('errorMessage', body))[:300]}")
+        result = Result(int(body["exit_code"]), str(body.get("output", ""))[:MAX_OUTPUT],
+                        bool(body.get("timed_out")), time.monotonic() - started)
+        span.set_attribute("exit_code", result.exit_code)
+        span.set_attribute("timed_out", result.timed_out)
+        return result
 
 
 def leftovers() -> list[str]:

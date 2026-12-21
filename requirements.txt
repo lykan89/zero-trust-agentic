@@ -10,6 +10,7 @@ streamlit==1.68.0
 psycopg[binary]==3.3.10
 python-dotenv==1.2.4
 httpx==0.29.0
+boto3==1.45.5                # cloud only (infra/): Bedrock fallback credentials, guardrail, Lambda sandbox
 pydantic==2.14.4
 pydantic-settings==2.16.4   # settings are checked at startup: a bad value stops the start and is named
 pyjwt[crypto]==2.15.1     # JWTs: checks Keycloak's EdDSA access tokens; signs tool and A2A tokens

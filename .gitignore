@@ -31,3 +31,4 @@ redteam/results/
 .terraform/
 *.tfstate*
 *.tfvars
+infra/**/.build/

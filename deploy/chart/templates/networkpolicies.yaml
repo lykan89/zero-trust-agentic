@@ -1,0 +1,117 @@
+# Zero trust inside the cluster (Cilium enforces these). Nothing may talk to anything unless a flow below allows it:
+# default deny in and out, DNS to CoreDNS only, then one allow per flow (who -> whom : port). Internet access is
+# per pod and per DNS name (CiliumNetworkPolicy toFQDNs): only the model gateway may reach the model provider.
+{{- $flows := list
+  (list "api" "postgres" 5432) (list "api" "redis" 6379) (list "api" "opa" 8181) (list "api" "vault" 8200)
+  (list "api" "keycloak" 8080) (list "api" "gateway" 8510) (list "api" "portkey" 8787) (list "api" "mailpit" 1025)
+  (list "ui" "api" 8500) (list "ui" "keycloak" 8080)
+  (list "gateway" "opa" 8181) (list "gateway" "mcp-kb-search" 8511) (list "gateway" "mcp-tickets" 8512)
+  (list "gateway" "mcp-email" 8513) (list "gateway" "mcp-code-runner" 8514)
+  (list "mcp-kb-search" "postgres" 5432) (list "mcp-kb-search" "vault" 8200) (list "mcp-kb-search" "opa" 8181)
+  (list "mcp-tickets" "postgres" 5432) (list "mcp-tickets" "vault" 8200) (list "mcp-tickets" "opa" 8181)
+  (list "mcp-email" "mailpit" 1025) (list "mcp-email" "vault" 8200) (list "mcp-email" "opa" 8181)
+  (list "mcp-code-runner" "vault" 8200) (list "mcp-code-runner" "opa" 8181)
+  (list "keycloak" "postgres" 5432) (list "vault" "postgres" 5432) (list "vault-init" "vault" 8200)
+}}
+{{- $names := list "api" "ui" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner" "postgres" "redis"
+                   "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+{{- range $n := $names }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flows-{{ $n }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ $n }}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- range $f := $flows }}{{ if eq (index $f 1) $n }}
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: {{ index $f 0 }}}
+      ports:
+        - {protocol: TCP, port: {{ index $f 2 }}}
+    {{- end }}{{ end }}
+    {{- if has $n (list "ui" "keycloak") }}
+    - from:   # the load balancer, from its public subnets
+        {{- range $.Values.albSourceCidrs }}
+        - ipBlock: {cidr: {{ . }}}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ ternary 8501 8080 (eq $n "ui") }}}
+    {{- end }}
+  egress:
+    {{- range $f := $flows }}{{ if eq (index $f 0) $n }}
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: {{ index $f 1 }}}
+      ports:
+        - {protocol: TCP, port: {{ index $f 2 }}}
+    {{- end }}{{ end }}
+    {{- if has $n (list "api" "mcp-code-runner") }}
+    - to:     # EKS Pod Identity agent: the pod's AWS credentials
+        - ipBlock: {cidr: {{ $.Values.podIdentityCidr }}}
+      ports:
+        - {protocol: TCP, port: 80}
+    {{- end }}
+{{- end }}
+---
+# AWS APIs and the model provider, by DNS name. Each pod gets only the names it needs.
+{{- $fqdn := dict
+  "api"             (list (printf "ssm.%s.amazonaws.com" .Values.region) (printf "bedrock-runtime.%s.amazonaws.com" .Values.region) (printf "sts.%s.amazonaws.com" .Values.region))
+  "mcp-code-runner" (list (printf "lambda.%s.amazonaws.com" .Values.region))
+  "portkey"         (list (regexReplaceAll "^https?://([^/:]+).*$" .Values.model.baseUrl "${1}") (printf "bedrock-runtime.%s.amazonaws.com" .Values.region))
+}}
+{{- range $n, $names := $fqdn }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-fqdn-{{ $n }}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: {{ $n }}}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: ANY}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        {{- range $names }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+{{- end }}

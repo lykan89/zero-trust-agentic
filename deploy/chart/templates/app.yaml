@@ -1,0 +1,165 @@
+# The app: all from the one signed image, one pod per component (services/). The researcher agent runs as a second
+# container in the API pod, because its signed agent card (manifests/agent-cards) names http://127.0.0.1:8520.
+{{- $comps := list
+  (dict "name" "api" "port" 8500 "sa" "zta-api" "cmd" "uvicorn services.api.main:app --host 0.0.0.0 --port 8500"
+        "mem" "1536Mi" "lim" "3Gi" "cpu" "300m" "jwt" true "modelKey" true "uploads" true
+        "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
+                    "A2A_KB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads"
+                    "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
+        "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
+                          "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))
+  (dict "name" "ui" "port" 8501 "sa" "zta-ui"
+        "cmd" "streamlit run services/ui/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false"
+        "mem" "256Mi" "lim" "768Mi" "cpu" "100m"
+        "env" (dict "API_URL" "http://api:8500" "MAILPIT_URL" "") "secretEnv" (dict))
+  (dict "name" "gateway" "port" 8510 "sa" "zta-gateway" "cmd" "uvicorn services.gateway.main:app --host 0.0.0.0 --port 8510"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwt" true
+        "env" (dict "MCP_KB_SEARCH_URL" "http://mcp-kb-search:8511/mcp" "MCP_TICKETS_URL" "http://mcp-tickets:8512/mcp"
+                    "MCP_EMAIL_URL" "http://mcp-email:8513/mcp" "MCP_CODE_RUNNER_URL" "http://mcp-code-runner:8514/mcp")
+        "secretEnv" (dict))
+  (dict "name" "mcp-kb-search" "port" 8511 "sa" "zta-mcp-kb-search" "cmd" "uvicorn services.mcp_servers.kb_search:app --host 0.0.0.0 --port 8511"
+        "mem" "768Mi" "lim" "1536Mi" "cpu" "100m" "jwt" true "env" (dict)
+        "secretEnv" (dict "VAULT_SECRET_ID_KB_SEARCH" "vault-secret-id-kb-search"))
+  (dict "name" "mcp-tickets" "port" 8512 "sa" "zta-mcp-tickets" "cmd" "uvicorn services.mcp_servers.tickets:app --host 0.0.0.0 --port 8512"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true "env" (dict)
+        "secretEnv" (dict "VAULT_SECRET_ID_TICKETS" "vault-secret-id-tickets"))
+  (dict "name" "mcp-email" "port" 8513 "sa" "zta-mcp-email" "cmd" "uvicorn services.mcp_servers.email_sender:app --host 0.0.0.0 --port 8513"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true "env" (dict "SMTP_HOST" "mailpit")
+        "secretEnv" (dict "VAULT_SECRET_ID_EMAIL" "vault-secret-id-email"))
+  (dict "name" "mcp-code-runner" "port" 8514 "sa" "zta-mcp-code-runner" "cmd" "uvicorn services.mcp_servers.code_runner:app --host 0.0.0.0 --port 8514"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true "aws" true
+        "env" (dict "SANDBOX_BACKEND" "lambda" "SANDBOX_LAMBDA_FUNCTION" .Values.sandbox.lambdaFunction)
+        "secretEnv" (dict "VAULT_SECRET_ID_SANDBOX" "vault-secret-id-sandbox"))
+}}
+{{- $modelEnv := dict "MODEL_PROVIDER" .Values.model.provider "OPENAI_BASE_URL" .Values.model.baseUrl "OPENAI_MODEL" .Values.model.name
+     "OPENAI_EXTRA_BODY" .Values.model.extraBody "MODEL_GATEWAY_URL" "http://portkey:8787/v1"
+     "GUARDRAIL_PROVIDER" (ternary "bedrock" "local" (ne .Values.guardrail.id "")) "GUARDRAIL_ID" .Values.guardrail.id
+     "GUARDRAIL_VERSION" .Values.guardrail.version }}
+{{- if .Values.model.fallbackModel }}
+{{- $_ := set $modelEnv "MODEL_FALLBACK_PROVIDER" "bedrock" }}
+{{- $_ := set $modelEnv "MODEL_FALLBACK_MODEL" .Values.model.fallbackModel }}
+{{- end }}
+{{- range $c := $comps }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $c.sa }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $c.name }}
+  labels: {{- include "zta.labels" $c.name | nindent 4 }}
+spec:
+  selector: {{- include "zta.labels" $c.name | nindent 4 }}
+  ports:
+    - {name: http, port: {{ $c.port }}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $c.name }}
+  labels: {{- include "zta.labels" $c.name | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "zta.labels" $c.name | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "zta.labels" $c.name | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $c.sa }}
+      {{- include "zta.podSecurity" $ | nindent 6 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      {{- if $c.modelKey }}
+      # The model provider's key: read from SSM Parameter Store with the pod's own AWS identity into a memory-only
+      # volume. It is never a Kubernetes Secret, a Helm value or Terraform state.
+      initContainers:
+        - name: model-key
+          image: {{ include "zta.image" $ }}
+          {{- include "zta.containerSecurity" $ | nindent 10 }}
+          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/model/key','w').write(v)"]
+          env:
+            - {name: AWS_REGION, value: {{ $.Values.region | quote }}}
+            - {name: PARAM, value: {{ $.Values.model.apiKeyParameter | quote }}}
+          volumeMounts:
+            - {name: model-key, mountPath: /run/zta/model}
+      {{- end }}
+      containers:
+        {{- $containers := list (dict "cname" $c.name "cmd" $c.cmd "port" $c.port) }}
+        {{- if eq $c.name "api" }}
+        {{- $containers = append $containers (dict "cname" "researcher" "cmd" "uvicorn services.a2a.researcher:app --host 127.0.0.1 --port 8520" "port" 0) }}
+        {{- end }}
+        {{- range $k := $containers }}
+        - name: {{ $k.cname }}
+          image: {{ include "zta.image" $ }}
+          {{- include "zta.containerSecurity" $ | nindent 10 }}
+          {{- if $c.modelKey }}
+          command: ["sh", "-c", "OPENAI_API_KEY=\"$(cat /run/zta/model/key)\" exec {{ $k.cmd }}"]
+          {{- else }}
+          command: ["sh", "-c", "exec {{ $k.cmd }}"]
+          {{- end }}
+          env:
+            {{- include "zta.appEnv" $ | nindent 12 }}
+            {{- if $c.modelKey }}
+            {{- range $n, $v := $modelEnv }}
+            - {name: {{ $n }}, value: {{ $v | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- range $n, $v := $c.env }}
+            - {name: {{ $n }}, value: {{ $v | quote }}}
+            {{- end }}
+            {{- range $n, $key := $c.secretEnv }}
+            - name: {{ $n }}
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: {{ $key }}}}
+            {{- end }}
+          {{- if $k.port }}
+          ports:
+            - containerPort: {{ $k.port }}
+          readinessProbe:
+            tcpSocket: {port: {{ $k.port }}}
+            periodSeconds: 5
+          startupProbe:
+            tcpSocket: {port: {{ $k.port }}}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: {{ $c.cpu }}, memory: {{ $c.mem }}}
+            limits: {memory: {{ $c.lim }}}
+          {{- else }}
+          resources:
+            requests: {cpu: 50m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          {{- end }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if $c.jwt }}
+            - {name: jwt, mountPath: /var/run/zta/jwt, readOnly: true}
+            {{- end }}
+            {{- if $c.modelKey }}
+            - {name: model-key, mountPath: /run/zta/model, readOnly: true}
+            {{- end }}
+            {{- if $c.uploads }}
+            - {name: uploads, mountPath: /data/uploads}
+            {{- end }}
+        {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        {{- if $c.jwt }}
+        - name: jwt
+          secret: {secretName: zta-jwt, defaultMode: 0440}
+        {{- end }}
+        {{- if $c.modelKey }}
+        - name: model-key
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        {{- end }}
+        {{- if $c.uploads }}
+        - name: uploads
+          emptyDir: {sizeLimit: 1Gi}
+        {{- end }}
+{{- end }}
