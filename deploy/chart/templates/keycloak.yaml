@@ -1,0 +1,77 @@
+# Keycloak in production mode ("start", not "start-dev"): its own Postgres database, a random admin password, the
+# production realm made by Terraform from keycloak/realm-zta.json with every demo password and the client secret
+# replaced by random values (`terraform -chdir=infra/session output -json demo_logins` shows them). TLS ends at
+# the load balancer; Keycloak trusts its X-Forwarded headers. Public at https://<publicHost>/auth; the admin
+# console path is refused at the load balancer.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels: {{- include "zta.labels" "keycloak" | nindent 4 }}
+spec:
+  selector: {{- include "zta.labels" "keycloak" | nindent 4 }}
+  ports:
+    - {name: http, port: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: {{- include "zta.labels" "keycloak" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "zta.labels" "keycloak" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "zta.labels" "keycloak" | nindent 8 }}
+      annotations:
+        checksum/realm: {{ .Values.secrets.realmJson | sha256sum }}
+    spec:
+      {{- include "zta.podSecurity" . | nindent 6 }}
+        runAsUser: 1000
+        runAsGroup: 0
+      containers:
+        - name: keycloak
+          image: {{ .Values.images.keycloak }}
+          args: ["start", "--import-realm"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false   # "start" builds its optimized server into /opt/keycloak first
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak"}
+            - {name: KC_DB_USERNAME, value: keycloak}
+            - name: KC_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: keycloak-db-password}}
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: zta-admin}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: keycloak-admin-password}}
+            - {name: KC_HOSTNAME, value: "https://{{ .Values.publicHost }}/auth"}
+            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+            - {name: KC_HTTP_RELATIVE_PATH, value: /auth}
+            - {name: KC_HTTP_ENABLED, value: "true"}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+            - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=70"}
+          ports:
+            - {containerPort: 8080, name: http}
+            - {containerPort: 9000, name: management}
+          startupProbe:
+            httpGet: {path: /auth/health/started, port: 9000}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /auth/health/ready, port: 9000}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 250m, memory: 768Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: realm
+          secret: {secretName: keycloak-realm}
+        - {name: tmp, emptyDir: {}}

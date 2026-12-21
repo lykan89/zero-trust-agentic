@@ -1,0 +1,186 @@
+# infra/: the AWS cloud, in Terraform
+
+Everything is built in one go: one `up.sh` brings up the whole cloud version of the app, one `down.sh` removes it.
+Each part has an on/off switch (a Terraform variable) if you want a smaller session.
+
+Three Terraform stacks, applied in this order. Each has its own state.
+
+| Stack | What it holds | When you apply it | Cost while idle |
+|---|---|---|---|
+| `bootstrap/` | the S3 bucket that stores the other stacks' state | once, ever | ~$0 |
+| `persistent/` | guardrails (budgets, cost anomaly alerts, CloudTrail, GuardDuty, Security Hub + Config, IAM password policy, Access Analyzer, S3 public-access block, EBS encryption), KMS keys, ECR, GitHub OIDC roles, Bedrock Guardrail, the signed Lambda code sandbox | once, then after you change it | ~$5-8/month (3 KMS keys, Config, Security Hub, GuardDuty at low volume) |
+| `session/` | VPC, EKS + Cilium + one t4g.xlarge node, load balancer + WAF, LB controller, Kyverno, Falco, the whole app, safety timer | at the start of every work session, destroyed at the end | $0 when destroyed, ~$0.45-0.50/hour while up |
+
+`scripts/` wraps the commands so a session is one command up and one command down. The Kubernetes side of the
+app is the Helm chart in `deploy/chart/` (all pods) and `deploy/policies/` (admission rules); `session/app.tf`
+installs both.
+
+## What runs in the cluster
+
+One node (4 vCPU, 16 GiB). About 26 pods:
+
+| Namespace | Pods | Image |
+|---|---|---|
+| `zta` (the app) | ui, api (+ researcher in the same pod), gateway, mcp-kb-search, mcp-tickets, mcp-email, mcp-code-runner | our image `zta/app` in ECR, signed |
+| `zta` (platform) | postgres (pgvector, 10 GB encrypted disk), redis, opa, vault (dev mode, random token), keycloak, portkey, mailpit, vault-init (job) | public images pinned by digest |
+| `kube-system` | cilium agent + operator + hubble relay, coredns, ebs-csi (controller + node), pod identity agent, aws-load-balancer-controller | AWS / Cilium |
+| `kyverno` | admission, background, cleanup, reports controllers | Kyverno |
+| `falco` | falco (one per node) | Falco |
+
+The code sandbox (`run_python`) is not a pod: it is the `zta-sandbox` Lambda function (persistent stack), in a
+VPC with no route anywhere, accepting only code signed by AWS Signer.
+
+Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
+pod (`/auth`). Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
+denied unless a NetworkPolicy allows it; internet egress is allowed per pod and per DNS name (Portkey -> the
+model provider and Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda).
+
+Images: one ECR repository, `zta/app`. Each push to main builds, scans (Trivy), makes an SBOM, pushes and signs
+(Cosign keyless) a new image; ECR keeps the 3 newest. Kyverno refuses any `zta/app` image in the `zta` namespace
+that the release workflow on main did not sign, and a built-in admission policy refuses any image not pinned by
+digest. Versions kept: 3 images, 3 previous versions of each state file, 3 old sandbox zips.
+
+## What Terraform state is
+
+Terraform code says what *should* exist. The **state** is Terraform's record of what it *did* create: a JSON
+file that maps every resource in the code (`aws_lb.this`) to the real thing in AWS (`zta-alb`, its ARN, its
+DNS name, every attribute). On each `plan`, Terraform reads the state, asks AWS what those resources look like now,
+compares both with the code, and shows the difference. Without the state Terraform would not know that `zta-alb`
+is "its" load balancer, so it would try to create a second one, or could not delete the first.
+
+Why it matters here:
+
+* **It is the only link** between the code and the account. Lose it and Terraform forgets everything it built
+  (you then delete by hand or `terraform import` each resource back).
+* **It can contain secrets**: any attribute of any resource, in plain text. That is why it is never committed
+  (`.gitignore` has `*.tfstate*`), why long-lived secret *values* are never put into Terraform (the DeepSeek key goes into SSM Parameter Store by
+  hand, see below; the session's own passwords are random, made fresh each session and gone at `down.sh`), and
+  why the bucket is private, encrypted and HTTPS-only.
+* **Two runs at once would corrupt it.** `use_lockfile = true` makes Terraform write a `*.tflock` file in the bucket
+  while it works; a second run waits or fails instead of writing over the first.
+* **Mistakes can be undone**: the bucket keeps the 3 previous versions of each state file.
+
+Where it lives: `s3://zta-tfstate-<account id>/persistent.tfstate` and `.../session.tfstate` (the "S3 backend").
+The bootstrap stack cannot keep its state in a bucket that does not exist yet, so its state is a local file,
+`infra/bootstrap/terraform.tfstate` on your PC (git-ignored; harmless to lose, the bucket refuses to be destroyed).
+
+The session stack reads the persistent stack's outputs (KMS key ARN, account id, ECR URL, sandbox function) straight from its state file
+(`terraform_remote_state`), so the two stacks share values without copying them by hand.
+
+## Before the first run (once)
+
+On Windows, in PowerShell:
+
+```powershell
+winget install Hashicorp.Terraform Amazon.AWSCLI Kubernetes.kubectl
+```
+
+Then, in Git Bash (new window so PATH is fresh):
+
+```bash
+terraform version          # 1.11 or newer
+aws --version              # aws-cli/2.x
+aws login                  # sign in with your console user; short-lived keys, nothing stored long-term
+aws sts get-caller-identity   # shows your account id: you are signed in
+```
+
+If Terraform later says it finds no credentials, run `eval "$(aws configure export-credentials --format env)"` in
+that window and try again.
+
+Use an IAM user with MFA (or IAM Identity Center), not the root user. Whoever runs `up.sh` becomes the cluster's
+admin.
+
+## Step by step
+
+```bash
+cd /c/Users/lykan/OneDrive/Desktop/zero-trust-agentic
+
+# 0. AWS account on the Paid plan (GuardDuty, Security Hub and Config need it). In the console: Billing ->
+#    "Upgrade plan". Your credits still apply. Without it, set enable_guardduty = false and
+#    enable_security_hub = false in persistent.auto.tfvars.
+
+# 1. State bucket (bootstrap). Review the plan, type yes.
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap apply
+
+# 2. Persistent stack. Put your alert e-mail in a git-ignored file first.
+cp infra/persistent/terraform.tfvars.example infra/persistent/persistent.auto.tfvars
+#    edit persistent.auto.tfvars: alert_email = "..."
+infra/scripts/persistent.sh plan      # read it before applying
+infra/scripts/persistent.sh           # apply, type yes
+#    Confirm the two AWS e-mails (budget alerts, anomaly alerts).
+#    If it fails with an anomaly-monitor limit error: aws ce get-anomaly-monitors, put the ARN in
+#    existing_anomaly_monitor_arn in persistent.auto.tfvars, run it again.
+
+# 3. Lock the provider versions for Windows, Linux (CI) and Mac, then commit the lock files.
+for s in bootstrap persistent session; do
+  terraform -chdir=infra/$s init -backend=false >/dev/null
+  terraform -chdir=infra/$s providers lock -platform=windows_amd64 -platform=linux_amd64 -platform=darwin_arm64
+done
+
+# 4. The model key, typed once, never in Terraform, Kubernetes Secrets or git:
+aws ssm put-parameter --name /zta/deepseek-api-key --type SecureString --value '<your key>'
+
+# 5. Let GitHub Actions push images: copy the push role ARN into a repository variable.
+terraform -chdir=infra/persistent output -json github_role_arns     # the "push" value
+#    GitHub -> Settings -> Secrets and variables -> Actions -> Variables -> New: AWS_PUSH_ROLE_ARN = <that ARN>
+#    Then Actions -> release -> Run workflow (or push to main). It builds, scans, pushes and signs zta/app.
+aws ecr describe-images --repository-name zta/app --query 'imageDetails[].imageDigest'   # one digest
+
+# 6. First session: everything (~30-40 minutes). Terraform shows the plan; type yes.
+infra/scripts/up.sh
+#    Smaller session, e.g. without Falco and WAF:  infra/scripts/up.sh -var=enable_falco=false -var=enable_waf=false
+kubectl get nodes -o wide                       # 1 node, Ready
+kubectl get pods -A                             # everything Running (vault-init: Completed)
+terraform -chdir=infra/session output -json demo_logins    # this session's random passwords
+terraform -chdir=infra/session output -raw app_url         # open it; accept the certificate warning once
+
+# 7. End the session. Always.
+infra/scripts/down.sh
+infra/scripts/status.sh        # must say "clean"
+```
+
+Every later session is just `infra/scripts/up.sh` ... work ... `infra/scripts/down.sh`. `up.sh` runs the newest
+signed image; to pin another: `APP_IMAGE_DIGEST=sha256:... infra/scripts/up.sh`.
+Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer from now.
+
+## Switches (session stack variables)
+
+| Variable | Default | What it turns on |
+|---|---|---|
+| `enable_waf` | true | WAF on the ALB: AWS IP reputation, known bad inputs, common rule set, 100 sign-ins / 5 min / IP, 2,000 requests / 5 min / IP |
+| `enable_kyverno` | true | only images signed by the release workflow run (the digest rule stays on either way) |
+| `enable_falco` | true | Falco runtime detection |
+| `enable_bedrock_endpoint` | true | private VPC endpoint for Bedrock |
+| `enable_bedrock_guardrail` | true | Bedrock Guardrail as a second prompt-injection check on uploads |
+| `fallback_model_id` | `openai.gpt-oss-120b-1:0` | Portkey falls back to this Bedrock model when DeepSeek fails; `""` = off |
+| `allowed_cidrs` | `["0.0.0.0/0"]` | who may open the site; e.g. `-var='allowed_cidrs=["203.0.113.7/32"]'` |
+| `node_capacity_type` | `ON_DEMAND` | `SPOT` is ~60% cheaper but AWS can take the node back |
+
+## Secrets
+
+| Secret | Where it comes from | Where it lives |
+|---|---|---|
+| DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod reads it at start into memory |
+| Demo user passwords, Keycloak client secret and admin password, Postgres, Vault tokens, the API's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
+| Release signing | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
+
+The demo passwords in `keycloak/realm-zta.json` are for the local copy only. The cloud realm is made from that file
+with every password and the client secret replaced, and the only redirect is the ALB's https URL.
+
+## The safety timer
+
+If you forget `down.sh`, EventBridge Scheduler deletes the node group, the load balancer, the NAT gateway and the
+Bedrock endpoint 4.5 hours after `up.sh`, and the EKS control plane 20 minutes later. What remains (VPC, subnets,
+one Elastic IP, the 10 GB database disk, WAF) costs a few cents a day; run `down.sh` when you are back and it cleans
+up the rest. The daily $5 budget mails you the same day either way.
+
+## Known limits
+
+* The site uses a self-signed certificate (no domain): the browser warns once per session.
+* Vault runs in dev mode with a random root token (in memory, one session). The KMS unseal key exists for a later
+  production mode.
+* Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
+  untested read-only). Everything else is read-only.
+* Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
+  nightly red team in CI.

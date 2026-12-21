@@ -1,0 +1,31 @@
+# Every container in the zta namespace must name its image by digest (@sha256:...), so a moved tag can never
+# change what runs. Built-in Kubernetes ValidatingAdmissionPolicy: no extra component needed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: zta-images-pinned-by-digest
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, c.image.contains('@sha256:')) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, c.image.contains('@sha256:')))
+      message: "Images in this namespace must be pinned by digest (image@sha256:...)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: zta-images-pinned-by-digest
+spec:
+  policyName: zta-images-pinned-by-digest
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}

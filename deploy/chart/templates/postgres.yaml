@@ -1,0 +1,97 @@
+# PostgreSQL 17 + pgvector, the same image as docker-compose. In the cluster, not RDS: the app needs a real
+# superuser ("app") for its migrations, row-level security tests and the indexer, which RDS does not allow.
+# First start runs seed/*.sql (and creates Keycloak's database); data lives on an encrypted EBS volume.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-seed
+data:
+  000_keycloak.sh: |
+    #!/bin/sh
+    set -eu
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<SQL
+    CREATE ROLE keycloak LOGIN PASSWORD '${KEYCLOAK_DB_PASSWORD}';
+    CREATE DATABASE keycloak OWNER keycloak;
+    SQL
+{{- range $name, $body := .Values.files.seed }}
+  {{ $name }}: {{ $body | quote }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: {{- include "zta.labels" "postgres" | nindent 4 }}
+spec:
+  selector: {{- include "zta.labels" "postgres" | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels: {{- include "zta.labels" "postgres" | nindent 4 }}
+spec:
+  serviceName: postgres
+  replicas: 1
+  # The data disk goes with the StatefulSet: a session's data never outlives the session (down.sh also sweeps).
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Delete
+  selector:
+    matchLabels: {{- include "zta.labels" "postgres" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "zta.labels" "postgres" | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres }}
+          {{- include "zta.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: POSTGRES_USER, value: app}
+            - {name: POSTGRES_DB, value: zta}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: postgres-password}}
+            - name: KEYCLOAK_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: keycloak-db-password}}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "app", "-d", "zta"]}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: seed, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: seed
+          configMap: {name: postgres-seed}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: gp3-encrypted
+        resources:
+          requests:
+            storage: 10Gi

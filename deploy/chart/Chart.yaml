@@ -1,0 +1,6 @@
+apiVersion: v2
+name: zta
+description: zero-trust-agentic on EKS - the app, its platform services, network policies and load balancer bindings
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

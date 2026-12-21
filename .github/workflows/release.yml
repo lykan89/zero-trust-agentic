@@ -1,0 +1,89 @@
+# Release pipeline (cloud phase): on every push to main that touches the app, build the arm64 app image, scan it,
+# attach an SBOM, push it to ECR and sign it with Cosign (keyless: GitHub's OIDC identity, logged in Rekor).
+# Kyverno in the cluster admits only images signed by THIS workflow on main (infra/session/policies).
+#
+# Needs one repository variable (Settings > Secrets and variables > Actions > Variables; not a secret):
+#   AWS_PUSH_ROLE_ARN = the "push" value of `terraform -chdir=infra/persistent output github_role_arns`
+# ECR keeps the 3 newest images (infra/persistent/ecr.tf).
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [services/**, seed/**, manifests/**, requirements.txt, Dockerfile, .dockerignore, .streamlit/**]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build, scan, sign and push the app image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    if: vars.AWS_PUSH_ROLE_ARN != ''
+    permissions:
+      contents: read
+      id-token: write   # AWS role (OIDC) and Cosign keyless signing
+    env:
+      IMAGE_LOCAL: zta-app:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build (linux/arm64)
+        run: docker build --pull --platform linux/arm64 -t "$IMAGE_LOCAL" .
+
+      - name: Trivy image scan (HIGH/CRITICAL with a fix fails the release)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE_LOCAL"
+
+      - name: SBOM (CycloneDX)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out"
+          aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          image --format cyclonedx --output /out/sbom.cdx.json "$IMAGE_LOCAL"
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739   # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_PUSH_ROLE_ARN }}
+          aws-region: us-east-1
+          role-session-name: zta-release-${{ github.run_id }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47   # v2.2.1
+
+      - name: Push (tag = commit)
+        id: push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          remote="$REGISTRY/zta/app:${GITHUB_SHA}"
+          docker tag "$IMAGE_LOCAL" "$remote"
+          docker push "$remote"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$remote")"
+          echo "ref=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab   # v4.1.4
+        with:
+          cosign-release: v3.1.7
+
+      - name: Sign the image and attest its SBOM (keyless)
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          # Cosign 3 stores the signature and the SBOM attestation as OCI referrers of the image (no extra tags,
+          # so ECR's immutable tags are fine). Kyverno 1.20 in the cluster finds and verifies these bundles.
+          cosign sign --yes "$REF"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$REF"
+          cosign verify "$REF" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "Signed $REF" >> "$GITHUB_STEP_SUMMARY"

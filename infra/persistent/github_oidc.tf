@@ -1,0 +1,134 @@
+# GitHub Actions gets short-lived AWS credentials through OIDC: no AWS access keys are stored in GitHub.
+# Each role trusts exactly one repository and one kind of run (pull request, or the main branch), and can do one job.
+
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+locals {
+  github_subjects = {
+    pull_request = "repo:${var.github_repository}:pull_request"
+    main         = "repo:${var.github_repository}:ref:refs/heads/main"
+  }
+}
+
+data "aws_iam_policy_document" "github_trust" {
+  for_each = local.github_subjects
+
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = [each.value]
+    }
+  }
+}
+
+# --- zta-github-plan: `terraform plan` on pull requests. Read-only, plus the lock file in the state bucket. ---
+resource "aws_iam_role" "github_plan" {
+  name                 = "zta-github-plan"
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["pull_request"].json
+  max_session_duration = 3600
+}
+
+resource "aws_iam_role_policy_attachment" "github_plan_readonly" {
+  role       = aws_iam_role.github_plan.name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/ReadOnlyAccess"
+}
+
+data "aws_iam_policy_document" "github_plan_lock" {
+  statement {
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:${data.aws_partition.current.partition}:s3:::zta-tfstate-${local.account_id}/*.tflock"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_plan_lock" {
+  name   = "state-lock"
+  role   = aws_iam_role.github_plan.id
+  policy = data.aws_iam_policy_document.github_plan_lock.json
+}
+
+# --- zta-github-push: push images to ECR, main branch only. ---
+resource "aws_iam_role" "github_push" {
+  name                 = "zta-github-push"
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["main"].json
+  max_session_duration = 3600
+}
+
+data "aws_iam_policy_document" "github_push" {
+  statement {
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:CompleteLayerUpload",
+      "ecr:DescribeImages",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:PutImage",
+      "ecr:UploadLayerPart",
+    ]
+    resources = [for r in aws_ecr_repository.this : r.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_push" {
+  name   = "ecr-push"
+  role   = aws_iam_role.github_push.id
+  policy = data.aws_iam_policy_document.github_push.json
+}
+
+# --- zta-github-sign: sign the release manifest with the KMS key, main branch only. ---
+resource "aws_iam_role" "github_sign" {
+  name                 = "zta-github-sign"
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["main"].json
+  max_session_duration = 3600
+}
+
+data "aws_iam_policy_document" "github_sign" {
+  statement {
+    actions   = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
+    resources = [aws_kms_key.release_signing.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_sign" {
+  name   = "kms-sign"
+  role   = aws_iam_role.github_sign.id
+  policy = data.aws_iam_policy_document.github_sign.json
+}
+
+# --- zta-github-eval: call the one verification model on Bedrock (nightly eval, second DeepEval judge). ---
+resource "aws_iam_role" "github_eval" {
+  name                 = "zta-github-eval"
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["main"].json
+  max_session_duration = 3600
+}
+
+data "aws_iam_policy_document" "github_eval" {
+  statement {
+    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = ["arn:${data.aws_partition.current.partition}:bedrock:${var.region}::foundation-model/${var.eval_model_id}"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_eval" {
+  name   = "bedrock-invoke"
+  role   = aws_iam_role.github_eval.id
+  policy = data.aws_iam_policy_document.github_eval.json
+}

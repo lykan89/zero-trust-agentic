@@ -340,7 +340,13 @@ def get_model() -> BaseChatModel:
     from langchain_openai import ChatOpenAI
 
     kwargs: dict[str, Any] = {"model": config.OPENAI_MODEL, "api_key": config.OPENAI_API_KEY}
-    if config.OPENAI_BASE_URL:
+    if config.MODEL_GATEWAY_URL:
+        # Cloud: through the model gateway, which routes to OPENAI_BASE_URL and falls back (model_gateway.py).
+        from services.agent import model_gateway
+
+        kwargs["base_url"] = config.MODEL_GATEWAY_URL
+        kwargs.update(model_gateway.http_clients())
+    elif config.OPENAI_BASE_URL:
         kwargs["base_url"] = config.OPENAI_BASE_URL
     if config.OPENAI_TEMPERATURE.strip():
         kwargs["temperature"] = float(config.OPENAI_TEMPERATURE)

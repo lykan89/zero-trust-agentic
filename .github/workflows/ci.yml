@@ -1,7 +1,8 @@
 # Pull-request pipeline (build guide day 14, CHECKLIST "Finish"). Every pull request and every push to main runs:
 #   policy   - OPA's own unit tests for policy/ (docker compose run --rm opa test /policy -v)
 #   secrets  - gitleaks over the whole git history (reviewed false positives: .gitleaks.toml)
-#   trivy    - Trivy on the repository: known-vulnerable packages, secrets, misconfigurations
+#   trivy    - Trivy on the repository: known-vulnerable packages, secrets, misconfigurations (infra/ included)
+#   terraform - terraform fmt -check and validate for the three stacks in infra/ (no AWS access, no state)
 #   tests    - the full pytest suite (attack tests included) against the real services from docker-compose.yml,
 #              then the signed release manifest check (python -m services.integrity verify)
 # Hardening: every action is pinned by commit SHA (Dependabot keeps the pins fresh), the workflow token gets no
@@ -71,6 +72,32 @@ jobs:
           docker run --rm -v "$PWD:/src:ro"
           aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
           fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
+
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Terraform 1.17.3 (checksum-verified)
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/tf.zip" https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+          echo "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" -d "$RUNNER_TEMP/tf"
+          echo "$RUNNER_TEMP/tf" >> "$GITHUB_PATH"
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff infra
+      - name: terraform validate
+        # -backend=false: no AWS credentials and no state are needed to check the code.
+        run: |
+          for stack in bootstrap persistent session; do
+            terraform -chdir="infra/$stack" init -backend=false -input=false -no-color
+            terraform -chdir="infra/$stack" validate -no-color
+          done
 
   tests:
     name: pytest (all services) + signed manifest

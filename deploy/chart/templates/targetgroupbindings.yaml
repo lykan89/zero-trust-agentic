@@ -1,0 +1,18 @@
+# The ALB, its listeners, rules, certificate and WAF are Terraform's (infra/session/alb.tf), so `terraform destroy`
+# removes them and nothing is left billing. The AWS Load Balancer Controller only keeps the target groups pointed
+# at the current pod IPs.
+{{- range $name, $svc := dict "ui" (dict "service" "ui" "port" 8501) "keycloak" (dict "service" "keycloak" "port" 8080) }}
+{{- with (index $.Values.targetGroups $name) }}
+---
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: {{ $name }}
+spec:
+  targetType: ip
+  targetGroupARN: {{ . }}
+  serviceRef:
+    name: {{ $svc.service }}
+    port: {{ $svc.port }}
+{{- end }}
+{{- end }}

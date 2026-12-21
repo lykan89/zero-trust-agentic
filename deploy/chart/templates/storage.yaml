@@ -1,0 +1,17 @@
+# Encrypted gp3 volumes (EBS CSI driver). Deleted with the claim: session data does not outlive the session.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3-encrypted
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+  # Tags let infra/scripts/down.sh find and delete any volume a failed teardown left behind.
+  tagSpecification_1: "Project=zero-trust-agentic"
+  tagSpecification_2: "Stack=session"
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

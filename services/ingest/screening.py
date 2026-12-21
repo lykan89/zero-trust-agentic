@@ -17,6 +17,11 @@ This is a detector, so it WILL miss things (paraphrase, other languages, encodin
 only lowers how much poison gets in. What slips through is still fenced as untrusted data and cannot act:
 the taint labels, OPA and the renderer (Flow 1) do not depend on it. Each signal that fired is recorded, so
 misses and false positives can be tuned from real findings (docs/break-it-log.md).
+
+In the cloud (GUARDRAIL_PROVIDER=bedrock) each chunk is also sent to Bedrock Guardrails' ApplyGuardrail with
+the project's guardrail (infra/persistent/bedrock.tf). If its prompt-attack filter blocks the chunk, that counts
+as one more signal, "bedrock_prompt_attack", with weight 0.95. If Bedrock cannot be reached the local score
+stands alone and the reason "bedrock_unavailable" is recorded, so the gap is visible.
 """
 from __future__ import annotations
 
@@ -58,13 +63,43 @@ class Screened:
     reasons: tuple[str, ...]
 
 
-def score(text: str) -> Screened:
+BEDROCK_WEIGHT = 0.95
+
+
+def score(text: str, client=None) -> Screened:
     reasons, miss = [], 1.0
     for name, weight, pattern in SIGNALS:
         if pattern.search(text):
             reasons.append(name)
             miss *= 1.0 - weight
+    if config.GUARDRAIL_PROVIDER == "bedrock":
+        verdict = bedrock_prompt_attack(text, client)
+        if verdict is None:
+            reasons.append("bedrock_unavailable")
+        elif verdict:
+            reasons.append("bedrock_prompt_attack")
+            miss *= 1.0 - BEDROCK_WEIGHT
     return Screened(round(1.0 - miss, 3), tuple(reasons))
+
+
+def bedrock_prompt_attack(text: str, client=None) -> bool | None:
+    """True if Bedrock Guardrails' prompt-attack filter blocks `text`, False if not, None if it could not ask."""
+    try:
+        if client is None:
+            from services import cloud
+
+            client = cloud.client("bedrock-runtime")
+        reply = client.apply_guardrail(guardrailIdentifier=config.GUARDRAIL_ID,
+                                       guardrailVersion=config.GUARDRAIL_VERSION, source="INPUT",
+                                       content=[{"text": {"text": text}}])
+    except Exception as exc:   # noqa: BLE001 - screening must not stop ingestion; the reason records the gap
+        logfire.warn("bedrock guardrail unavailable: {error}", error=type(exc).__name__)
+        return None
+    for assessment in reply.get("assessments", []):
+        for f in assessment.get("contentPolicy", {}).get("filters", []):
+            if f.get("type") == "PROMPT_ATTACK" and f.get("action") == "BLOCKED":
+                return True
+    return False
 
 
 def mask_pii(text: str, tenant: str, findings: Counter) -> str:

@@ -37,6 +37,11 @@ def _start(**env: str) -> subprocess.CompletedProcess:
     ("SEMANTIC_CACHE_THRESHOLD", "95", "less than or equal to 1"),
     ("SANDBOX_MEMORY", "256 MB", "pattern"),
     ("EMBEDDING_MODEL_PATH", "/no/such/folder", "is not a folder"),
+    ("GUARDRAIL_PROVIDER", "bedrock", "needs GUARDRAIL_ID"),             # cloud settings (infra/)
+    ("SANDBOX_BACKEND", "lambda", "needs SANDBOX_LAMBDA_FUNCTION"),
+    ("SANDBOX_BACKEND", "firecracker", "'docker' or 'lambda'"),
+    ("MODEL_FALLBACK_PROVIDER", "bedrock", "needs MODEL_FALLBACK_MODEL"),
+    ("MODEL_GATEWAY_URL", "portkey:8787", "http:// or https://"),
 ])
 def test_a_bad_setting_stops_the_start_and_is_named(name, value, words):
     r = _start(**{name: value})

@@ -1,0 +1,45 @@
+{{- if .Values.verifySignatures }}
+# The app image must carry a keyless Cosign signature made by the release workflow on main (GitHub OIDC ->
+# Fulcio certificate, recorded in Rekor). Kyverno reads the signature bundle that Cosign 3 attaches to the image
+# as an OCI referrer in ECR. An unsigned image, or one signed by anyone else, is refused at admission.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: zta-app-signed-by-release-workflow
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 15
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: {{ .Values.imageGlob | quote }}
+  credentials:
+    providers: [amazon]
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: {{ .Values.signer.issuer | quote }}
+              subject: {{ .Values.signer.subject | quote }}
+        ctlog:
+          url: https://rekor.sigstore.dev
+  # The API pod's init container runs the same image digest as its main containers, so checking the main
+  # containers covers it.
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
+      message: "The app image is not signed by this repository's release workflow."
+{{- end }}
