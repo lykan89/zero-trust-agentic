@@ -180,7 +180,8 @@ def _work(token: str, body: dict) -> tuple[int, dict]:
             or killswitch.blocking(ctx))
     if kill:
         audit.record(ctx, "a2a.refused", {"agent": NAME, "rule": "kill_switch", "kill": kill.get("id"),
-                                          "delegated_by": (claims.get("act") or {}).get("sub")}, actor=ctx.user)
+                                          "delegated_by": (claims.get("act") or {}).get("sub")}, actor=ctx.user,
+                     required=False)
         return 403, {"code": -32003, "message": f"Stopped by the kill switch (#{kill.get('id')}).", "id": rpc_id}
     message = (body.get("params") or {}).get("message") or {}
     question = " ".join(str(p.get("text", "")) for p in message.get("parts", []) if isinstance(p, dict)).strip()
@@ -191,7 +192,8 @@ def _work(token: str, body: dict) -> tuple[int, dict]:
         brief, ids, detail = research(ctx, question)
     except RefusedTask as exc:
         audit.record(ctx, "a2a.refused", {"agent": NAME, "rule": "integrity", "problem": str(exc)[:300],
-                                          "delegated_by": (claims.get("act") or {}).get("sub")}, actor=ctx.user)
+                                          "delegated_by": (claims.get("act") or {}).get("sub")}, actor=ctx.user,
+                     required=False)
         return 503, {"code": -32603, "message": "Stopped: the researcher's prompt does not match the signed "
                                                 "release.", "id": rpc_id}
     task_id = str(uuid.uuid4())

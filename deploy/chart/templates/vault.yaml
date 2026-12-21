@@ -93,8 +93,10 @@ spec:
               valueFrom: {secretKeyRef: {name: zta-secrets, key: postgres-password}}
             - name: API_TOKEN_ID
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-api-token}}
-            - name: SECRET_ID_SUFFIX
-              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-suffix}}
+            {{- range $name := list "kb-search" "tickets" "email" "ingest" "sandbox" "gateway" "migrate" }}
+            - name: SECRET_ID_{{ $name | upper | replace "-" "_" }}
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-{{ $name }}}}
+            {{- end }}
           volumeMounts:
             - {name: script, mountPath: /vault-init, readOnly: true}
             - {name: tmp, mountPath: /tmp}

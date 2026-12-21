@@ -1,9 +1,13 @@
 # The app: all from the one signed image, one pod per component (services/). The researcher agent runs as a second
 # container in the API pod, because its signed agent card (manifests/agent-cards) names http://127.0.0.1:8520.
+# Keys: only the API pod mounts the token-signing private key ("jwt"); the gateway and the MCP servers mount the
+# public key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each pod gets only its own Vault
+# secret id. The API's Vault token cannot read the owner login: migrations run in their own Job (migrate.yaml).
 {{- $comps := list
   (dict "name" "api" "port" 8500 "sa" "zta-api" "cmd" "uvicorn services.api.main:app --host 0.0.0.0 --port 8500"
         "mem" "1536Mi" "lim" "3Gi" "cpu" "300m" "jwt" true "modelKey" true "uploads" true
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
+                    "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
                     "A2A_KB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads"
                     "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
         "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
@@ -13,21 +17,22 @@
         "mem" "256Mi" "lim" "768Mi" "cpu" "100m"
         "env" (dict "API_URL" "http://api:8500" "MAILPIT_URL" "") "secretEnv" (dict))
   (dict "name" "gateway" "port" 8510 "sa" "zta-gateway" "cmd" "uvicorn services.gateway.main:app --host 0.0.0.0 --port 8510"
-        "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwt" true
+        "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwtPublic" true
         "env" (dict "MCP_KB_SEARCH_URL" "http://mcp-kb-search:8511/mcp" "MCP_TICKETS_URL" "http://mcp-tickets:8512/mcp"
-                    "MCP_EMAIL_URL" "http://mcp-email:8513/mcp" "MCP_CODE_RUNNER_URL" "http://mcp-code-runner:8514/mcp")
-        "secretEnv" (dict))
+                    "MCP_EMAIL_URL" "http://mcp-email:8513/mcp" "MCP_CODE_RUNNER_URL" "http://mcp-code-runner:8514/mcp"
+                    "VAULT_IDENTITY" "gateway")
+        "secretEnv" (dict "VAULT_SECRET_ID_GATEWAY" "vault-secret-id-gateway"))
   (dict "name" "mcp-kb-search" "port" 8511 "sa" "zta-mcp-kb-search" "cmd" "uvicorn services.mcp_servers.kb_search:app --host 0.0.0.0 --port 8511"
-        "mem" "768Mi" "lim" "1536Mi" "cpu" "100m" "jwt" true "env" (dict)
+        "mem" "768Mi" "lim" "1536Mi" "cpu" "100m" "jwtPublic" true "env" (dict)
         "secretEnv" (dict "VAULT_SECRET_ID_KB_SEARCH" "vault-secret-id-kb-search"))
   (dict "name" "mcp-tickets" "port" 8512 "sa" "zta-mcp-tickets" "cmd" "uvicorn services.mcp_servers.tickets:app --host 0.0.0.0 --port 8512"
-        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true "env" (dict)
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "env" (dict)
         "secretEnv" (dict "VAULT_SECRET_ID_TICKETS" "vault-secret-id-tickets"))
   (dict "name" "mcp-email" "port" 8513 "sa" "zta-mcp-email" "cmd" "uvicorn services.mcp_servers.email_sender:app --host 0.0.0.0 --port 8513"
-        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true "env" (dict "SMTP_HOST" "mailpit")
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "env" (dict "SMTP_HOST" "mailpit")
         "secretEnv" (dict "VAULT_SECRET_ID_EMAIL" "vault-secret-id-email"))
   (dict "name" "mcp-code-runner" "port" 8514 "sa" "zta-mcp-code-runner" "cmd" "uvicorn services.mcp_servers.code_runner:app --host 0.0.0.0 --port 8514"
-        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true "aws" true
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "aws" true
         "env" (dict "SANDBOX_BACKEND" "lambda" "SANDBOX_LAMBDA_FUNCTION" .Values.sandbox.lambdaFunction)
         "secretEnv" (dict "VAULT_SECRET_ID_SANDBOX" "vault-secret-id-sandbox"))
 }}
@@ -106,6 +111,9 @@ spec:
           {{- end }}
           env:
             {{- include "zta.appEnv" $ | nindent 12 }}
+            {{- if $c.jwtPublic }}
+            - {name: JWT_PUBLIC_KEY_PATH, value: /var/run/zta/jwt/public.pem}
+            {{- end }}
             {{- if $c.modelKey }}
             {{- range $n, $v := $modelEnv }}
             - {name: {{ $n }}, value: {{ $v | quote }}}
@@ -138,7 +146,7 @@ spec:
           {{- end }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
-            {{- if $c.jwt }}
+            {{- if or $c.jwt $c.jwtPublic }}
             - {name: jwt, mountPath: /var/run/zta/jwt, readOnly: true}
             {{- end }}
             {{- if $c.modelKey }}
@@ -153,6 +161,9 @@ spec:
         {{- if $c.jwt }}
         - name: jwt
           secret: {secretName: zta-jwt, defaultMode: 0440}
+        {{- else if $c.jwtPublic }}
+        - name: jwt
+          secret: {secretName: zta-jwt-public, defaultMode: 0444}
         {{- end }}
         {{- if $c.modelKey }}
         - name: model-key

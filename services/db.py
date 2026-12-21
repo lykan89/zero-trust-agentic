@@ -1,7 +1,9 @@
 """Database connections: row-level security by tenant (iteration 1) and by role (iteration 2).
 
 Two roles, two URLs:
-- DATABASE_URL, the superuser "app": migrations (seed/*.sql) and the knowledge base indexer only.
+- DATABASE_URL, the superuser "app": migrations (seed/*.sql) and the knowledge base indexer only. With Vault on,
+  only the migrate identity gets an owner login (`python -m services.migrate`); the API checks that the schema is
+  current (schema_ready) and never migrates itself.
 - APP_DATABASE_URL, the runtime role "zta_app": every query a request makes. Not a superuser, no
   BYPASSRLS, read-only except for adding ticket comments (iteration 3) and the iteration 4 tables (kill
   switches, the append-only audit log, the approval queue, checkpoints). scoped_rows() sets app.tenant_id, app.role and app.user_id for one
@@ -17,12 +19,15 @@ them, and a pooled connection is retired before its Vault login expires.
 from __future__ import annotations
 
 import atexit
+import hashlib
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
+import logfire
 import psycopg
 from psycopg_pool import ConnectionPool
 
@@ -31,15 +36,21 @@ from services import secrets
 SEED = Path(__file__).resolve().parents[1] / "seed"
 MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql", "007_knowledge_base.sql",
               "008_ticket_comments.sql", "009_run_supervisor.sql", "011_ingest.sql", "012_tool_roles.sql",
-              "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql"]
+              "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql",
+              "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql"]
 # Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
 STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)
 
 
+def _digest(name: str) -> str:
+    return hashlib.sha256((SEED / name).read_bytes()).hexdigest()
+
+
 def migrate() -> None:
     """Brings an existing database up to date, as the owner: the static superuser, or with Vault a
-    15-minute login that acts as the owner (services/secrets.py). Then the checkpoint tables (iteration 4)."""
+    15-minute login of the migrate identity that acts as the owner (services/secrets.py). Then the checkpoint
+    tables (iteration 4). Records each file's SHA-256 in schema_migrations."""
     with psycopg.connect(secrets.admin_database_url()) as conn:
         secrets.assume_owner_role(conn)
         for name in MIGRATIONS:
@@ -47,8 +58,43 @@ def migrate() -> None:
         login = "NOLOGIN" if secrets.vault_enabled() else "LOGIN"
         for role in STATIC_LOGINS:
             conn.execute(f"ALTER ROLE {role} {login}")
+        for name in MIGRATIONS:
+            conn.execute("INSERT INTO schema_migrations (name, sha256) VALUES (%s, %s) ON CONFLICT (name) DO UPDATE "
+                         "SET sha256 = EXCLUDED.sha256, applied_at = now()", (name, _digest(name)))
     from services.agent import checkpoint
     checkpoint.setup()
+
+
+def schema_problems() -> list[str]:
+    """What the database lacks compared with this code's migrations, as the runtime role sees it (empty: ready)."""
+    try:
+        rows = dict(app_rows("SELECT name, sha256 FROM schema_migrations"))
+    except psycopg.errors.UndefinedTable:
+        return ["schema_migrations is missing: no migration has run"]
+    return [f"{name} {'is not applied' if name not in rows else 'changed since it was applied'}"
+            for name in MIGRATIONS if rows.get(name) != _digest(name)]
+
+
+def wait_for_schema(timeout: float) -> None:
+    """For a process that may not migrate (the API with Vault on): waits until `python -m services.migrate` has
+    applied exactly these migrations, or raises RuntimeError naming what is missing."""
+    deadline = time.monotonic() + timeout
+    warned = False
+    while True:
+        try:
+            problems = schema_problems()
+        except psycopg.OperationalError as exc:
+            problems = [f"the database cannot be reached ({type(exc).__name__})"]
+        if not problems:
+            return
+        if not warned:
+            logfire.warn("waiting for the database schema: run `python -m services.migrate` ({problem})",
+                         problem=problems[0])
+            warned = True
+        if time.monotonic() >= deadline:
+            raise RuntimeError("The database schema is not current; run `python -m services.migrate`. "
+                               + "; ".join(problems[:5]))
+        time.sleep(2)
 
 
 class Scope(Protocol):

@@ -5,16 +5,19 @@
   (list "api" "postgres" 5432) (list "api" "redis" 6379) (list "api" "opa" 8181) (list "api" "vault" 8200)
   (list "api" "keycloak" 8080) (list "api" "gateway" 8510) (list "api" "portkey" 8787) (list "api" "mailpit" 1025)
   (list "ui" "api" 8500) (list "ui" "keycloak" 8080)
-  (list "gateway" "opa" 8181) (list "gateway" "mcp-kb-search" 8511) (list "gateway" "mcp-tickets" 8512)
+  (list "gateway" "opa" 8181) (list "gateway" "postgres" 5432) (list "gateway" "vault" 8200)
+  (list "gateway" "mcp-kb-search" 8511) (list "gateway" "mcp-tickets" 8512)
   (list "gateway" "mcp-email" 8513) (list "gateway" "mcp-code-runner" 8514)
   (list "mcp-kb-search" "postgres" 5432) (list "mcp-kb-search" "vault" 8200) (list "mcp-kb-search" "opa" 8181)
   (list "mcp-tickets" "postgres" 5432) (list "mcp-tickets" "vault" 8200) (list "mcp-tickets" "opa" 8181)
   (list "mcp-email" "mailpit" 1025) (list "mcp-email" "vault" 8200) (list "mcp-email" "opa" 8181)
+  (list "mcp-email" "postgres" 5432)
   (list "mcp-code-runner" "vault" 8200) (list "mcp-code-runner" "opa" 8181)
   (list "keycloak" "postgres" 5432) (list "vault" "postgres" 5432) (list "vault-init" "vault" 8200)
+  (list "migrate" "postgres" 5432) (list "migrate" "vault" 8200)
 }}
 {{- $names := list "api" "ui" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner" "postgres" "redis"
-                   "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" }}
+                   "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

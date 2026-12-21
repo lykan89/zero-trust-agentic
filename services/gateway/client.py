@@ -4,7 +4,8 @@
 
 For every call it:
 1. exchanges the user's verified access token (ctx) for a tool token good for this one tool for one minute
-   (services/auth/tool_tokens.py, RFC 8693); for send_email the token also carries the approved call's id;
+   (services/auth/tool_tokens.py, RFC 8693); for an approved call the token also carries its approval grant and
+   the digest of the approved arguments (services/approval_grants.py);
 2. sends one stateless MCP 2026-07-28 request: no initialize, no session; the protocol version, client
    capabilities and client info ride in the request's _meta, and the Mcp-Method / Mcp-Name headers repeat
    the method and the tool's name so the gateway can decide on them;
@@ -24,8 +25,9 @@ import uuid
 from typing import Any
 
 import httpx
+from langgraph.config import get_config
 
-from services import config
+from services import approval_grants, config
 from services.auth import tool_tokens
 
 PROTOCOL_VERSION = "2026-07-28"
@@ -94,9 +96,18 @@ def request_for(name: str, arguments: dict[str, Any]) -> tuple[dict[str, str], d
 
 
 def call_tool(ctx, name: str, arguments: dict[str, Any], approval: str | None = None) -> dict[str, Any]:
-    """Runs one tool through the gateway for the person in ctx. Returns its structured result."""
+    """Runs one tool through the gateway for the person in ctx. Returns its structured result. approval: the id of
+    the tool call the graph approved; the token then carries that call's approval grant for exactly these arguments
+    (services/approval_grants.py), or no token is made."""
+    grant = digest = None
+    if approval:
+        digest = approval_grants.args_digest(name, arguments)
+        grant = approval_grants.find(ctx, thread_id=_thread_id(), call_id=approval, tool=name, args=arguments)
+        if grant is None:
+            raise ToolCallFailed("Not done: no approval matches this exact request (the arguments differ from what "
+                                 "was approved, or the approval was used or has expired).")
     try:
-        token = tool_tokens.exchange_for(ctx, name, approval=approval)
+        token = tool_tokens.exchange_for(ctx, name, approval=grant, args_sha256=digest)
     except tool_tokens.ExchangeRefused as exc:
         raise ToolCallFailed(f"Refused: {exc.description}") from exc
     headers, body = request_for(name, arguments)
@@ -119,3 +130,10 @@ def call_tool(ctx, name: str, arguments: dict[str, Any], approval: str | None = 
     if not isinstance(structured, dict):
         raise ToolCallFailed(f"{name} returned no structured result.")
     return structured
+
+
+def _thread_id() -> str | None:
+    try:
+        return get_config()["configurable"].get("thread_id")
+    except Exception:  # noqa: BLE001 - outside a run
+        return None

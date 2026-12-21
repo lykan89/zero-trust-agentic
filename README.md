@@ -130,14 +130,17 @@ copy .env.example .env          # then edit .env: MODEL_PROVIDER, OPENAI_*
 docker compose up -d            # Postgres + pgvector with seed data, Mailpit, OPA (policy), Vault, Redis, Keycloak
 docker pull python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7  # run_python's sandbox
 python -m services.integrity verify             # prompts, tools, model files, agent cards vs the signed manifest
+python -m services.migrate                      # schema, demo data and article vectors (again after each update)
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs
 streamlit run services/ui/app.py                # terminal 2, http://localhost:8501
 python -m services.config                       # checks every setting (a bad one stops every start and is named)
-pytest                                          # 565 tests: see "Tests" below
-docker compose run --rm opa test /policy -v     # the policy's own unit tests: 41 pass
+pytest                                          # 619 tests: see "Tests" below
+docker compose run --rm opa test /policy -v     # the policy's own unit tests: 43 pass
 ```
 
-- The API embeds any knowledge base article without a vector at startup. The first run
+- `python -m services.migrate` applies the migrations and embeds any knowledge base article without a vector
+  (without Vault the API does both at startup). With Vault the API holds no owner login: it waits up to
+  `MIGRATION_WAIT_SECONDS` for the schema its code expects, then stops naming what is missing. The first run
   downloads the embedding model (~67 MB) into `.cache/fastembed`. After adding or editing
   articles while the API runs: `python -m services.kb.index` (`--rebuild` re-embeds all).
 - The model files are pinned (iteration 6): the first run downloads exactly the pinned revision, and every
@@ -194,11 +197,11 @@ The two Agent Cards carry the API's and the researcher's URLs and are signed: af
 
 ## Tests
 
-`pytest` runs 565 tests. Last full run (2026-12-20, cloud container, Docker services up, Vault on, real embedding
+`pytest` runs 619 tests. Last full run (2026-12-21, cloud container, Docker services up, Vault on, real embedding
 model): see CHECKLIST.md "Where we are" for the numbers. Without Docker the sandbox tests skip; without Keycloak
 the sign-in tests skip; without the downloaded reranker model its tests skip. `tests/conftest.py` forces the
 scripted model, so the suite never calls a paid API. The policy's own unit tests:
-`docker compose run --rm opa test /policy -v` (41). Attack tests and what each proves: tests/attacks/README.md.
+`docker compose run --rm opa test /policy -v` (43). Attack tests and what each proves: tests/attacks/README.md.
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
 `main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
@@ -404,8 +407,13 @@ The graph has the 11 nodes of the target design: `open_run`, `screen_input`, `su
   lists them. The chat page has a "Stop this conversation" button.
 - **Audit log (F9).** Every turn start and end, sign-in, tool decision, tool result, approval, taint
   change, answer, kill and gateway decision is a row in `audit_log`, chained per organisation with
-  SHA-256 (each row's hash covers the one before). The runtime role can only add rows; a trigger refuses
-  every change or delete, even by the owner. Rows carry ids, verdicts and digests, never content.
+  HMAC-SHA256 (each row's MAC covers the one before) under a key the database never sees: a local file
+  (`AUDIT_KEY=file`, `.keys/audit-hmac.key`, made on first start) or Vault's transit key `zta-audit`
+  (`AUDIT_KEY=vault`, the cloud), so someone who can edit the table cannot recompute the chain. Each row
+  names its key (`key_id`). The runtime role can only add rows; a trigger refuses every change or delete,
+  even by the owner. Rows carry ids, verdicts and digests, never content. **Fail closed:** an event that
+  cannot be recorded stops what it was about (the chat turn or the tool call answers 503 and nothing more
+  runs); only refusals and stops still happen when they cannot be recorded.
   Admins: `GET /audit`, `GET /audit/verify`. From a terminal: `python -m services.audit verify` (exit
   code 1 if any row was changed) and `python -m services.audit tail -n 20`.
 - **Durable conversations.** LangGraph checkpoints live in Postgres (`CHECKPOINTER=postgres`, the
@@ -423,7 +431,8 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
 - **MCP tool servers** (services/mcp_servers/, one per tool: kb-search, tickets, email,
   code-runner), built with FastMCP and served stateless over Streamable HTTP (spec 2026-07-28: no initialize handshake, no session id; each
   request carries its protocol version and client info in `_meta`). It checks the tool token again and
-  takes the tenant, role and user only from it. send_email asks OPA again and needs an approval id.
+  takes the tenant, role and user only from it. send_email asks OPA again and spends an approval grant for
+  exactly the email it received (below).
 - **Tool gateway** (services/gateway/main.py): the only way in. It accepts only `POST /mcp` with a tool
   token (audience `zta-tools/<server>`, the server of the tool named in `Mcp-Name`; your access token for the API is refused, and a tool token is refused by
   the API), requires the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, checks the kill
@@ -434,19 +443,31 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
 - **Tool tokens** (services/auth/tool_tokens.py): OAuth 2.0 Token Exchange (RFC 8693). Each tool call gets
   a token with `scope` `tool:<name>` (only a tool your role has), `act` naming the agent, a 60-second
   lifetime, the access token it came from (so a kill switch reaches it) and, for send_email, the id of
-  the approved call. Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
+  the approval grant and the SHA-256 of the approved arguments. Only the API signs tool tokens: the gateway
+  and the MCP servers can be given the public key alone (`JWT_PUBLIC_KEY_PATH`, as in the Helm chart), and then
+  cannot mint a token for any tool, user or tenant.
+- **Approval grants** (services/approval_grants.py, seed/017). When the last approver says yes, the agent writes
+  a grant: who asked, the call, the tool and the SHA-256 of its canonical arguments, valid 10 minutes
+  (`APPROVAL_GRANT_TTL_SECONDS`). The email server compares the email it received with that digest, then spends
+  the grant in Postgres (`consume_approval()`, its own login). A changed recipient, subject or body, another
+  person's grant, an expired grant or a second send with the same grant is refused. Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
   Metadata Document (`GET /.well-known/oauth-client/support-assistant.json`), and
   `GET /.well-known/oauth-authorization-server` describes the endpoint. send_email tokens are never issued
   there: only inside an approved run.
 - **Vault (F10).** `docker compose up -d` starts a dev Vault and `vault-init` configures it
   (vault/init.sh). With `VAULT_ADDR` and `VAULT_TOKEN` set, the API gets a new Postgres login from Vault
-  for requests (a member of `zta_app`, valid for one hour) and for migrations (a member of `app`, 15
-  minutes), and the SMTP host, port and login from `secret/zta/smtp`. The API's Vault token may read
-  only those three paths. Dev mode keeps everything in memory: after restarting Vault run
+  for requests (a member of `zta_app`, valid for one hour) and the SMTP host, port and login from
+  `secret/zta/smtp`. The API's Vault token may read only those paths and ask for audit HMACs. Migrations are
+  not the API's: `python -m services.migrate` runs them with its own AppRole (`zta-migrate`, a 15-minute member
+  of `app`), and the API waits until the schema matches its code (`schema_migrations`, `MIGRATION_WAIT_SECONDS`).
+  Without Vault the API still migrates at startup, as before. Dev mode keeps everything in memory: after restarting Vault run
   `docker compose up vault-init`. Empty `VAULT_ADDR` falls back to the static passwords in `.env`.
 - **One server, one login per tool.** kb-search reads articles as a member of `zta_kb_reader`,
-  tickets as a member of `zta_ticket_reader`, each with its own Vault AppRole (`VAULT_SECRET_ID_*` in
-  `.env`); the email server gets only the SMTP secret; the code-runner gets nothing. A token for one server
+  tickets as a member of `zta_ticket_reader`, each with its own Vault AppRole and its own random secret id
+  (`VAULT_SECRET_ID_*` in `.env`; in the cloud a random value per identity from Terraform); the email server
+  gets the SMTP secret and a login that may only spend approvals; the code-runner gets nothing. When the
+  gateway runs on its own (`VAULT_IDENTITY=gateway`) it has its own login too, for the kill switch and the
+  audit log. A token for one server
   is refused by every other one. With Vault on, the static demo logins cannot log in at all.
 
 ## Tracing (Pydantic Logfire)
@@ -467,12 +488,12 @@ ui: send chat message as alice@foodcart         Streamlit (zta-ui), after "ui: s
             tool kb_search                          in the MCP server: article ids, similarity, score
               SELECT ...                            every SQL statement
         execute_tool send_email
-          tool send_email to ...
+          tool send_email                           recipient, subject, body: digests
             smtp send via localhost:1025
 ```
 
-- **Content is off by default (F12).** Prompts, answers, tool arguments, tool results, email bodies and
-  HTTP bodies are not recorded; spans carry a SHA-256 digest and the length instead, so you can still
+- **Content is off by default (F12).** Prompts, answers, tool arguments (approval logs
+  too), tool results, email recipients, subjects and bodies, and HTTP bodies are not recorded; spans carry a SHA-256 digest and the length instead, so you can still
   tell whether two runs saw the same text. `TRACE_CONTENT=on` records them for debugging on your own
   machine (and lets LangSmith tracing run, if you set it up).
 

@@ -52,9 +52,12 @@ needs it, following the role table from 2026-12-16. Source: `seed/007_knowledge_
   for billing.
 - **Admin is an operator, not a boss.** The platform admin gets the retrieval panel to see how search
   behaves, so admins see nothing confidential: no finance, HR, client or engineering internals.
-- **Confidential sections are flagged.** Finance, resourcing, strategy, the three HR sections and the
-  client portal are marked sensitive. If a conversation read any of them, the email approval card warns
-  before anything is sent.
+- **Confidential sections are flagged.** Finance, resourcing, strategy, the three HR sections, the
+  client portal and incidents are marked sensitive, and so is every ticket (readable by staff who read tickets
+  and by its own customer only; an internal ticket by no customer). If a conversation read any of them, the
+  email approval card warns, and an email to someone who could not read them all is refused (no write-down).
+  Infrastructure is not marked: its readers are team leads and developers, and marking it would refuse a
+  developer's summary to their manager (docs/faults.md, F26).
 
 ## How it is enforced
 

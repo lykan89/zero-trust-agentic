@@ -12,9 +12,12 @@ configures it, see vault/init.sh):
   The static zta_app password is not used, and zta_app itself cannot log in (NOLOGIN) once Vault is set up.
 - Migrations and the indexer use dynamic credentials too (database/creds/zta-migrate, 15 minutes), a
   member of the owner role "app"; services/db.py runs SET ROLE app so that what they create stays owned
-  by "app", not by a login that will be dropped.
+  by "app", not by a login that will be dropped. Only the migrate identity (AppRole zta-migrate, used by
+  `python -m services.migrate`, a Kubernetes Job in the cloud) may read that path: the API's own Vault
+  token cannot, so a compromised API cannot become the database owner and switch off row-level security
+  or the audit trigger.
 - SMTP host, port, username and password come from Vault's key-value store (secret/zta/smtp).
-- The API holds a Vault token with the zta-api policy only (read those three paths, nothing else).
+- The API holds a Vault token with the zta-api policy only (its runtime login and the audit key, nothing else).
 
 Leases are cached per process and replaced when a third of their time is left; new database connections
 pick up the new login, and pooled connections are retired before their login expires.
@@ -28,17 +31,22 @@ keeps everything in memory and would lose it on restart, so vault/init.sh does n
 One Vault identity per tool server (the plan's "Vault database roles per tool"):
 
     identity    how it logs in to Vault                      what its Vault policy may read
-    api         VAULT_TOKEN (zta-api-dev-token)              database/creds/zta-runtime, database/creds/zta-migrate
+    api         VAULT_TOKEN (zta-api-dev-token)              database/creds/zta-runtime, the audit key (HMAC only)
+    gateway     AppRole zta-gateway                          database/creds/zta-gateway (member of zta_gateway:
+                                                             read kill switches, append audit rows), the audit key
+    migrate     AppRole zta-migrate                          database/creds/zta-migrate (member of the owner "app")
     kb-search   AppRole zta-kb-search                        database/creds/zta-kb-search (member of zta_kb_reader)
     tickets     AppRole zta-tickets                          database/creds/zta-tickets (member of zta_ticket_reader)
-    email       AppRole zta-email                            secret/data/zta/smtp, and no database at all
+    email       AppRole zta-email                            secret/data/zta/smtp, database/creds/zta-email (member
+                                                             of zta_approval_consumer: spend an approval, nothing else)
     ingest      AppRole zta-ingest                           database/creds/zta-ingest (member of zta_ingest)
     sandbox     AppRole zta-sandbox                          nothing (the code runner needs no secret; iteration 7)
 
 Each AppRole login returns a token for that identity only (one hour, renewed by logging in again). The
-AppRole secret ids are the per-server "secret zero" in dev (VAULT_SECRET_ID_<IDENTITY> in .env); in the cloud
-each server logs in with its own Kubernetes service account instead. A kb-search login cannot read a ticket
-(Postgres says permission denied) and its Vault token cannot read the SMTP secret (Vault says 403).
+AppRole secret ids are each identity's "secret zero" (VAULT_SECRET_ID_<IDENTITY>). In dev they are fixed values
+from vault/init.sh, all in one .env that every local process reads anyway. In the cloud each one is its own random
+value (Terraform), and each pod is given only its own: knowing one tells nothing about another. A kb-search login
+cannot read a ticket (Postgres says permission denied) and its Vault token cannot read the SMTP secret (403).
 """
 from __future__ import annotations
 
@@ -76,10 +84,11 @@ _leases: dict[tuple[str, str], _Lease] = {}
 _tokens: dict[str, _Lease] = {}
 _lock = threading.Lock()
 
-# identity -> the database secrets role it reads (None: this identity has no database login)
-DB_ROLES = {"api": None, "kb-search": "zta-kb-search", "tickets": "zta-tickets", "email": None, "ingest": "zta-ingest",
-            "sandbox": None}
-APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox")
+# login -> the database secrets role it reads (None: no database login). "runtime" is the process's own login:
+# the API's (zta-runtime) or, in a gateway process (VAULT_IDENTITY=gateway), the gateway's.
+DB_ROLES = {"api": None, "kb-search": "zta-kb-search", "tickets": "zta-tickets", "email": "zta-email",
+            "ingest": "zta-ingest", "sandbox": None, "gateway": "zta-gateway", "migrate": "zta-migrate"}
+APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate")
 
 
 def _secret_id(identity: str) -> str:
@@ -159,17 +168,46 @@ def database_url(login: str) -> str:
 
 
 def app_database_url() -> str:
-    """The runtime role's connection string (every request's queries)."""
+    """The runtime role's connection string (every request's queries): the API's login, or the gateway's in a
+    gateway process."""
     if not vault_enabled():
         return config.APP_DATABASE_URL
+    if config.VAULT_IDENTITY == "gateway":
+        return _with_login(config.APP_DATABASE_URL, _lease("database/creds/zta-gateway", "gateway"))
     return _with_login(config.APP_DATABASE_URL, _lease(f"database/creds/{config.VAULT_DB_RUNTIME_ROLE}"))
 
 
 def admin_database_url() -> str:
-    """The owner's connection string, for migrations and the indexer only."""
+    """The owner's connection string, for migrations, the indexer and local operator tools only. With Vault it
+    needs the migrate identity (VAULT_SECRET_ID_MIGRATE): the API's token is refused (403)."""
     if not vault_enabled():
         return config.DATABASE_URL
-    return _with_login(config.DATABASE_URL, _lease(f"database/creds/{config.VAULT_DB_MIGRATE_ROLE}"))
+    return _with_login(config.DATABASE_URL, _lease(f"database/creds/{config.VAULT_DB_MIGRATE_ROLE}", "migrate"))
+
+
+def runtime_identity() -> str:
+    """The Vault identity of this process's own work (its runtime login and the audit key)."""
+    return config.VAULT_IDENTITY
+
+
+def transit_hmac(key: str, messages: list[bytes]) -> list[str]:
+    """HMAC-SHA256 of each message with Vault's transit key `key`, in one call. The key never leaves Vault."""
+    import base64
+
+    path = f"transit/hmac/{key}/sha2-256"
+    token = _token(runtime_identity())
+    try:
+        r = httpx.post(f"{config.VAULT_ADDR.rstrip('/')}/v1/{path}", headers={"X-Vault-Token": token},
+                       json={"batch_input": [{"input": base64.b64encode(m).decode()} for m in messages]},
+                       timeout=10, trust_env=False)
+    except httpx.HTTPError as exc:
+        raise SecretsUnavailable(f"Vault is unreachable at {config.VAULT_ADDR} ({type(exc).__name__})") from exc
+    if r.status_code != 200:
+        raise SecretsUnavailable(f"Vault refused {path} for {runtime_identity()}: HTTP {r.status_code}")
+    results = r.json()["data"]["batch_results"]
+    if len(results) != len(messages) or any("error" in x and x["error"] for x in results):
+        raise SecretsUnavailable(f"Vault could not compute every HMAC with {key}")
+    return [x["hmac"] for x in results]
 
 
 def assume_owner_role(conn) -> None:

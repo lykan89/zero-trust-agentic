@@ -1,8 +1,13 @@
 """The email MCP server: sends one approved email inside the organisation.
 
-No database login at all. Its only secret is the SMTP login, read with its own Vault identity (AppRole
-zta-email, policy: secret/data/zta/smtp only). It needs an approval id in the tool token and asks OPA once more
-(outside the organisation, header injection, sizes) before anything is sent.
+Its secrets come with its own Vault identity (AppRole zta-email): the SMTP login (secret/data/zta/smtp) and a
+database login that may do one thing, spend an approval (zta_approval_consumer: the function consume_approval, no
+table). Before anything is sent:
+1. the tool token must carry an approval grant and the digest of the approved arguments, and the arguments this
+   server received must have exactly that digest (a changed recipient, subject or body is refused);
+2. OPA is asked once more (outside the organisation, header injection, sizes);
+3. the grant is spent in Postgres: it must exist, be this user's, for send_email with these arguments, unused and
+   unexpired (services/approval_grants.py). A second send with the same approval, with any token, is refused.
 """
 from __future__ import annotations
 
@@ -13,7 +18,7 @@ import logfire
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
-from services import policy, secrets
+from services import approval_grants, policy, secrets
 from services.db import Scope
 from services.observability import content_attrs
 from services.tool_args import DEFAULT_SUBJECT, Body, EmailAddress, Subject
@@ -27,13 +32,14 @@ def deliver_email(scope: Scope, to: str, subject: str, body: str) -> str:
     """Sends one email. Only ever called after policy.decide() and the approvals said yes. The SMTP settings
     (and login, with Vault) come from services/secrets.py."""
     mail = secrets.smtp()
-    with logfire.span("tool send_email to {to}", to=to, user=scope.user, **content_attrs(subject=subject, body=body)):
+    # Recipient, subject and body are content: digests unless TRACE_CONTENT=on (F12).
+    with logfire.span("tool send_email", user=scope.user, **content_attrs(to=to, subject=subject, body=body)):
         msg = EmailMessage()
         msg["From"] = "assistant@platform.test"
         msg["To"] = to
         msg["Subject"] = subject
         msg.set_content(body)
-        with logfire.span("smtp send via {host}:{port}", host=mail.host, port=mail.port, to=to):
+        with logfire.span("smtp send via {host}:{port}", host=mail.host, port=mail.port):
             with smtplib.SMTP(mail.host, mail.port, timeout=10) as smtp:
                 if mail.username:
                     smtp.login(mail.username, mail.password or "")
@@ -47,12 +53,18 @@ def send_email(to: EmailAddress, body: Body, subject: Subject = DEFAULT_SUBJECT)
     caller = common.caller("email", "send_email")
     if not caller.approval:
         raise ToolError("Refused: send_email needs an approved request.")
+    args = {"to": to, "subject": subject, "body": body}
+    if caller.args_sha256 != approval_grants.args_digest("send_email", args):
+        raise ToolError("Refused (approval_mismatch): this email is not the one that was approved.")
     # The policy's own checks once more, here at the tool (no taint labels: the gateway and the agent
     # have them). Anything but "needs approval" means no email.
     decision = policy.decide(tenant=caller.tenant, role=caller.role, user=caller.user, tool="send_email",
                              args={"to": to, "subject": subject, "body": body})
     if decision.verdict != "approve":
         raise ToolError(f"Refused by policy ({decision.rule}): {decision.reason}")
+    spent = approval_grants.consume(caller, approval_id=caller.approval, tool="send_email", args=args, login="email")
+    if spent != "ok":
+        raise ToolError(f"Refused (approval_{spent}): {approval_grants.REFUSALS.get(spent, spent)}.")
     return {"text": deliver_email(caller, to, subject, body)}
 
 

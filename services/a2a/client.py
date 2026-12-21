@@ -136,7 +136,7 @@ def delegate(ctx, agent: str, skill: str, text: str) -> dict[str, Any]:
         token, claims = agent_tokens.mint(ctx, agent, skill)
     except (cards.CardRefused, agent_tokens.DelegationRefused, httpx.HTTPError, ValueError) as exc:
         reason = str(exc) or type(exc).__name__
-        audit.record(ctx, "a2a.refused", detail | {"reason": reason[:300]})
+        audit.record(ctx, "a2a.refused", detail | {"reason": reason[:300]}, required=False)
         logfire.warn("a2a: not delegating to {agent}: {reason}", agent=agent, reason=reason, user=ctx.user)
         raise ToolCallFailed(f"Not delegated to {agent}: {reason}.") from exc
     body = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "SendMessage",

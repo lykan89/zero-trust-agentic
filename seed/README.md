@@ -59,4 +59,17 @@ Postgres runs these files on its first start (docker-compose mounts this folder 
   (chunk 0 stays in `kb_articles.embedding`). RLS: tenant, plus the article must be visible to the reader
   (looked up in `kb_articles` under its own policies). Editing or deleting an article drops its chunks. ADR 0019.
 
-The API runs 003 to 015 again at startup, so an older database is upgraded in place.
+- 016_least_privilege_roles.sql: 2026-12-21. `zta_gateway` (read kill switches, add audit rows: the gateway's own
+  Vault login when it runs on its own), `zta_approval_consumer` (the email server's login: may only call
+  `consume_approval()`), and `schema_migrations` (each seed file's SHA-256, read-only to the runtime role). ADR 0022.
+
+- 017_approval_grants.sql: 2026-12-21. `approval_grants` (one row per approved tool call with the SHA-256 of its
+  arguments; the runtime role may add rows in the signed-in user's name, never change one) and
+  `consume_approval()` (SECURITY DEFINER: spends a grant once, for the same tenant, user, tool and arguments,
+  before it expires). ADR 0023.
+
+- 018_audit_key.sql: 2026-12-21. `audit_log.key_id` (which HMAC key wrote the row), required; rows from before
+  the keyed chain move to `audit_log_unkeyed` (owner only). ADR 0023.
+
+`python -m services.migrate` runs 003 to 018 and records them in `schema_migrations`, so an older database is
+upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

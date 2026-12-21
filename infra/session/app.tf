@@ -23,14 +23,24 @@ resource "kubernetes_namespace_v1" "zta" {
 # --- Random per-session secrets ---------------------------------------------------------------------------------
 resource "random_password" "app" {
   for_each = toset([
-    "postgres", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api", "vault-secret-id",
+    "postgres", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api",
   ])
 
   length  = 32
   special = false # these go into URLs, shell variables and SQL; 32 alphanumerics is ~190 bits
 }
 
-# The API's own Ed25519 key (tool tokens and A2A tokens); the gateway and MCP servers derive the public key.
+# One independent AppRole secret id per Vault identity (vault/init.sh): knowing one says nothing about another, and
+# each pod is given only its own (deploy/chart/templates/app.yaml, migrate.yaml).
+resource "random_password" "vault_secret_id" {
+  for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate"])
+
+  length  = 32
+  special = false
+}
+
+# The API's own Ed25519 key (tool tokens and A2A tokens). Only the API pod gets the private key; the gateway and the
+# MCP servers get public_key_pem alone and cannot sign a token.
 resource "tls_private_key" "jwt" {
   algorithm = "ED25519"
 }
@@ -170,8 +180,9 @@ resource "helm_release" "app" {
       keycloakClientSecret  = random_password.app["keycloak-client"].result
       vaultRootToken        = random_password.app["vault-root"].result
       vaultApiToken         = random_password.app["vault-api"].result
-      vaultSecretIdSuffix   = random_password.app["vault-secret-id"].result
+      vaultSecretIds        = { for k, v in random_password.vault_secret_id : k => v.result }
       jwtPrivateKeyPem      = tls_private_key.jwt.private_key_pem
+      jwtPublicKeyPem       = tls_private_key.jwt.public_key_pem
       realmJson             = jsonencode(local.realm)
     }
     files = {

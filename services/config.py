@@ -53,7 +53,7 @@ URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OP
               "MCP_CODE_RUNNER_URL", "A2A_KB_RESEARCHER_URL")
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
                     "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
-                    "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND")
+                    "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY")
 KEEP_EMPTY = ("OPENAI_TEMPERATURE", "EVAL_JUDGE_TEMPERATURE")   # empty has a meaning of its own here
 
 
@@ -165,6 +165,9 @@ class Settings(BaseSettings):
     # delegation tokens (iteration 8), with issuer JWT_ISSUER; public key at GET /.well-known/jwks.json.
     # Empty JWT_PRIVATE_KEY_PATH: .keys/jwt-ed25519.pem in the repo root, created on first start.
     JWT_PRIVATE_KEY_PATH: str = str(REPO_ROOT / ".keys" / "jwt-ed25519.pem")
+    # Set in processes that only VERIFY those tokens (the tool gateway and the MCP servers when they run on their
+    # own): a PEM file with the public key alone. Such a process never reads the private key and cannot sign.
+    JWT_PUBLIC_KEY_PATH: str = ""
     JWT_ISSUER: str = Field("zta-auth", min_length=1)
     JWT_AUDIENCE: str = Field("zta-api", min_length=1)   # the audience Keycloak's access tokens must name
     # A sign-in lasts at most this long on the API's side, whatever Keycloak says (its own limit is 12 hours too,
@@ -211,6 +214,20 @@ class Settings(BaseSettings):
     VAULT_DB_MIGRATE_ROLE: str = "zta-migrate"
     VAULT_SMTP_PATH: str = "secret/data/zta/smtp"
     DB_OWNER_ROLE: str = Field("app", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    # Whose Vault identity this process uses for its own database login and the audit key: "api" (VAULT_TOKEN) or
+    # "gateway" (AppRole zta-gateway: reads the kill switches and appends to the audit log, nothing else). Set
+    # "gateway" where the tool gateway runs as its own process.
+    VAULT_IDENTITY: Literal["api", "gateway"] = "api"
+    # With Vault on, the API holds no owner login: `python -m services.migrate` (its own Vault identity, AppRole
+    # zta-migrate) brings the database up to date, and the API waits up to this long at startup for it to finish.
+    MIGRATION_WAIT_SECONDS: int = Field(300, ge=0, le=3600)
+    # The audit chain's key (services/audit.py): "file" (AUDIT_KEY_PATH, created on first use) or "vault"
+    # (Vault's transit engine, key zta-audit: the key never leaves Vault). Empty AUDIT_KEY_PATH:
+    # .keys/audit-hmac.key in the repo root.
+    AUDIT_KEY: Literal["file", "vault"] = "file"
+    AUDIT_KEY_PATH: str = str(REPO_ROOT / ".keys" / "audit-hmac.key")
+    # An approval is good for one send of exactly the approved arguments, within this many seconds.
+    APPROVAL_GRANT_TTL_SECONDS: int = Field(600, ge=30, le=86400)
 
     # Redis: the semantic answer cache. Empty REDIS_URL: no cache. Set but unreachable: the cache is skipped
     # (a cache miss is always safe). Sign-in lockout (F14) is Keycloak's brute-force detection, not Redis.
@@ -402,6 +419,7 @@ KEYCLOAK_CLIENT_ID: str = settings.KEYCLOAK_CLIENT_ID
 KEYCLOAK_CLIENT_SECRET: str = settings.KEYCLOAK_CLIENT_SECRET
 KEYCLOAK_REDIRECT_URI: str = settings.KEYCLOAK_REDIRECT_URI
 JWT_PRIVATE_KEY_PATH: str = settings.JWT_PRIVATE_KEY_PATH
+JWT_PUBLIC_KEY_PATH: str = settings.JWT_PUBLIC_KEY_PATH
 JWT_ISSUER: str = settings.JWT_ISSUER
 JWT_AUDIENCE: str = settings.JWT_AUDIENCE
 REFRESH_SESSION_MAX_HOURS: int = settings.REFRESH_SESSION_MAX_HOURS
@@ -423,6 +441,11 @@ VAULT_TOKEN: str = settings.VAULT_TOKEN
 VAULT_DB_RUNTIME_ROLE: str = settings.VAULT_DB_RUNTIME_ROLE
 VAULT_DB_MIGRATE_ROLE: str = settings.VAULT_DB_MIGRATE_ROLE
 VAULT_SMTP_PATH: str = settings.VAULT_SMTP_PATH
+VAULT_IDENTITY: str = settings.VAULT_IDENTITY
+MIGRATION_WAIT_SECONDS: int = settings.MIGRATION_WAIT_SECONDS
+AUDIT_KEY: str = settings.AUDIT_KEY
+AUDIT_KEY_PATH: str = settings.AUDIT_KEY_PATH
+APPROVAL_GRANT_TTL_SECONDS: int = settings.APPROVAL_GRANT_TTL_SECONDS
 DB_OWNER_ROLE: str = settings.DB_OWNER_ROLE
 REDIS_URL: str = settings.REDIS_URL
 SEMANTIC_CACHE: bool = settings.SEMANTIC_CACHE == "on"

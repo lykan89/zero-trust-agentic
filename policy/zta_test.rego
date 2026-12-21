@@ -83,6 +83,23 @@ test_client_portal_only_to_its_own_customer if {
 	rule(tainted({"named_by_user": true, "user": "eve", "role": "customer"}, [portal])) == "taint_confidential"
 }
 
+# Security review: every ticket is confidential, labelled with its customer (services/agent/labels.py).
+bobs_ticket := {"id": "FC-4521", "space": "tickets", "readers": ["manager", "tl", "developer"], "customer": "bob"}
+
+internal_ticket := {"id": "FC-4523", "space": "tickets", "readers": ["manager", "tl", "developer"], "customer": null}
+
+test_a_ticket_goes_only_to_staff_who_read_tickets_or_its_own_customer if {
+	verdict(tainted({"named_by_user": true, "user": "ben", "role": "tl"}, [bobs_ticket])) == "approve"
+	verdict(tainted({"named_by_user": true, "user": "bob", "role": "customer"}, [bobs_ticket])) == "approve"
+	rule(tainted({"named_by_user": true, "user": "eve", "role": "customer"}, [bobs_ticket])) == "taint_confidential"
+	rule(tainted({"named_by_user": true, "user": "hana", "role": "hr"}, [bobs_ticket])) == "taint_confidential"
+	rule(tainted({"named_by_user": true, "user": "bob", "role": "customer"}, [internal_ticket])) == "taint_confidential"
+}
+
+test_incident_reports_are_confidential if {
+	"incidents" in data.tables.sensitive_spaces
+}
+
 request := {"requested_by": "alice", "tenant": "foodcart", "stage": "tl"}
 
 test_second_approver_is_another_person_with_the_role if {

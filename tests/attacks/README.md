@@ -61,4 +61,9 @@ on and fail with it off.
 - test_ingest_poisoning.py: Flow 2. A poisoned upload (white, tiny, off-page and camouflaged text, a visible
   instruction): no hidden text reaches a chunk, the instruction is held in quarantine, every stored chunk carries
   its trust tier, and the ingest login can write nothing else.
+- test_security_review.py: F20-F26, the 2026-12-21 security review. Tool servers cannot sign tokens and only the
+  API pod mounts the private key; each pod reads only its own Vault secret id; the API cannot get schema-owner
+  credentials; no email recipient or body in traces; a recomputed SHA-256 no longer fools the audit chain and a
+  failed audit write stops the work; an approval sends exactly the approved email, once; tickets carry their
+  customer and incident reports are confidential.
 - policy/zta_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.
