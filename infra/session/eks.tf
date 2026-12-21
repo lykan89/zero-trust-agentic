@@ -6,6 +6,9 @@
 #   4. the node group                        - nodes come up tainted until Cilium is ready on them
 #   5. CoreDNS and the EBS CSI driver add-ons - need a working pod network
 
+# Trivy flags two settings inside this module; both are accepted in .trivyignore.yaml (an ignore comment here does
+# not reach resources inside a module): the public API endpoint (open only to admin_cidr, one /32) and the node
+# security group's outbound rule (nodes pull images and call AWS; pod egress is limited by Cilium policies).
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "21.30.2"

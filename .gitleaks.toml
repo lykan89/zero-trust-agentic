@@ -19,3 +19,11 @@ condition = "AND"
 paths = ['''^tests/attacks/test_refresh_tokens\.py$''']
 regexTarget = "secret"
 regexes = ['''^eyJhbGciOiJIUzUxMiJ9\.eyJ0eXAiOiJSZWZyZXNoIn0\.c2lnbmF0dXJl$''']
+
+[[allowlists]]
+description = "The KMS key type name ECC_NIST_EDWARDS25519 in Terraform (an algorithm name, not a key)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^infra/persistent/kms\.tf$''']
+regexTarget = "secret"
+regexes = ['''^ECC_NIST_EDWARDS25519$''']

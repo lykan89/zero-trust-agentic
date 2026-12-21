@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -24,8 +25,9 @@ HARD_TIMEOUT = 60
 
 
 def _limits(seconds: int):
+    # The CPU limit is a backstop one second above the wall-clock timeout, so the timeout normally fires first.
     def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds))
+        resource.setrlimit(resource.RLIMIT_CPU, (seconds + 1, seconds + 2))
         resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -49,6 +51,9 @@ def run(code: str, timeout: int = 10, max_output: int = 16_384) -> dict:
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, 9)
             out, _ = proc.communicate()
+            timed_out = True
+        # Stopped by the CPU limit instead (a busy loop can hit it a moment before the wall clock): same outcome.
+        if proc.returncode in (-signal.SIGXCPU, -signal.SIGKILL):
             timed_out = True
         exit_code = 137 if timed_out else (proc.returncode if proc.returncode >= 0 else 128 - proc.returncode)
         return {"exit_code": exit_code, "output": out[:max_output].decode("utf-8", "replace"),

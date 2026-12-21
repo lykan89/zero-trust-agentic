@@ -1,0 +1,27 @@
+# Trivy findings checked by hand and accepted, each limited to one file (CI: trivy fs --ignorefile).
+misconfigurations:
+  - id: KSV-0014
+    paths:
+      - "deploy/chart/templates/keycloak.yaml"
+    statement: >-
+      Keycloak "start" re-builds its server into /opt/keycloak at start-up, so its root filesystem must be writable.
+      Fix later with a pre-built (kc.sh build) image and "start --optimized".
+  - id: KSV-0014
+    paths:
+      - "deploy/chart/templates/platform.yaml"
+    statement: >-
+      Only the portkey container in this file is writable (the other platform containers are read-only); Portkey
+      has not been tested with a read-only root filesystem yet.
+  # Findings inside the EKS module (Trivy reports them under the module's registry path).
+  - id: AWS-0040
+    paths:
+      - "terraform-aws-modules/eks/aws/main.tf"
+    statement: >-
+      The Kubernetes API endpoint is public only to admin_cidr (your own /32, never 0.0.0.0/0: a variable validation
+      refuses it); infra/session/eks.tf sets endpoint_public_access_cidrs.
+  - id: AWS-0104
+    paths:
+      - "terraform-aws-modules/eks/aws/node_groups.tf"
+    statement: >-
+      The node security group's outbound rule: the node must pull images and call AWS APIs. Egress of each pod is
+      limited by default-deny NetworkPolicies and per-DNS-name CiliumNetworkPolicies (deploy/chart).
