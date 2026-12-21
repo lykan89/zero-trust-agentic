@@ -240,6 +240,10 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
             the compose services, signed-manifest check; Dependabot for the action pins~~
       - [ ] Semgrep rules and the attack-gate script (hand-written), SonarQube Cloud, branch protection on main
 - [ ] Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
+- [ ] Model supply chain with ModelScan (added 2026-12-20): prompt-injection classifier
+      protectai/deberta-v3-base-prompt-injection-v2 as a second score in ingest screening; ModelScan scans the pinned
+      Hugging Face snapshot in CI (its own Python 3.12 environment; fails on any finding), the app loads only the
+      ONNX file, and every file's SHA-256 goes into the signed release manifest (plan: cloud plan doc, Phase 2)
 - [ ] AWS foundation and deploy of the same system
 - [ ] Network and runtime: Cilium policies, Falco rules, kill-switch runbook
 - [ ] Lambda sandbox per tenant (Flow 3)
