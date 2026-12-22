@@ -19,13 +19,34 @@ data "aws_iam_policy_document" "cilium_operator" {
     resources = ["*"]
   }
 
-  # Changes only inside this session's VPC.
+  # A new ENI: its subnet and its security groups must be in this session's VPC. The ENI itself does not exist yet, so
+  # AWS sends no ec2:Vpc for it, and a rule that asks for one refuses every new ENI (B-60).
+  statement {
+    sid     = "CreateEnisInThisVpc"
+    actions = ["ec2:CreateNetworkInterface"]
+    resources = [
+      "arn:aws:ec2:${var.region}:${local.persistent.account_id}:subnet/*",
+      "arn:aws:ec2:${var.region}:${local.persistent.account_id}:security-group/*",
+    ]
+    condition {
+      test     = "ArnEquals"
+      variable = "ec2:Vpc"
+      values   = [module.vpc.vpc_arn]
+    }
+  }
+
+  statement {
+    sid       = "CreateEnisThemselves"
+    actions   = ["ec2:CreateNetworkInterface"]
+    resources = ["arn:aws:ec2:${var.region}:${local.persistent.account_id}:network-interface/*"]
+  }
+
+  # Changes to existing ENIs only inside this session's VPC.
   statement {
     sid = "ManageEnisInThisVpc"
     actions = [
       "ec2:AssignPrivateIpAddresses",
       "ec2:AttachNetworkInterface",
-      "ec2:CreateNetworkInterface",
       "ec2:DeleteNetworkInterface",
       "ec2:ModifyNetworkInterfaceAttribute",
       "ec2:UnassignPrivateIpAddresses",
@@ -38,10 +59,10 @@ data "aws_iam_policy_document" "cilium_operator" {
     }
   }
 
-  # CreateNetworkInterface also touches the instance being attached to; scope it to this cluster's node.
+  # Attaching an ENI, and marking it for deletion with its instance, also touch the instance: only this cluster's node.
   statement {
     sid       = "AttachToClusterNodes"
-    actions   = ["ec2:AttachNetworkInterface"]
+    actions   = ["ec2:AttachNetworkInterface", "ec2:ModifyNetworkInterfaceAttribute"]
     resources = ["arn:aws:ec2:${var.region}:${local.persistent.account_id}:instance/*"]
     condition {
       test     = "StringEquals"

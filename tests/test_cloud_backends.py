@@ -11,6 +11,7 @@ import pytest
 from services import config, sandbox
 from services.agent import model_gateway
 from services.ingest import screening
+from tests.attacks.test_security_review import _rendered_chart
 
 try:
     from services.sandbox_lambda import handler
@@ -189,3 +190,30 @@ def test_the_running_image_has_no_package_installer():
     build, running = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8").split("\nFROM ")[1:]
     assert "pip uninstall -y pip" in build
     assert re.search(r"RUN rm -rf \S+/site-packages/pip\* \S+/ensurepip", running)
+
+
+def _statements(tf: str) -> list[str]:
+    """The text of each `statement { ... }` block of a Terraform file."""
+    return re.findall(r"^  statement \{\n(.*?)^  \}", tf, flags=re.S | re.M)
+
+
+def test_the_network_operator_may_create_a_network_card():
+    """B-60: AWS sends no ec2:Vpc for a network interface that does not exist yet. A condition on it there refused
+    every new one, so pods past the first 12 never got an address. The subnet and security groups keep the limit."""
+    creates = [s for s in _statements(Path("infra/session/cilium.tf").read_text(encoding="utf-8"))
+               if "ec2:CreateNetworkInterface" in s]
+    new_card = [s for s in creates if ":network-interface/*" in s]
+    around_it = [s for s in creates if ":subnet/*" in s and ":security-group/*" in s]
+    assert len(creates) == 2 and len(new_card) == 1 and "condition" not in new_card[0]
+    assert len(around_it) == 1 and '"ec2:Vpc"' in around_it[0]
+
+
+def test_pods_with_an_aws_role_can_reach_the_credentials_agent():
+    """B-61: the EKS Pod Identity agent answers on the node's own address, which no ipBlock rule matches in Cilium."""
+    docs = _rendered_chart("--set", "webResearch.enabled=true")
+    may = {d["spec"]["endpointSelector"]["matchLabels"]["app.kubernetes.io/name"]
+           for d in docs if d["kind"] == "CiliumNetworkPolicy" for rule in d["spec"]["egress"]
+           if rule.get("toEntities") == ["host"]
+           and rule["toPorts"] == [{"ports": [{"port": "80", "protocol": "TCP"}]}]}
+    assert may == {"api", "mcp-code-runner", "mcp-web"}   # the pods with a role in infra/session/app.tf
+    assert "169.254." not in str([d for d in docs if d["kind"] == "NetworkPolicy"])
