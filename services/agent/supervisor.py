@@ -112,7 +112,7 @@ def open_run(ctx: SecurityContext, mode: str, messages: list[BaseMessage], promp
                                     "message": digest(asked), "prompt_sha256": prompt_digest(prompt_template),
                                     "killed": bool(stop)}, thread_id=thread)
     if stop:
-        run |= {"status": "killed", "end_reason": _kill_text(stop)}
+        run |= {"status": "killed", "kill_id": stop["id"], "end_reason": _kill_text(stop)}
     elif tampered and integrity.enforcing():
         run |= {"status": "integrity", "end_reason": "Stopped: the assistant's instructions failed their integrity "
                                                      "check against the signed release manifest. An admin can see "
@@ -132,7 +132,7 @@ def check(ctx: SecurityContext, run: dict) -> dict | None:
         return {"status": run["status"], "end_reason": run.get("end_reason")}
     stop = killswitch.run_stop(ctx, thread_id())
     if stop:
-        return {"status": "killed", "end_reason": _kill_text(stop)}
+        return {"status": "killed", "kill_id": stop["id"], "end_reason": _kill_text(stop)}
     limits, used = run.get("limits") or {}, run.get("used") or {}
     tokens = used.get("input_tokens", 0) + used.get("output_tokens", 0)
     active = time.time() - run.get("started", time.time()) - used.get("paused_seconds", 0)
@@ -177,10 +177,12 @@ def close_run(ctx: SecurityContext, run: dict, answer: str | None) -> dict:
     """run.end in the audit trail; for a stopped run, an answer that says why."""
     status = run.get("status") if run.get("status") in STOPPED else "done"
     used = run.get("used") or {}
-    audit.record(ctx, "run.end", {"run_id": run.get("id"), "status": status, "end_reason": run.get("end_reason"),
+    # The person reads why an admin pressed the switch; the logs get its number (kill.pressed has the reason's digest).
+    reason = f"kill switch #{run.get('kill_id')}" if status == "killed" else run.get("end_reason")
+    audit.record(ctx, "run.end", {"run_id": run.get("id"), "status": status, "end_reason": reason,
                                   "used": used, "answer": digest(answer or "")}, thread_id=thread_id())
     if status != "done":
-        logfire.warn("run stopped: {reason}", reason=run.get("end_reason"), user=ctx.user, tenant=ctx.tenant,
+        logfire.warn("run stopped: {reason}", reason=reason, user=ctx.user, tenant=ctx.tenant,
                      used=used, status=status)
     update: dict[str, Any] = {"run": {"status": status}}
     if status != "done":

@@ -32,6 +32,9 @@ API_TOKEN_ID="${API_TOKEN_ID:-zta-api-dev-token}"
 
 until vault status >/dev/null 2>&1; do sleep 1; done
 
+# Who read which secret, on Vault's stdout. Vault writes tokens and secret values as keyed hashes, never as they are.
+vault audit list 2>/dev/null | grep -q '^file/' || vault audit enable file file_path=stdout
+
 vault secrets enable -path=database database 2>/dev/null || true
 # Vault connects as the superuser to create and drop logins. In production rotate this password at once
 # (vault write -f database/rotate-root/zta) so that only Vault knows it; dev mode would lose it on restart.

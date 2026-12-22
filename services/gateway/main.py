@@ -54,6 +54,7 @@ import httpx
 
 from services import audit, config, integrity, killswitch, mcp_servers, policy
 from services.auth import tool_tokens
+from services.observability import Standalone
 
 from . import manifests
 
@@ -255,4 +256,5 @@ class Gateway:
         return await self._app(server)(scope, receive, send)
 
 
-app = Gateway()
+gateway = Gateway()   # the one the API runs inside its own process (services/gateway/client.py)
+app = Standalone(gateway, "zta-gateway")

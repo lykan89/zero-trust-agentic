@@ -9,14 +9,18 @@ by default.
   gen_ai.tool.name, gen_ai.tool.call.id, gen_ai.tool.type, gen_ai.usage.input_tokens / output_tokens).
   The conventions are still at "Development" status in OpenTelemetry (schema gen-ai/1.42.0, 2026).
 - Content: TRACE_CONTENT=off (default) keeps prompts, answers, tool arguments and results, email bodies
-  and document text out of every span: they become {"sha256": ..., "chars": n} (digest()), so two spans
+  and document text out of every span: they become {"hmac": ..., "chars": n} (digest()), so two spans
   can still be matched without either holding the text. TRACE_CONTENT=on adds gen_ai.input.messages,
   gen_ai.output.messages, gen_ai.tool.call.arguments and gen_ai.tool.call.result, for debugging on your
   own machine. This is the same opt-in that OpenTelemetry's GenAI instrumentations use
   (OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT).
 - With content off, the integrations that cannot leave content out are not switched on: LangSmith's
   OpenTelemetry export (it records every node's inputs and outputs), Logfire's OpenAI integration (every
-  message) and HTTP body capture. FastAPI request spans keep the route and status, not the body values.
+  message) and HTTP body capture. FastAPI request spans keep the route, the status and which fields were wrong,
+  not the body values. No headers are recorded in either direction: tokens travel in them.
+- Whatever a library still puts into a span passes services/log_privacy.py on its way out: secrets are removed,
+  usernames become pseudonyms, URLs lose their query, SQL its literal values, exceptions the input they quote.
+  What each field holds, and why, is listed in docs/logging-standard.md.
 
 Also traced: FastAPI requests, the UI's calls to the API (the trace id travels in the traceparent
 header, so one chat turn is one trace) and every SQL statement (statement text, never its parameters).
@@ -25,7 +29,6 @@ Without LOGFIRE_TOKEN nothing leaves your machine: spans print to the console on
 Import this module BEFORE anything that imports langchain or langgraph: LangChain only turns on its
 OpenTelemetry tracing if the LANGSMITH_* variables are set when it is first imported.
 """
-import hashlib
 import os
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -39,13 +42,31 @@ if os.getenv("TRACE_CONTENT", "off").strip().lower() == "on":
     os.environ.setdefault("LANGSMITH_TRACING", "true")
 
 import logfire  # noqa: E402
-from opentelemetry.trace import SpanKind  # noqa: E402
+from opentelemetry.trace import SpanKind, get_current_span  # noqa: E402
 
-from services import config  # noqa: E402
+from services import config, log_privacy  # noqa: E402
 
 _done = False
 
 AGENT_NAME = "support-assistant"
+
+
+def logfire_options() -> dict[str, Any]:
+    """The privacy half of logfire.configure(): what every exporter, the console included, gets to see."""
+    return {"scrubbing": logfire.ScrubbingOptions(extra_patterns=log_privacy.EXTRA_PATTERNS,
+                                                  callback=log_privacy.keep_our_words,
+                                                  transform_string=log_privacy.transform),
+            "advanced": logfire.AdvancedOptions(exception_callback=log_privacy.record_safely)}
+
+
+def httpx_options() -> dict[str, Any]:
+    """Outgoing HTTP calls: method, address, path and status. Headers and bodies only with TRACE_CONTENT=on."""
+    return {"capture_all": True} if config.TRACE_CONTENT else {}
+
+
+def fastapi_options() -> dict[str, Any]:
+    """Incoming requests: route, status and field names. Never headers (Authorization, cookies, Referer)."""
+    return {"capture_headers": False, "request_attributes_mapper": fastapi_request_attributes}
 
 
 def setup(service_name: str) -> None:
@@ -58,13 +79,13 @@ def setup(service_name: str) -> None:
         environment=config.LOGFIRE_ENVIRONMENT,
         send_to_logfire="if-token-present",  # LOGFIRE_TOKEN in .env sends to the cloud; otherwise local only
         console=logfire.ConsoleOptions(verbose=True) if config.LOGFIRE_CONSOLE else False,
+        **logfire_options(),
     )
+    log_privacy.guard_standard_logging()         # uvicorn's access log is not Logfire's: same rules
     logfire.instrument_psycopg()                 # every SQL statement (text only, not the parameters)
+    logfire.instrument_httpx(**httpx_options())
     if config.TRACE_CONTENT:
-        logfire.instrument_httpx(capture_all=True)   # headers and bodies of every HTTP call
-        logfire.instrument_openai()                  # every message to and from the model
-    else:
-        logfire.instrument_httpx(capture_headers=True)  # Logfire scrubs Authorization; no bodies
+        logfire.instrument_openai()              # every message to and from the model
     _done = True
 
 
@@ -74,15 +95,18 @@ def fastapi_request_attributes(_request, attributes: dict[str, Any]) -> dict[str
     if config.TRACE_CONTENT:
         return attributes
     values = attributes.get("values") or {}
-    return {"fields": sorted(values) if isinstance(values, dict) else [], "errors": attributes.get("errors")}
+    # A validation error repeats the value it refused (a whole message, a sign-in code): only where and why.
+    errors = [f"{'.'.join(str(p) for p in e.get('loc', ()))[:100]}: {e.get('type')}" for e in attributes.get("errors") or []]
+    return {"fields": sorted(values) if isinstance(values, dict) else [], "errors": errors[:20]}
 
 
 # ------------------------------------------------------------------ content: off by default
 
 def digest(value: Any) -> dict[str, Any]:
-    """A stand-in for content: its SHA-256 and length. Same text, same digest; the text itself is not kept."""
+    """A stand-in for content: a keyed hash and its length. Same text, same digest; the text itself is not kept, and
+    without the key a short text cannot be found by hashing guesses (services/log_privacy.py)."""
     text = value if isinstance(value, str) else repr(value)
-    return {"sha256": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(), "chars": len(text)}
+    return {"hmac": log_privacy.keyed_hash(text), "chars": len(text)}
 
 
 def content(value: Any) -> Any:
@@ -166,3 +190,26 @@ def record_tool_result(span, result_text: str, status: str) -> None:
         span.set_attribute("gen_ai.tool.call.result", result_text)
     else:
         span.set_attribute("zta.result_digest", digest(result_text))
+
+
+def trace_id() -> str | None:
+    """The current trace's id, for the audit log: it links a row (who) to the trace (what happened technically)."""
+    context = get_current_span().get_span_context()
+    return f"{context.trace_id:032x}" if context.is_valid else None
+
+
+class Standalone:
+    """An ASGI app that sets up tracing when a server process starts it (its first message is "lifespan"). The tool
+    gateway, the MCP servers and the researcher usually run inside the API process, which has done that already; as
+    processes of their own (the cloud) they would otherwise log nothing. Importing the module sets up nothing."""
+
+    def __init__(self, app: Any, service_name: str):
+        self.inner_app, self.service_name = app, service_name
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "lifespan":
+            setup(self.service_name)
+        await self.inner_app(scope, receive, send)
+
+    def __getattr__(self, name: str) -> Any:   # .router, .routes: as if the app were not wrapped
+        return getattr(self.inner_app, name)

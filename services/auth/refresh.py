@@ -36,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 import logfire
 
 from services import audit, config, db, killswitch
+from services.log_privacy import safe_error
 
 from . import keycloak, users
 from .models import TokenClaims
@@ -183,7 +184,8 @@ def rotate(refresh_token: str) -> Issued:
             try:
                 tokens = keycloak.refresh(refresh_token)  # IdpUnavailable: rolled back, the token stays unused
             except (keycloak.IdpRefused, keycloak.InvalidToken) as exc:
-                logfire.warn("Keycloak refused a refresh: {error}", error=str(exc)[:200], user=username, tenant=tenant)
+                logfire.warn("Keycloak refused a refresh: {error}", error=safe_error(exc), user=username,
+                             tenant=tenant)
                 refused = revoke = "idp_refused"
             else:
                 c = tokens.claims

@@ -66,4 +66,7 @@ on and fail with it off.
   credentials; no email recipient or body in traces; a recomputed SHA-256 no longer fools the audit chain and a
   failed audit write stops the work; an approval sends exactly the approved email, once; tickets carry their
   customer and incident reports are confidential.
-- policy/zta_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.
+- test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
+  errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
+  in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.
+- policy/zta_test.rego and logs_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.

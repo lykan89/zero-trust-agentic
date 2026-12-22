@@ -50,6 +50,10 @@ securityContext:
   value: http://localhost:8500/.well-known/oauth-client/support-assistant.json
 - name: AUDIT_KEY
   value: vault
+# The same key in every pod, so a digest in one pod's log matches the same text in another's.
+- name: LOG_KEY
+  valueFrom:
+    secretKeyRef: {name: zta-secrets, key: log-key}
 - name: EMBEDDING_CACHE_DIR
   value: /app/.cache/fastembed
 - name: INTEGRITY_MODE

@@ -25,6 +25,7 @@ from functools import lru_cache
 import logfire
 
 from services import config
+from services.log_privacy import safe_error
 
 ENTITIES = ["PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE", "US_SSN", "IP_ADDRESS",
             "US_BANK_NUMBER", "IN_AADHAAR", "IN_PAN"]
@@ -67,7 +68,7 @@ def scan(text: str) -> dict:
     except ImportError:
         return {"available": False, "found": {}, "error": "Presidio is not installed"}
     except Exception as exc:  # evidence must never stop the run
-        logfire.warn("PII scan failed: {error}", error=str(exc))
+        logfire.warn("PII scan failed: {error}", error=safe_error(exc))
         return {"available": False, "found": {}, "error": f"{type(exc).__name__}: {exc}"[:200]}
     found = dict(sorted(Counter(r.entity_type for r in results).items()))
     logfire.info("PII scan: {found}", found=found)
