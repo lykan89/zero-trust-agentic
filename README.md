@@ -131,7 +131,7 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env          # then edit .env: MODEL_PROVIDER, OPENAI_*
 docker compose up -d            # Postgres + pgvector with seed data, Mailpit, OPA (policy), Vault, Redis, Keycloak
-docker pull python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7  # run_python's sandbox
+docker pull python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534  # run_python's sandbox
 python -m services.integrity verify             # prompts, tools, model files, agent cards vs the signed manifest
 python -m services.migrate                      # schema, demo data and article vectors (again after each update)
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs

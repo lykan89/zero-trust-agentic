@@ -12,7 +12,7 @@ tokens and the network.
 - A code-runner MCP server starts one container per call: `--network none`, read-only root, 16 MB noexec
   tmpfs, `--cap-drop ALL`, `no-new-privileges`, user nobody, 64 pids, 256 MB without swap, half a CPU,
   64 files, no env, no mounts, `python -I`, 10 s wall clock, 16 KB output. Image pinned by digest
-  (python:3.13-slim@sha256:168d3a5d...). `SANDBOX_RUNTIME=runsc` adds gVisor.
+  (python:3.13-slim@sha256:608ead88...). `SANDBOX_RUNTIME=runsc` adds gVisor.
 - OPA: developer, team lead, manager; 10,000 characters; 3 per run; after untrusted text the person approves
   the program first (`python_after_untrusted`). Output is labelled untrusted.
 - No Docker: the tool says so; there is no host fallback.
