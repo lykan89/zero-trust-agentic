@@ -72,12 +72,12 @@ def test_a_verify_only_process_still_verifies(verify_only):
     assert tokens.jwks()["keys"][0]["kid"] == tokens.key_id()
 
 
-def _rendered_chart() -> list[dict]:
+def _rendered_chart(*args: str) -> list[dict]:
     helm = shutil.which("helm") or str(Path.home() / "go/bin/helm")
     if not Path(helm).exists():
         pytest.skip("helm is not installed")
     import yaml
-    out = subprocess.run([helm, "template", "t", str(ROOT / "deploy/chart")], capture_output=True, text=True,
+    out = subprocess.run([helm, "template", "t", str(ROOT / "deploy/chart"), *args], capture_output=True, text=True,
                          check=True).stdout
     return [d for d in yaml.safe_load_all(out) if d]
 
@@ -111,7 +111,9 @@ def test_each_pod_reads_only_its_own_secret_id():
     expected = {"gateway": {"vault-secret-id-gateway"}, "mcp-kb-search": {"vault-secret-id-kb-search"},
                 "mcp-tickets": {"vault-secret-id-tickets"}, "mcp-email": {"vault-secret-id-email"},
                 "mcp-code-runner": {"vault-secret-id-sandbox"}, "migrate-1": {"vault-secret-id-migrate"},
-                "api": {"vault-secret-id-ingest"}}  # the API runs the upload pipeline in-process
+                # The API runs the upload pipeline in-process; web-researcher is the pod's second container
+                # (tests/attacks/test_web_researcher_chart.py checks that each sees only its own).
+                "api": {"vault-secret-id-ingest", "vault-secret-id-researcher"}}
     assert keys == expected
 
 

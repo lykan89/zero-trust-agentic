@@ -1,14 +1,22 @@
 # The app: all from the one signed image, one pod per component (services/). The researcher agent runs as a second
 # container in the API pod, because its signed agent card (manifests/agent-cards) names http://127.0.0.1:8520.
-# Keys: only the API pod mounts the token-signing private key ("jwt"); the gateway and the MCP servers mount the
-# public key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each pod gets only its own Vault
-# secret id. The API's Vault token cannot read the owner login: migrations run in their own Job (migrate.yaml).
+# Keys: only the API container mounts the token-signing private key ("jwt"); the researcher, the gateway and the MCP
+# servers mount the public key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets
+# only its own Vault secret id. The API's Vault token cannot read the owner login: migrations run in their own Job
+# (migrate.yaml).
+# Web research (webResearch.enabled, off by default; ADR 0025): mcp-web is the only pod with the Firecrawl key and the
+# only one that may reach Firecrawl (networkpolicies.yaml). Switched off, the pod does not exist.
+{{- $webOn := .Values.webResearch.enabled }}
+{{- $web := dict "name" "mcp-web" "port" 8515 "sa" "zta-mcp-web" "cmd" "uvicorn services.mcp_servers.web_search:app --host 0.0.0.0 --port 8515"
+        "mem" "384Mi" "lim" "768Mi" "cpu" "100m" "jwtPublic" true "webKey" true "env" (dict "WEB_RESEARCH" "on")
+        "secretEnv" (dict "VAULT_SECRET_ID_WEB" "vault-secret-id-web") }}
 {{- $comps := list
   (dict "name" "api" "port" 8500 "sa" "zta-api" "cmd" "uvicorn services.api.main:app --host 0.0.0.0 --port 8500"
         "mem" "1536Mi" "lim" "3Gi" "cpu" "300m" "jwt" true "modelKey" true "uploads" true
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
                     "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
-                    "A2A_KB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads"
+                    "A2A_WEB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "WEB_RESEARCH" (ternary "on" "off" $webOn)
+                    "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads"
                     "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
         "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
                           "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))
@@ -20,6 +28,7 @@
         "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwtPublic" true
         "env" (dict "MCP_KB_SEARCH_URL" "http://mcp-kb-search:8511/mcp" "MCP_TICKETS_URL" "http://mcp-tickets:8512/mcp"
                     "MCP_EMAIL_URL" "http://mcp-email:8513/mcp" "MCP_CODE_RUNNER_URL" "http://mcp-code-runner:8514/mcp"
+                    "MCP_WEB_URL" "http://mcp-web:8515/mcp"
                     "VAULT_IDENTITY" "gateway")
         "secretEnv" (dict "VAULT_SECRET_ID_GATEWAY" "vault-secret-id-gateway"))
   (dict "name" "mcp-kb-search" "port" 8511 "sa" "zta-mcp-kb-search" "cmd" "uvicorn services.mcp_servers.kb_search:app --host 0.0.0.0 --port 8511"
@@ -36,6 +45,12 @@
         "env" (dict "SANDBOX_BACKEND" "lambda" "SANDBOX_LAMBDA_FUNCTION" .Values.sandbox.lambdaFunction)
         "secretEnv" (dict "VAULT_SECRET_ID_SANDBOX" "vault-secret-id-sandbox"))
 }}
+{{- if $webOn }}{{ $comps = append $comps $web }}{{ end }}
+{{- /* The API pod's second container: its own environment, nothing of the API's. */}}
+{{- $researcher := dict "name" "researcher" "cmd" "uvicorn services.a2a.researcher:app --host 127.0.0.1 --port 8520"
+        "mem" "512Mi" "lim" "1Gi" "cpu" "50m" "jwtPublic" true "modelKey" true
+        "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp" "VAULT_IDENTITY" "researcher")
+        "secretEnv" (dict "VAULT_SECRET_ID_RESEARCHER" "vault-secret-id-researcher") }}
 {{- $modelEnv := dict "MODEL_PROVIDER" .Values.model.provider "OPENAI_BASE_URL" .Values.model.baseUrl "OPENAI_MODEL" .Values.model.name
      "OPENAI_EXTRA_BODY" .Values.model.extraBody "MODEL_GATEWAY_URL" "http://portkey:8787/v1"
      "GUARDRAIL_PROVIDER" (ternary "bedrock" "local" (ne .Values.guardrail.id "")) "GUARDRAIL_ID" .Values.guardrail.id
@@ -81,48 +96,51 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
-      {{- if $c.modelKey }}
-      # The model provider's key: read from SSM Parameter Store with the pod's own AWS identity into a memory-only
-      # volume. It is never a Kubernetes Secret, a Helm value or Terraform state.
+      {{- if or $c.modelKey $c.webKey }}
+      {{- $key := ternary "model" "web" (eq $c.name "api") }}
+      # The provider's key (the model's, or Firecrawl's): read from SSM Parameter Store with the pod's own AWS identity
+      # into a memory-only volume. It is never a Kubernetes Secret, a Helm value or Terraform state.
       initContainers:
-        - name: model-key
+        - name: {{ $key }}-key
           image: {{ include "zta.image" $ }}
           {{- include "zta.containerSecurity" $ | nindent 10 }}
-          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/model/key','w').write(v)"]
+          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/{{ $key }}/key','w').write(v)"]
           env:
             - {name: AWS_REGION, value: {{ $.Values.region | quote }}}
-            - {name: PARAM, value: {{ $.Values.model.apiKeyParameter | quote }}}
+            - {name: PARAM, value: {{ ternary $.Values.model.apiKeyParameter $.Values.webResearch.apiKeyParameter (eq $key "model") | quote }}}
           volumeMounts:
-            - {name: model-key, mountPath: /run/zta/model}
+            - {name: {{ $key }}-key, mountPath: /run/zta/{{ $key }}}
       {{- end }}
       containers:
-        {{- $containers := list (dict "cname" $c.name "cmd" $c.cmd "port" $c.port) }}
+        {{- $containers := list $c }}
         {{- if eq $c.name "api" }}
-        {{- $containers = append $containers (dict "cname" "researcher" "cmd" "uvicorn services.a2a.researcher:app --host 127.0.0.1 --port 8520" "port" 0) }}
+        {{- $containers = append $containers $researcher }}
         {{- end }}
         {{- range $k := $containers }}
-        - name: {{ $k.cname }}
+        - name: {{ $k.name }}
           image: {{ include "zta.image" $ }}
           {{- include "zta.containerSecurity" $ | nindent 10 }}
-          {{- if $c.modelKey }}
+          {{- if $k.modelKey }}
           command: ["sh", "-c", "OPENAI_API_KEY=\"$(cat /run/zta/model/key)\" exec {{ $k.cmd }}"]
+          {{- else if $k.webKey }}
+          command: ["sh", "-c", "FIRECRAWL_API_KEY=\"$(cat /run/zta/web/key)\" exec {{ $k.cmd }}"]
           {{- else }}
           command: ["sh", "-c", "exec {{ $k.cmd }}"]
           {{- end }}
           env:
             {{- include "zta.appEnv" $ | nindent 12 }}
-            {{- if $c.jwtPublic }}
+            {{- if $k.jwtPublic }}
             - {name: JWT_PUBLIC_KEY_PATH, value: /var/run/zta/jwt/public.pem}
             {{- end }}
-            {{- if $c.modelKey }}
+            {{- if $k.modelKey }}
             {{- range $n, $v := $modelEnv }}
             - {name: {{ $n }}, value: {{ $v | quote }}}
             {{- end }}
             {{- end }}
-            {{- range $n, $v := $c.env }}
+            {{- range $n, $v := $k.env }}
             - {name: {{ $n }}, value: {{ $v | quote }}}
             {{- end }}
-            {{- range $n, $key := $c.secretEnv }}
+            {{- range $n, $key := $k.secretEnv }}
             - name: {{ $n }}
               valueFrom: {secretKeyRef: {name: zta-secrets, key: {{ $key }}}}
             {{- end }}
@@ -136,23 +154,23 @@ spec:
             tcpSocket: {port: {{ $k.port }}}
             periodSeconds: 5
             failureThreshold: 60
-          resources:
-            requests: {cpu: {{ $c.cpu }}, memory: {{ $c.mem }}}
-            limits: {memory: {{ $c.lim }}}
-          {{- else }}
-          resources:
-            requests: {cpu: 50m, memory: 512Mi}
-            limits: {memory: 1Gi}
           {{- end }}
+          resources:
+            requests: {cpu: {{ $k.cpu }}, memory: {{ $k.mem }}}
+            limits: {memory: {{ $k.lim }}}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
-            {{- if or $c.jwt $c.jwtPublic }}
+            {{- if $k.jwt }}
             - {name: jwt, mountPath: /var/run/zta/jwt, readOnly: true}
+            {{- else if $k.jwtPublic }}
+            - {name: jwt-public, mountPath: /var/run/zta/jwt, readOnly: true}
             {{- end }}
-            {{- if $c.modelKey }}
+            {{- if $k.modelKey }}
             - {name: model-key, mountPath: /run/zta/model, readOnly: true}
+            {{- else if $k.webKey }}
+            - {name: web-key, mountPath: /run/zta/web, readOnly: true}
             {{- end }}
-            {{- if $c.uploads }}
+            {{- if $k.uploads }}
             - {name: uploads, mountPath: /data/uploads}
             {{- end }}
         {{- end }}
@@ -161,12 +179,13 @@ spec:
         {{- if $c.jwt }}
         - name: jwt
           secret: {secretName: zta-jwt, defaultMode: 0440}
-        {{- else if $c.jwtPublic }}
-        - name: jwt
+        {{- end }}
+        {{- if or $c.jwtPublic (eq $c.name "api") }}
+        - name: jwt-public
           secret: {secretName: zta-jwt-public, defaultMode: 0444}
         {{- end }}
-        {{- if $c.modelKey }}
-        - name: model-key
+        {{- if or $c.modelKey $c.webKey }}
+        - name: {{ ternary "model" "web" (eq $c.name "api") }}-key
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
         {{- end }}
         {{- if $c.uploads }}

@@ -1,6 +1,7 @@
 # Zero trust inside the cluster (Cilium enforces these). Nothing may talk to anything unless a flow below allows it:
 # default deny in and out, DNS to CoreDNS only, then one allow per flow (who -> whom : port). Internet access is
-# per pod and per DNS name (CiliumNetworkPolicy toFQDNs): only the model gateway may reach the model provider.
+# per pod and per DNS name (CiliumNetworkPolicy toFQDNs): only the model gateway may reach the model provider, and only
+# the web tool server (webResearch.enabled) may reach Firecrawl.
 {{- $flows := list
   (list "api" "postgres" 5432) (list "api" "redis" 6379) (list "api" "opa" 8181) (list "api" "vault" 8200)
   (list "api" "keycloak" 8080) (list "api" "gateway" 8510) (list "api" "portkey" 8787) (list "api" "mailpit" 1025)
@@ -16,8 +17,14 @@
   (list "keycloak" "postgres" 5432) (list "vault" "postgres" 5432) (list "vault-init" "vault" 8200)
   (list "migrate" "postgres" 5432) (list "migrate" "vault" 8200)
 }}
+{{- $web := .Values.webResearch.enabled }}
+{{- if $web }}
+{{- $flows = concat $flows (list (list "gateway" "mcp-web" 8515) (list "mcp-web" "postgres" 5432)
+                                 (list "mcp-web" "vault" 8200) (list "mcp-web" "opa" 8181)) }}
+{{- end }}
 {{- $names := list "api" "ui" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner" "postgres" "redis"
                    "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
+{{- if $web }}{{ $names = append $names "mcp-web" }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -76,7 +83,7 @@ spec:
       ports:
         - {protocol: TCP, port: {{ index $f 2 }}}
     {{- end }}{{ end }}
-    {{- if has $n (list "api" "mcp-code-runner") }}
+    {{- if has $n (list "api" "mcp-code-runner" "mcp-web") }}
     - to:     # EKS Pod Identity agent: the pod's AWS credentials
         - ipBlock: {cidr: {{ $.Values.podIdentityCidr }}}
       ports:
@@ -84,12 +91,15 @@ spec:
     {{- end }}
 {{- end }}
 ---
-# AWS APIs and the model provider, by DNS name. Each pod gets only the names it needs.
+# AWS APIs, the model provider and Firecrawl, by DNS name. Each pod gets only the names it needs.
 {{- $fqdn := dict
   "api"             (list (printf "ssm.%s.amazonaws.com" .Values.region) (printf "bedrock-runtime.%s.amazonaws.com" .Values.region) (printf "sts.%s.amazonaws.com" .Values.region))
   "mcp-code-runner" (list (printf "lambda.%s.amazonaws.com" .Values.region))
   "portkey"         (list (regexReplaceAll "^https?://([^/:]+).*$" .Values.model.baseUrl "${1}") (printf "bedrock-runtime.%s.amazonaws.com" .Values.region))
 }}
+{{- if $web }}
+{{- $_ := set $fqdn "mcp-web" (list "api.firecrawl.dev" (printf "ssm.%s.amazonaws.com" .Values.region)) }}
+{{- end }}
 {{- range $n, $names := $fqdn }}
 ---
 apiVersion: cilium.io/v2
