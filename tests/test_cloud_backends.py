@@ -224,3 +224,30 @@ def test_a_second_up_takes_over_a_failed_app_start():
     app = Path("infra/session/app.tf").read_text(encoding="utf-8").split('resource "helm_release" "app"')[1]
     assert re.search(r"^  replace +\= true$", app, flags=re.M)
     assert re.search(r"^  take_ownership +\= true$", app, flags=re.M)
+
+
+def test_demo_passwords_are_printed_as_they_are():
+    """B-63: `terraform output -json` prints & < > in code form, and Keycloak fills in ${...} in a realm file."""
+    app = Path("infra/session/app.tf").read_text(encoding="utf-8")
+    block = app.split('resource "random_password" "demo_user"')[1].split("\n}")[0]
+    allowed = re.search(r'override_special = "([^"]+)"', block).group(1)
+    assert not set(allowed) & set("&<>${}\\'")
+
+
+def test_the_budget_line_shows_the_tokens_a_run_used():
+    """B-64: a run counts input and output tokens apart; its limit is on the sum."""
+    source = Path("services/ui/app.py").read_text(encoding="utf-8")
+    body = "def budget_line" + source.split("def budget_line")[1].split("\n\n\n")[0]   # the page itself runs on import
+    space: dict = {}
+    exec(body, space)   # noqa: S102 - our own source
+    line = space["budget_line"]({"used": {"model_calls": 2, "input_tokens": 4000, "output_tokens": 210, "cost_usd": 0.0012},
+                                 "limits": {"model_calls": 12, "tokens": 100000, "cost_usd": 0.5}})
+    assert line == "model calls 2/12 · tokens 4,210/100,000 · cost $0.0012/$0.50"
+
+
+def test_the_cloud_app_knows_what_the_model_costs():
+    """B-65: without a price every run costs 0, and its cost limit never applies."""
+    api = next(d for d in _rendered_chart() if d["kind"] == "Deployment" and d["metadata"]["name"] == "api")
+    for container in api["spec"]["template"]["spec"]["containers"]:   # the api and the researcher both call the model
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        assert float(env["MODEL_PRICE_INPUT_PER_MTOK"]) > 0 and float(env["MODEL_PRICE_OUTPUT_PER_MTOK"]) > 0

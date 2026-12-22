@@ -21,6 +21,8 @@ model:
   baseUrl: https://api.deepseek.com/v1
   name: deepseek-flash
   extraBody: '{"thinking": {"type": "disabled"}}'
+  priceInputPerMtok: 0.30          # US dollars per million tokens; without a price a run's cost limit never applies.
+  priceOutputPerMtok: 1.20         # DeepSeek's peak price (off-peak is half), so the limit comes early, not late
   apiKeyParameter: /zta/deepseek-api-key   # SSM SecureString; read by an init container, never stored in Kubernetes
   fallbackModel: openai.gpt-oss-120b-1:0   # on Bedrock, through Portkey; empty = no fallback
 

@@ -52,12 +52,14 @@ resource "tls_private_key" "jwt" {
 resource "random_password" "demo_user" {
   for_each = toset([for u in local.realm_src.users : u.username])
 
-  length      = 20
-  special     = true
-  min_special = 2
-  min_upper   = 2
-  min_lower   = 2
-  min_numeric = 2
+  length  = 20
+  special = true
+  # People copy these from `terraform output -json`, which prints & < > as \u0026 and so on (B-63).
+  override_special = "!#%*+-_=?@"
+  min_special      = 2
+  min_upper        = 2
+  min_lower        = 2
+  min_numeric      = 2
 }
 
 locals {
@@ -175,11 +177,14 @@ resource "helm_release" "app" {
       digest     = var.app_image_digest
     }
     model = {
-      provider        = "openai"
-      baseUrl         = var.model_base_url
-      name            = var.model_name
-      apiKeyParameter = var.model_api_key_parameter
-      fallbackModel   = var.fallback_model_id
+      provider = "openai"
+      baseUrl  = var.model_base_url
+      name     = var.model_name
+      # For the cost limit of a run (policy/data.json).
+      priceInputPerMtok  = var.model_price_input_per_mtok
+      priceOutputPerMtok = var.model_price_output_per_mtok
+      apiKeyParameter    = var.model_api_key_parameter
+      fallbackModel      = var.fallback_model_id
     }
     webResearch = {
       enabled         = var.enable_web_research
