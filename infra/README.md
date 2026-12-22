@@ -8,12 +8,26 @@ Three Terraform stacks, applied in this order. Each has its own state.
 | Stack | What it holds | When you apply it | Cost while idle |
 |---|---|---|---|
 | `bootstrap/` | the S3 bucket that stores the other stacks' state | once, ever | ~$0 |
-| `persistent/` | guardrails (budgets, cost anomaly alerts, CloudTrail, GuardDuty, Security Hub + Config, IAM password policy, Access Analyzer, S3 public-access block, EBS encryption), KMS keys, ECR, GitHub OIDC roles, Bedrock Guardrail, the signed Lambda code sandbox | once, then after you change it | ~$5-8/month (3 KMS keys, Config, Security Hub, GuardDuty at low volume) |
-| `session/` | VPC, EKS + Cilium + one t4g.xlarge node, load balancer + WAF, LB controller, Kyverno, Falco, the whole app, safety timer | at the start of every work session, destroyed at the end | $0 when destroyed, ~$0.45-0.50/hour while up |
+| `persistent/` | guardrails (budgets, cost anomaly alerts, CloudTrail, IAM password policy, S3 public-access block, EBS encryption), KMS keys, ECR, GitHub OIDC roles, Bedrock Guardrail, the signed Lambda code sandbox | once, then after you change it | ~$3-4/month (3 KMS keys at $1 each, a little S3) |
+| `session/` | VPC, EKS + Cilium + one t4g.xlarge node, load balancer + WAF, LB controller, Kyverno, Falco, the whole app, safety timer | at the start of every work session, destroyed at the end | $0 when destroyed, ~$0.50-0.55/hour while up |
 
 `scripts/` wraps the commands so a session is one command up and one command down. The Kubernetes side of the
 app is the Helm chart in `deploy/chart/` (all pods) and `deploy/policies/` (admission rules); `session/app.tf`
 installs both.
+
+## Region: ap-southeast-2 (Sydney), the account's home region
+
+An account made with AWS's new sign-up belongs to an organization that AWS manages. A rule of that organization
+([service control policy](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.md)) refuses
+almost everything outside one home region, which AWS picks when the account is made. Ours is Sydney
+(https://settings.aws.com -> Projects shows it). In any other region even the state bucket fails with "explicit deny in a
+service control policy". Sydney costs about $0.06 an hour more than N. Virginia.
+
+* The region is in five places: the `region` variable of the three stacks, `infra/scripts/common.sh` and `aws-region` in
+  `.github/workflows/release.yml`.
+* On these accounts AWS also refuses GuardDuty, Security Hub, IAM Access Analyzer and Spot nodes, on the Paid plan too.
+  The first three are switches in the persistent stack, off by default. Falco, CloudTrail, WAF and the budgets stay on.
+* An account without that rule (AWS's "advanced" sign-up) can turn them on in `persistent.auto.tfvars`.
 
 ## What runs in the cluster
 
@@ -30,6 +44,12 @@ One node (4 vCPU, 16 GiB). About 26 pods:
 The code sandbox (`run_python`) is not a pod: it is the `zta-sandbox` Lambda function (persistent stack), in a
 VPC with no route anywhere, accepting only code signed by AWS Signer. It runs in tenant isolation mode: an environment
 that served one person never serves another (AWS charges a little for each new environment).
+If the persistent apply stops with "Tenancy configuration is not supported for this account", AWS has not enabled that
+mode for your account. Add `sandbox_tenant_isolation = false` to `persistent.auto.tfvars` and apply again: every demo
+user of `keycloak/realm-zta.json` then gets their own function (idle functions cost nothing). `terraform output
+sandbox_functions` says whose is whose. Two functions never share an environment, so people stay apart just the same,
+but a new user has no sandbox until the next apply. To get the mode, open a case with AWS Support, then remove the line
+and apply again.
 
 Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
 pod (`/auth`). Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
@@ -100,9 +120,9 @@ admin.
 ```bash
 cd /c/Users/lykan/OneDrive/Desktop/zero-trust-agentic
 
-# 0. AWS account on the Paid plan (GuardDuty, Security Hub and Config need it). In the console: Billing ->
-#    "Upgrade plan". Your credits still apply. Without it, set enable_guardduty = false and
-#    enable_security_hub = false in persistent.auto.tfvars.
+# 0. AWS account on the Paid plan: the Free plan only starts small machines, not our t4g.xlarge. Upgrade at
+#    https://settings.aws.com -> Billing. Your credits still apply, and you can set a spend limit there.
+export AWS_REGION=ap-southeast-2     # for the aws commands below, in every new window
 
 # 1. State bucket (bootstrap). Review the plan, type yes.
 terraform -chdir=infra/bootstrap init
@@ -127,9 +147,15 @@ for s in bootstrap persistent session; do
 done
 
 # 4. The model key, typed once, never in Terraform, Kubernetes Secrets or git:
-aws ssm put-parameter --name /zta/deepseek-api-key --type SecureString --value '<your key>'
+#    "read -rs" keeps the key off the screen and out of the shell history. The two MSYS settings stop Git Bash and
+#    MSYS2 from turning the name /zta/... into a Windows path.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+read -rs KEY       # paste the key, press Enter
+aws ssm put-parameter --name /zta/deepseek-api-key --type SecureString --value "$KEY"
 #    Only if you want web research (off by default): the Firecrawl key, the same way.
-aws ssm put-parameter --name /zta/firecrawl-api-key --type SecureString --value '<your Firecrawl key>'
+read -rs KEY
+aws ssm put-parameter --name /zta/firecrawl-api-key --type SecureString --value "$KEY"
+unset KEY MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 
 # 5. Let GitHub Actions push images: copy the push role ARN into a repository variable.
 terraform -chdir=infra/persistent output -json github_role_arns     # the "push" value
@@ -166,7 +192,7 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 | `fallback_model_id` | `openai.gpt-oss-120b-1:0` | Portkey falls back to this Bedrock model when DeepSeek fails; `""` = off |
 | `enable_web_research` | false | web research (ADR 0026): the web tool server and its way out to `api.firecrawl.dev`; needs `/zta/firecrawl-api-key` |
 | `allowed_cidrs` | `["0.0.0.0/0"]` | who may open the site; e.g. `-var='allowed_cidrs=["203.0.113.7/32"]'` |
-| `node_capacity_type` | `ON_DEMAND` | `SPOT` is ~60% cheaper but AWS can take the node back |
+| `node_capacity_type` | `ON_DEMAND` | `SPOT` is ~60% cheaper but AWS can take the node back; accounts from the new sign-up refuse it |
 
 ## Secrets
 
@@ -196,6 +222,8 @@ up the rest. The daily $5 budget mails you the same day either way.
   untested read-only). Everything else is read-only.
 * The web researcher runs in its own container with its own keys, but still in the API's pod: it shares the pod's
   network rules and AWS identity (ADR 0026). Web research has not been tried on AWS.
-* Tenant isolation of the sandbox function has not been tried on AWS together with its VPC.
+* Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
+* Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
+  denies those keys everything except writing the sandbox's own log.
 * Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
   nightly red team in CI.

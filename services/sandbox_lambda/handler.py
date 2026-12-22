@@ -2,21 +2,22 @@
 
 Deployed by infra/persistent/sandbox.tf as a zip signed by AWS Signer; Lambda refuses any zip not signed by the
 project's signing profile. The function itself has no permissions, runs in a subnet with no route out and a
-security group with no outbound rule, so a program has no network, not even DNS, and no AWS credentials worth
-anything (the execution role may only manage the function's network interface).
+security group with no outbound rule, so a program has no network, not even DNS. The execution role's keys open
+nothing for a program that finds them: IAM denies whatever comes from inside the function (sandbox.tf).
 
 Each call runs the program as a separate `python -I -` process in a fresh, empty directory under /tmp, with no
 environment variables, a CPU and file-size limit, and a wall-clock timeout. Only the first max_output bytes of
 what it printed come back.
 
 Lambda reuses a warm environment for later calls. Two things keep one run away from the next:
-- the function is created with tenant isolation, and services/sandbox.py sends one tenant id per person, so an
-  environment only ever serves one person;
+- an environment only ever serves one person: the function is created with tenant isolation and services/sandbox.py
+  sends one tenant id per person, or, in an account without that mode, every person has their own function;
 - after each run every process the program left behind is killed (also one that moved to its own session) and
   /tmp is emptied. If a process survives that, the function exits: Lambda discards the environment and the
   caller gets an error.
-The program runs as the same user as this function, so the function also closes its own /proc entries to it: they
-hold the execution role's credentials.
+The program runs as the same user as this function, so the function also closes its own /proc entries to it where the
+kernel lets it. AWS Lambda refuses both prctl calls used here (B-58): there the /proc entries stay readable, and a
+program's orphans go to process 1 instead of to us, so we look for them among all processes of our user.
 Standard library only: this file must not import the app.
 """
 from __future__ import annotations
@@ -43,16 +44,22 @@ def _prctl(option: int, value: int) -> None:
         raise OSError(ctypes.get_errno(), "prctl failed")
 
 
-def descendants() -> set[int]:
-    """Every process below this one, zombies included."""
-    parents: dict[int, int] = {}
+def _processes() -> dict[int, dict[str, str]]:
+    """Every process we can see, with the fields of its /proc/<pid>/status."""
+    found = {}
     for name in os.listdir("/proc"):
         if name.isdigit():
             try:
-                with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
-                    parents[int(name)] = int(f.read().rpartition(")")[2].split()[1])   # the name may hold ")"
-            except (OSError, IndexError):
+                with open(f"/proc/{name}/status", encoding="utf-8", errors="replace") as f:
+                    found[int(name)] = {key: value.strip() for key, _, value in (line.partition(":") for line in f)}
+            except OSError:
                 continue   # ended while we looked
+    return found
+
+
+def descendants() -> set[int]:
+    """Every process below this one, zombies included."""
+    parents = {pid: int(status["PPid"]) for pid, status in _processes().items()}
     found: set[int] = set()
     level = {os.getpid()}
     while level:
@@ -61,10 +68,28 @@ def descendants() -> set[int]:
     return found
 
 
-def stop_leftovers(keep: set[int], seconds: float = 2.0) -> bool:
-    """Kills everything below this process except `keep`. False if something is still there after `seconds`."""
+def running_as_us() -> set[int]:
+    """Every process of our user, wherever it hangs in the tree. Zombies are left out: process 1 collects them."""
+    return {pid for pid, status in _processes().items()
+            if int(status["Uid"].split()[0]) == os.getuid() and status["State"][0] not in "ZX"}
+
+
+def _look_for_leftovers():
+    """How to find what a program leaves behind: its orphans become our children, or Lambda refuses that and every
+    new process of our user counts (inside a Lambda environment nothing else starts any)."""
+    try:
+        _prctl(PR_SET_CHILD_SUBREAPER, 1)
+        return descendants
+    except PermissionError:
+        if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+            raise   # never on a shared machine: it would kill other people's processes
+        return running_as_us
+
+
+def stop_leftovers(keep: set[int], seconds: float = 2.0, look=descendants) -> bool:
+    """Kills every process `look` finds except `keep`. False if something is still there after `seconds`."""
     deadline = time.monotonic() + seconds
-    while left := descendants() - keep:
+    while left := look() - keep:
         if time.monotonic() > deadline:
             return False
         for pid in left:
@@ -106,8 +131,8 @@ def run(code: str, timeout: int = 10, max_output: int = 16_384) -> dict:
                 "timed_out": False}
     timeout = max(1, min(int(timeout), HARD_TIMEOUT))
     workdir = tempfile.mkdtemp(prefix="run-", dir=SCRATCH)
-    keep = descendants()
-    _prctl(PR_SET_CHILD_SUBREAPER, 1)   # a program's orphans become our children, so we can find and kill them
+    look = _look_for_leftovers()
+    keep = look()
     try:
         proc = subprocess.Popen([sys.executable, "-I", "-"], cwd=workdir, env={"PYTHONDONTWRITEBYTECODE": "1"},
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -117,7 +142,7 @@ def run(code: str, timeout: int = 10, max_output: int = 16_384) -> dict:
             timed_out = False
         except subprocess.TimeoutExpired:
             # Everything below us, not only the program: a child in its own session would keep the pipe open.
-            stop_leftovers(keep)
+            stop_leftovers(keep, look=look)
             out, _ = proc.communicate(timeout=1)
             timed_out = True
         # Stopped by the CPU limit instead (a busy loop can hit it a moment before the wall clock): same outcome.
@@ -127,8 +152,9 @@ def run(code: str, timeout: int = 10, max_output: int = 16_384) -> dict:
         return {"exit_code": exit_code, "output": out[:max_output].decode("utf-8", "replace"),
                 "timed_out": timed_out}
     finally:
-        clean = stop_leftovers(keep)
-        _prctl(PR_SET_CHILD_SUBREAPER, 0)
+        clean = stop_leftovers(keep, look=look)
+        if look is descendants:
+            _prctl(PR_SET_CHILD_SUBREAPER, 0)
         shutil.rmtree(workdir, ignore_errors=True)
         if not clean:
             os._exit(1)
@@ -138,7 +164,10 @@ def handler(event, context):   # noqa: ARG001 - Lambda's signature
     event = event or {}
     in_lambda = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))   # the tests also call this, outside Lambda
     if in_lambda:
-        _prctl(PR_SET_DUMPABLE, 0)
+        try:
+            _prctl(PR_SET_DUMPABLE, 0)
+        except PermissionError:
+            pass   # AWS Lambda: what protects the role's keys there is that IAM lets them do nothing
     try:
         return run(event.get("code", ""), event.get("timeout", 10), event.get("max_output", 16_384))
     finally:

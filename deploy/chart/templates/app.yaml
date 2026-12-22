@@ -42,7 +42,8 @@
         "secretEnv" (dict "VAULT_SECRET_ID_EMAIL" "vault-secret-id-email"))
   (dict "name" "mcp-code-runner" "port" 8514 "sa" "zta-mcp-code-runner" "cmd" "uvicorn services.mcp_servers.code_runner:app --host 0.0.0.0 --port 8514"
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "aws" true
-        "env" (dict "SANDBOX_BACKEND" "lambda" "SANDBOX_LAMBDA_FUNCTION" .Values.sandbox.lambdaFunction)
+        "env" (dict "SANDBOX_BACKEND" "lambda" "SANDBOX_LAMBDA_FUNCTION" .Values.sandbox.lambdaFunction
+                    "SANDBOX_LAMBDA_ISOLATION" .Values.sandbox.isolation)
         "secretEnv" (dict "VAULT_SECRET_ID_SANDBOX" "vault-secret-id-sandbox"))
 }}
 {{- if $webOn }}{{ $comps = append $comps $web }}{{ end }}

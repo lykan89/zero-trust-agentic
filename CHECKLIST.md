@@ -60,6 +60,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~F31: one exact sign-in return address~~
 - [ ] Keep secrets out of the session state (today: encrypted, and readable from the PC only)
 - [ ] On the first cloud session: check F28 and F29 on AWS
+- [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
 - [ ] Topics 6 to 14 of the review (token service, approvals, RLS, TLS inside the cluster, labels before the model...)
 
 ## Logging review (2026-12-22, F32, ADR 0025, docs/logging-standard.md)

@@ -40,6 +40,7 @@ def _start(**env: str) -> subprocess.CompletedProcess:
     ("GUARDRAIL_PROVIDER", "bedrock", "needs GUARDRAIL_ID"),             # cloud settings (infra/)
     ("SANDBOX_BACKEND", "lambda", "needs SANDBOX_LAMBDA_FUNCTION"),
     ("SANDBOX_BACKEND", "firecracker", "'docker' or 'lambda'"),
+    ("SANDBOX_LAMBDA_ISOLATION", "none", "'tenant_id' or 'function'"),
     ("MODEL_FALLBACK_PROVIDER", "bedrock", "needs MODEL_FALLBACK_MODEL"),
     ("MODEL_GATEWAY_URL", "portkey:8787", "http:// or https://"),
     ("WEB_RESEARCH", "yes", "'on' or 'off'"),

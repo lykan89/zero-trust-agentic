@@ -1,6 +1,7 @@
 variable "region" {
-  type    = string
-  default = "us-east-1"
+  description = "The account's home region (see infra/README.md, \"Region\")."
+  type        = string
+  default     = "ap-southeast-2"
 }
 
 variable "state_bucket" {

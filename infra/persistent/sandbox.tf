@@ -4,10 +4,13 @@
 #
 #   - its own VPC with one subnet, no internet gateway, no NAT, no endpoints: there is nowhere to send anything
 #   - a security group with no outbound rule at all (not even DNS)
-#   - an execution role that may only create the function's network interface (and write its own logs)
+#   - an execution role that may only create the function's network interface and write its log. Code inside the
+#     function gets the same keys, so everything but the log is denied to calls that come from the function
 #   - signed: the zip is signed by AWS Signer (signer.tf) and the code signing config makes Lambda refuse any other
 #   - tenant isolation: Lambda never reuses an environment for another tenant id, and services/sandbox.py sends one
 #     id per person. AWS sets this only when a function is created: changing it later replaces the function
+#   - no tenant isolation in this AWS account (var.sandbox_tenant_isolation = false): one function per demo user
+#     instead (keycloak/realm-zta.json, as in the session stack). Two functions never share an environment
 #   - Python 3.13 on arm64, 256 MB, 20 s; services/sandbox_lambda/handler.py runs each program as `python -I -`
 
 data "archive_file" "sandbox" {
@@ -108,9 +111,54 @@ resource "aws_cloudwatch_log_group" "sandbox" {
   retention_in_days = 7
 }
 
+locals {
+  sandbox_name = "zta-sandbox"
+
+  # The name must be the one services/sandbox.py works out: a SHA-256 of ["organisation", "user"], so no names in AWS.
+  sandbox_people = var.sandbox_tenant_isolation ? {} : {
+    for u in jsondecode(file("${path.module}/../../keycloak/realm-zta.json")).users :
+    "${local.sandbox_name}-${substr(sha256(format("[%q, %q]", u.attributes.tenant[0], u.username)), 0, 16)}" => "${u.attributes.tenant[0]}/${u.username}"
+  }
+  sandbox_functions = var.sandbox_tenant_isolation ? toset([local.sandbox_name]) : toset(keys(local.sandbox_people))
+}
+
+data "aws_iam_policy_document" "sandbox_code" {
+  statement {
+    sid    = "CodeMayDoNothing"
+    effect = "Deny"
+
+    not_actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources   = ["*"]
+
+    # Set on every call made with the function's keys from inside it, and on the log calls Lambda makes for it; not on
+    # Lambda's own calls for the network interface (AWS: "Using source function ARN").
+    condition {
+      test     = "ArnLike"
+      variable = "lambda:SourceFunctionArn"
+      values   = ["arn:${data.aws_partition.current.partition}:lambda:${var.region}:${local.account_id}:function:${local.sandbox_name}*"]
+    }
+  }
+
+  statement {
+    sid    = "OnlyItsOwnLog"
+    effect = "Deny"
+
+    actions       = ["logs:*"]
+    not_resources = [aws_cloudwatch_log_group.sandbox.arn, "${aws_cloudwatch_log_group.sandbox.arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "sandbox_code" {
+  name   = "code-may-do-nothing"
+  role   = aws_iam_role.sandbox.id
+  policy = data.aws_iam_policy_document.sandbox_code.json
+}
+
 #trivy:ignore:AVD-AWS-0066 X-Ray tracing is not needed; the app traces each sandbox call on its side.
 resource "aws_lambda_function" "sandbox" {
-  function_name           = "zta-sandbox"
+  for_each = local.sandbox_functions
+
+  function_name           = each.key
   description             = "Runs untrusted Python for run_python: no network, no permissions, signed code only"
   role                    = aws_iam_role.sandbox.arn
   runtime                 = "python3.13"
@@ -122,8 +170,16 @@ resource "aws_lambda_function" "sandbox" {
   s3_key                  = aws_signer_signing_job.sandbox.signed_object[0].s3[0].key
   code_signing_config_arn = aws_lambda_code_signing_config.sandbox.arn
 
-  tenancy_config {
-    tenant_isolation_mode = "PER_TENANT"
+  dynamic "tenancy_config" {
+    for_each = var.sandbox_tenant_isolation ? [1] : []
+    content {
+      tenant_isolation_mode = "PER_TENANT"
+    }
+  }
+
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.sandbox.name
   }
 
   vpc_config {
@@ -131,5 +187,5 @@ resource "aws_lambda_function" "sandbox" {
     security_group_ids = [aws_security_group.sandbox.id]
   }
 
-  depends_on = [aws_cloudwatch_log_group.sandbox, aws_iam_role_policy_attachment.sandbox_vpc]
+  depends_on = [aws_iam_role_policy_attachment.sandbox_vpc, aws_iam_role_policy.sandbox_code]
 }

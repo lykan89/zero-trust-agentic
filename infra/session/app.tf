@@ -111,7 +111,7 @@ data "aws_iam_policy_document" "code_runner" {
   statement {
     sid       = "RunSandbox"
     actions   = ["lambda:InvokeFunction"]
-    resources = [local.persistent.sandbox_function_arn]
+    resources = local.persistent.sandbox_function_arns
   }
 }
 
@@ -183,7 +183,10 @@ resource "helm_release" "app" {
       id      = var.enable_bedrock_guardrail ? local.persistent.guardrail_id : ""
       version = var.enable_bedrock_guardrail ? local.persistent.guardrail_version : ""
     }
-    sandbox = { lambdaFunction = local.persistent.sandbox_function_name }
+    sandbox = {
+      lambdaFunction = local.persistent.sandbox_function_name
+      isolation      = local.persistent.sandbox_isolation
+    }
     targetGroups = {
       ui       = aws_lb_target_group.ui.arn
       keycloak = aws_lb_target_group.keycloak.arn

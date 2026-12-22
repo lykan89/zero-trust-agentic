@@ -275,6 +275,7 @@ class Settings(BaseSettings):
     SANDBOX_DOCKER: str = ""                                        # empty: "docker" on the PATH
     SANDBOX_BACKEND: Literal["docker", "lambda"] = "docker"         # lambda: the signed AWS Lambda function (cloud)
     SANDBOX_LAMBDA_FUNCTION: str = ""                               # its name, when SANDBOX_BACKEND=lambda
+    SANDBOX_LAMBDA_ISOLATION: Literal["tenant_id", "function"] = "tenant_id"   # how Lambda keeps people apart
     MCP_KB_SEARCH_URL: str = ""                                     # services/mcp_servers/__init__.py
     MCP_TICKETS_URL: str = ""
     MCP_EMAIL_URL: str = ""

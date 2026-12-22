@@ -62,9 +62,20 @@ output "lambda_artifacts_bucket" {
 }
 
 output "sandbox_function_name" {
-  value = aws_lambda_function.sandbox.function_name
+  description = "The function's name, or with one function per person the part before the person's id."
+  value       = local.sandbox_name
 }
 
-output "sandbox_function_arn" {
-  value = aws_lambda_function.sandbox.arn
+output "sandbox_function_arns" {
+  value = [for f in aws_lambda_function.sandbox : f.arn]
+}
+
+output "sandbox_isolation" {
+  description = "SANDBOX_LAMBDA_ISOLATION for the app: how Lambda keeps people apart."
+  value       = var.sandbox_tenant_isolation ? "tenant_id" : "function"
+}
+
+output "sandbox_functions" {
+  description = "Whose function is whose, for a test by hand (empty with tenant isolation: one function for everyone)."
+  value       = { for name, person in local.sandbox_people : person => name }
 }
