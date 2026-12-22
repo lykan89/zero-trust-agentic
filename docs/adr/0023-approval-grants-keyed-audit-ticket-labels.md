@@ -40,7 +40,7 @@ The same review found four gaps in controls the project already had:
 - **Not done: `infrastructure`.** The review also asked to mark `infrastructure` sensitive. Its readers are team
   leads and developers, so Flow 1 (a developer emails a summary to their manager) would be refused whenever an
   infrastructure article was retrieved: the eval's utility dropped from 90% to 20% (react) and 100% to 30%
-  (plan). Left out pending the owner's decision; see docs/faults.md.
+  (plan). The owner decided (2026-12-22) to leave it unmarked; see docs/faults.md.
 
 ## Why
 

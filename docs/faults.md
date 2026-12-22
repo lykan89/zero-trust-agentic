@@ -52,10 +52,11 @@ tests/attacks/test_iteration5_gateway.py and test_iteration2_approval.py, and tw
   refused, at the database function and through the gateway; the runtime role cannot rewrite or delete a grant
   or create one in someone else's name.
 - F26: FC-4521 (bob's) may go to bob and to staff; FC-4523 (internal) may not go to bob; HR receives no ticket.
-- **Open decision:** the review also asked to mark `infrastructure` sensitive. Its readers are team leads and
+- **Decided 2026-12-22: incidents only.** The review also asked to mark `infrastructure` sensitive. Its readers are team leads and
   developers, so a developer's summary email to their manager is refused whenever an infrastructure article is
   retrieved (kb-186 for refund questions): eval utility fell from 90% to 20% (react) and 100% to 30% (plan).
-  Left out until the owner decides whether managers read infrastructure or the section is split.
+  The owner chose to keep `infrastructure` unmarked. Revisit if managers are given read access to it or the section
+  is split into a confidential part.
 - Found on the way: the chart's gateway pod checks the kill switch and writes the audit log, but had no database
   login and no network flow to Postgres. It now has its own Vault identity and role (`zta_gateway`).
 
