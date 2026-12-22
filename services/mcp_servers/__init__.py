@@ -51,7 +51,7 @@ SERVERS: dict[str, Server] = {s.name: s for s in (
     Server("tickets", ("ticket_read",), "services.mcp_servers.tickets"),
     Server("email", ("send_email",), "services.mcp_servers.email_sender"),
     Server("code-runner", ("run_python",), "services.mcp_servers.code_runner"),  # iteration 7
-    Server("web", ("web_search",), "services.mcp_servers.web_search"),  # ADR 0025
+    Server("web", ("web_search",), "services.mcp_servers.web_search"),  # ADR 0026
 )}
 
 

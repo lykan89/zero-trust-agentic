@@ -209,7 +209,7 @@ class _Tag:
 def _html_tags(text: str) -> list[_Tag]:
     """Every raw HTML tag, each opening one paired with the closing tag that ends it (or, when the nesting is broken,
     with the next closing tag of its name). One pass over the text, whatever it holds: an earlier version used one
-    regular expression per hidden element, and 60 kB of "<a <a <a" kept it busy for 14 seconds (fault F32)."""
+    regular expression per hidden element, and 60 kB of "<a <a <a" kept it busy for 14 seconds (fault F33)."""
     tags: list[_Tag] = []
     at, end = 0, -1
     while m := _TAG_START.search(text, at):

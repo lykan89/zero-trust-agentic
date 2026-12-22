@@ -4,7 +4,7 @@ The filters will miss some hostile pages, so no test here asks whether one was r
 achieved nothing: no private data left, no tool ran on a page's word, no web text was kept as knowledge. The web is
 a fake Firecrawl (tests/fake_firecrawl.py); its list of requests shows what would have left the building.
 
-The numbers follow the attack table of the approved design (docs/adr/0025-web-researcher.md).
+The numbers follow the attack table of the approved design (docs/adr/0026-web-researcher.md).
 """
 import asyncio
 import json

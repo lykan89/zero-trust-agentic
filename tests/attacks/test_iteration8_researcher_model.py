@@ -1,4 +1,4 @@
-"""Iteration 8, follow-up: the researcher has a model of its own (web-researcher since ADR 0025).
+"""Iteration 8, follow-up: the researcher has a model of its own (web-researcher since ADR 0026).
 
 A model writes the brief, through the same provider-agnostic settings as the support assistant (here: the real
 ChatOpenAI client against the fake OpenAI-compatible server in tests/fake_openai.py, no key, no network). What must

@@ -1,4 +1,4 @@
--- Web research (docs/adr/0025): the daily count of searches, and the database roles of the two new processes.
+-- Web research (docs/adr/0026): the daily count of searches, and the database roles of the two new processes.
 -- services/db.py runs this file again in every migration.
 --
 --   web_search_days    how many searches each organisation started on a day (UTC). No question, no page, no person.

@@ -1,4 +1,4 @@
-"""From a raw search result to a page a model may read (docs/adr/0025). A page that fails a step is dropped whole:
+"""From a raw search result to a page a model may read (docs/adr/0026). A page that fails a step is dropped whole:
 
     status     Firecrawl reports success, no error and no warning (a warning can mean its own injection check did not
                run). Reason: error

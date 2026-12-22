@@ -1,4 +1,4 @@
-"""Web research in the cloud files (deploy/chart, infra/session; ADR 0025), read from the rendered chart. Nothing here
+"""Web research in the cloud files (deploy/chart, infra/session; ADR 0026), read from the rendered chart. Nothing here
 runs on AWS. What must hold: off by default, one pod may reach Firecrawl, only that pod gets its key, and the
 researcher's container holds none of the API's powers."""
 import re

@@ -111,7 +111,7 @@ variable "model_api_key_parameter" {
 }
 
 variable "enable_web_research" {
-  description = "Web research (ADR 0025): the assistant may send one question about the public web to Firecrawl, an outside company. Needs the key below. Off: no web tool server and no way out to Firecrawl."
+  description = "Web research (ADR 0026): the assistant may send one question about the public web to Firecrawl, an outside company. Needs the key below. Off: no web tool server and no way out to Firecrawl."
   type        = bool
   default     = false
 }

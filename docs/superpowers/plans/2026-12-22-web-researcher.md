@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13, FastMCP, Starlette, httpx (no Firecrawl SDK), OPA/Rego, Postgres 17, Vault, Presidio, Streamlit, pytest.
 
-**Spec:** "Web researcher design", approved 2026-12-22 (private document). Its rules are repeated below; ADR 0025 records the decision.
+**Spec:** "Web researcher design", approved 2026-12-22 (private document). Its rules are repeated below; ADR 0026 records the decision.
 
 ## Global Constraints
 
@@ -21,7 +21,7 @@
 - Fail closed: OPA, Vault, Presidio on a page, the counter or the audit log missing means no search, or no page.
 - The question, page text and titles never reach a log or the audit trail unless `TRACE_CONTENT=on`. The audit trail gets hosts, counts, reasons and the question's digest.
 - Text written by a model or a web page reaches the chat page through `st.text`, never `st.markdown`.
-- New numbers: ADR 0025, faults from F32, break-it entries from B-50, migration 019, port 8515.
+- New numbers: ADR 0026, faults from F33, break-it entries from B-52, migration 019, port 8515.
 - No test, check or limit already in the repository is weakened. The release private key is not in this clone: tests here use a throw-away key outside the repository, and the release machine re-signs.
 
 ## Review Focus
@@ -123,5 +123,5 @@
 
 ### Task 7: Documents and full run
 
-- [ ] ADR 0025, faults, threat model, README, checklist, issue log, break-it log, attack-test README, red-team purpose.
+- [ ] ADR 0026, faults, threat model, README, checklist, issue log, break-it log, attack-test README, red-team purpose.
 - [ ] Whole test suite, `opa test`, manifest check; commit.

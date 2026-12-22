@@ -9,7 +9,7 @@ exchanges it (the same idea as RFC 8693, done in-process) for a token that only 
     act         {"sub": "support-assistant"}   who delegated (RFC 8693 actor)
     sub, tenant, role                     the person, unchanged: the other agent can never do more than they can
     args        SHA-256 of the question   the task the person's run was allowed to hand over: another question is
-                                          refused by the agent and by the web tool server (ADR 0025)
+                                          refused by the agent and by the web tool server (ADR 0026)
     approval    the approval grant's id, if the person had to say yes; else empty
     parent_jti, parent_iat                the person's access token: the kill switch on it stops the other agent
     exp         120 seconds

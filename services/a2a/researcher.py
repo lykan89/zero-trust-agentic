@@ -1,4 +1,4 @@
-"""web-researcher: the second agent (iteration 8; ADR 0025), an A2A 1.0 server (JSON-RPC binding).
+"""web-researcher: the second agent (iteration 8; ADR 0026), an A2A 1.0 server (JSON-RPC binding).
 
     GET  /.well-known/agent-card.json   its signed Agent Card (manifests/agent-cards/web-researcher.json)
     POST /a2a                           JSON-RPC 2.0, method SendMessage, header A2A-Version: 1.0
@@ -239,8 +239,10 @@ def research(ctx: SecurityContext, question: str, search: Callable[[], tuple[lis
 
 def _question_of(body: dict, claims: dict) -> tuple[str, dict]:
     """(the question, the A2A message) if it is the one the token was made for."""
-    message = (body.get("params") or {}).get("message") or {}
-    parts = message.get("parts") if isinstance(message, dict) else None
+    params = body.get("params")
+    message = params.get("message") if isinstance(params, dict) else None
+    message = message if isinstance(message, dict) else {}
+    parts = message.get("parts")
     texts = [p.get("text") for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
     try:
         question = tool_args.validate("research", {"question": texts[0] if len(texts) == 1 else None})["question"]

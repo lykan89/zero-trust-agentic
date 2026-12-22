@@ -1,6 +1,6 @@
 """Iteration 8: a second agent over A2A 1.0, signed and pinned Agent Cards, delegation tokens (OWASP ASI07).
 
-The support assistant hands web research to web-researcher (ADR 0025; its own attacks: test_web_researcher.py). What could go wrong between two agents, and what stops it:
+The support assistant hands web research to web-researcher (ADR 0026; its own attacks: test_web_researcher.py). What could go wrong between two agents, and what stops it:
 
 - an impostor: the card points somewhere else, or a forged card is served -> the card's signature must be the
   release key's, and its digest and URL the ones the signed release manifest pins;
@@ -142,6 +142,8 @@ def test_the_researcher_accepts_only_its_own_delegation_token(web, token):
     wrong_skill = _researcher(_delegation(skill="export_all"))
     assert wrong_skill.status_code == 403 and "not for the skill" in wrong_skill.json()["error"]["message"]
     assert _researcher(_delegation(), version=None).status_code == 400
+    for params in (None, [], {"message": []}, {"message": {"parts": {}}}, {"message": {"parts": [{"text": 7}]}}):
+        assert _researcher(_delegation(), {"jsonrpc": "2.0", "method": "SendMessage", "params": params}).status_code == 400
 
 
 def test_a_delegation_token_is_useless_anywhere_else(api):

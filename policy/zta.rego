@@ -295,7 +295,7 @@ python := deny("python_size", sprintf(
 	untrusted
 } else := allow("python_sandbox", "Runs in the sandbox: no network, no files, no secrets, 10 seconds.")
 
-# ------------------------------------------------------------------ research: a question for the public web (ADR 0025)
+# ------------------------------------------------------------------ research: a question for the public web (ADR 0026)
 
 # The question goes to Firecrawl, an outside company, and to the web sites it reads. So this is about what may leave:
 # first what never may, whoever says yes, then what the person must see before it goes. The web tool server asks the

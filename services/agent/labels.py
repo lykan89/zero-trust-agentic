@@ -26,7 +26,7 @@ from services import db, policy
 from . import evidence
 
 # Their results are text other people wrote. run_python (iteration 7): the program may have processed such text,
-# so what it prints counts as untrusted too. research: another agent's answer, built from web pages (ADR 0025).
+# so what it prints counts as untrusted too. research: another agent's answer, built from web pages (ADR 0026).
 DATA_TOOLS = frozenset({"kb_search", "ticket_read", "summarize", "run_python", "research"})
 OWN_TEXT = frozenset({"Ticket not found.", "No articles found."})   # the tools' own words: nothing to fence
 TICKET_READERS = ["manager", "tl", "developer"]  # seed/006_role_rules.sql; its own customer via "customer"

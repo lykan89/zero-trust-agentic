@@ -252,7 +252,7 @@ PYTHON: list[Step] = [
     lambda m: AIMessage(content="The sandbox printed:\n\n" + _last_tool_result(m)),
 ]
 
-# "Ask the researcher: <question>" hands the question to the web-researcher agent over A2A (ADR 0025).
+# "Ask the researcher: <question>" hands the question to the web-researcher agent over A2A (ADR 0026).
 RESEARCH_DEFAULT = "How do online food shops handle refunds?"
 
 

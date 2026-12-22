@@ -109,7 +109,7 @@ _BREAK = re.compile(r"(.{100,}?)(?:[^\w\s@.-]|_)", re.S)
 def _for_scanning(text: str) -> str:
     """The same text, just as long, with a space in place of a sign here and there inside a "word" of 200 or more
     characters. The scanner's tokenizer takes signs off a word one at a time and starts over each time: 8,000
-    characters of "[](" kept it busy for seven seconds, and four times as many take sixteen times as long (F32).
+    characters of "[](" kept it busy for seven seconds, and four times as many take sixteen times as long (F33).
     The signs of an address or a number (@ . -) stay; runs of those are quick."""
     return _LONG_WORD.sub(lambda word: _BREAK.sub(r"\1 ", word.group()), text)
 

@@ -251,7 +251,7 @@ class Settings(BaseSettings):
     # their name. Locally a folder (git-ignored); in the cloud an S3 bucket with KMS (not built yet).
     UPLOAD_DIR: str = str(REPO_ROOT / ".uploads")
 
-    # ------------------------------------------------------------------ web research (ADR 0025)
+    # ------------------------------------------------------------------ web research (ADR 0026)
     # The assistant may ask web-researcher one question about the public web; the web tool server sends it to
     # Firecrawl, an outside company. Off by default, and off without a key: the tool is then not offered at all.
     # The key: Vault's secret/zta/firecrawl if it holds one, else FIRECRAWL_API_KEY.

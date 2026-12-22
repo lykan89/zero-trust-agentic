@@ -1,4 +1,4 @@
-"""Web research (docs/adr/0025-web-researcher.md): one question out, at most three sanitized pages back.
+"""Web research (docs/adr/0026-web-researcher.md): one question out, at most three sanitized pages back.
 
     firecrawl.py   the one HTTP request that leaves, with its limits
     sanitize.py    a raw result in; a clean, numbered page or a drop reason out

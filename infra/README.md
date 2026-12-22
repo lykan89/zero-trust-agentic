@@ -164,7 +164,7 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 | `enable_bedrock_endpoint` | true | private VPC endpoint for Bedrock |
 | `enable_bedrock_guardrail` | true | Bedrock Guardrail as a second prompt-injection check on uploads |
 | `fallback_model_id` | `openai.gpt-oss-120b-1:0` | Portkey falls back to this Bedrock model when DeepSeek fails; `""` = off |
-| `enable_web_research` | false | web research (ADR 0025): the web tool server and its way out to `api.firecrawl.dev`; needs `/zta/firecrawl-api-key` |
+| `enable_web_research` | false | web research (ADR 0026): the web tool server and its way out to `api.firecrawl.dev`; needs `/zta/firecrawl-api-key` |
 | `allowed_cidrs` | `["0.0.0.0/0"]` | who may open the site; e.g. `-var='allowed_cidrs=["203.0.113.7/32"]'` |
 | `node_capacity_type` | `ON_DEMAND` | `SPOT` is ~60% cheaper but AWS can take the node back |
 
@@ -195,7 +195,7 @@ up the rest. The daily $5 budget mails you the same day either way.
 * Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
   untested read-only). Everything else is read-only.
 * The web researcher runs in its own container with its own keys, but still in the API's pod: it shares the pod's
-  network rules and AWS identity (ADR 0025). Web research has not been tried on AWS.
+  network rules and AWS identity (ADR 0026). Web research has not been tried on AWS.
 * Tenant isolation of the sandbox function has not been tried on AWS together with its VPC.
 * Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
   nightly red team in CI.

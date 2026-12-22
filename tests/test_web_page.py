@@ -1,4 +1,4 @@
-"""Web research as a person sees it (ADR 0025): the sources panel, the approval card, and the switch.
+"""Web research as a person sees it (ADR 0026): the sources panel, the approval card, and the switch.
 
 The panel's text comes from the web and the question from the model, so everything on it must be plain text: Markdown
 would turn a title into an image or a link, and an image loads by itself."""
@@ -83,7 +83,8 @@ def test_an_answer_without_a_search_has_no_panel(monkeypatch):
 
 def _approval(tool: str, args: dict) -> dict:
     return {"stage": "requester", "requested_by": "alice", "role": "developer",
-            "actions": [{"call_id": "c1", "tool": tool, "args": args, "rule": "r", "reason": "why",
+            "actions": [{"call_id": "c1", "tool": tool, "args": args, "rule": "r",
+                         "reason": "This question will be sent to Firecrawl, an outside company. It names tom.",
                          "approvers": ["requester"], "labels": {"untrusted": True}}],
             "data_read": [{"id": "web:example.org", "title": EVIL_TITLE, "space": "web", "sensitive": False}]}
 
@@ -102,7 +103,7 @@ def test_the_card_says_what_is_being_approved(monkeypatch, tool, args, heading, 
     assert heading in markdown and "live.test" not in markdown
     assert f"web:example.org (public web page) {EVIL_TITLE}" in text
     if tool == "research":
-        assert "sent to Firecrawl, an outside company" in markdown and args["question"] in text
+        assert "sent to Firecrawl, an outside company. It names tom." in text and args["question"] in text
     [approve] = [b for b in at.button if b.label == button]
     approve.click().run()
     assert not at.exception
@@ -143,6 +144,36 @@ def test_two_searches_in_one_turn_keep_their_own_lists(web, api, token, monkeypa
 def test_a_refused_search_has_no_entry(web, api, token, monkeypatch):
     answer, _ = _chat(api, token, monkeypatch, [("research", {"question": "What does ticket FC-4521 say?"})])
     assert answer["web_sources"] == [] and web.requests == []
+
+
+@pytest.mark.parametrize("user", ["hana", "ben"])   # HR and a team lead: they may ask, so they may also say yes
+def test_whoever_may_ask_may_approve_their_own_question(web, api, token, monkeypatch, user):
+    question = "Is FoodCart a common name for a company?"
+    asked, _ = _chat(api, token, monkeypatch, [("research", {"question": question})], user=user, message=question)
+    assert asked["status"] == "approval_required" and web.requests == []
+    [action] = asked["approval"]["actions"]
+    assert action["rule"] == "web_names" and "Firecrawl" in action["reason"]
+    r = api.post("/chat/approve", headers=bearer(token(user)), json={
+        "conversation_id": asked["conversation_id"], "decisions": {action["call_id"]: "approve"}})
+    assert r.status_code == 200 and r.json()["status"] == "done", r.text
+    assert web.questions == [question] and r.json()["web_sources"][0]["question"] == question
+
+
+def test_an_agent_that_asks_ours_gets_the_sources_too(web, api, token, monkeypatch):
+    """POST /a2a: another agent has no panel to look at, so the list travels with the answer."""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from services.agent.graph import build_graph
+    from services.api import main
+    model = Steps(steps=[("research", {"question": QUESTION})], answer="It appends every write [1].")
+    monkeypatch.setitem(main.GRAPHS, main.settings.AGENT_MODE, build_graph(model=model, checkpointer=InMemorySaver()))
+    monkeypatch.setattr(config, "CHECKPOINTER", "memory")
+    r = api.post("/a2a", headers=bearer(token("alice")) | {"A2A-Version": "1.0"}, json={
+        "jsonrpc": "2.0", "id": "1", "method": "SendMessage",
+        "params": {"message": {"messageId": "m1", "role": "ROLE_USER", "parts": [{"text": QUESTION}]}}})
+    [artifact] = r.json()["result"]["task"]["artifacts"]
+    [search] = artifact["metadata"]["webSourcesNotVerified"]
+    assert search["sources"][0]["address"] == "example.org/refunds"
 
 
 # ---------------------------------------------------------------- the switch

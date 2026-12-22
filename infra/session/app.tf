@@ -115,7 +115,7 @@ data "aws_iam_policy_document" "code_runner" {
   }
 }
 
-# Web research (ADR 0025), only when switched on: the web tool server reads the Firecrawl key, and nothing else.
+# Web research (ADR 0026), only when switched on: the web tool server reads the Firecrawl key, and nothing else.
 data "aws_iam_policy_document" "web" {
   statement {
     sid       = "ReadFirecrawlKey"

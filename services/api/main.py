@@ -49,7 +49,8 @@ Iteration 4: run supervisor, audit and durable state.
 Iteration 5: tools run behind the tool gateway with per-call tool tokens. POST /oauth/token is the token
 exchange (RFC 8693) for other clients; the agent does the same exchange in-process
 (services/auth/tool_tokens.py). GET /.well-known/oauth-client/support-assistant.json is the agent's Client
-ID Metadata Document, .../web-researcher.json the web researcher's (ADR 0025), GET /.well-known/oauth-authorization-server the server's metadata.
+ID Metadata Document, .../web-researcher.json the web researcher's (ADR 0026), and
+GET /.well-known/oauth-authorization-server the server's metadata.
 
 Refresh tokens (services/auth/refresh.py, issued by Keycloak): POST /auth/token also returns
 a single-use refresh token. POST /auth/refresh {"refresh_token"} swaps it for a new access token and a new refresh

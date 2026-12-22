@@ -445,7 +445,7 @@ test_upload_options_route_matches_uploaders if {
 	{role | some role in data.tables.route_roles["POST /documents"]} == uploaders
 }
 
-# ------------------------------------------------------------------ web research (ADR 0025)
+# ------------------------------------------------------------------ web research (ADR 0026)
 
 question := "How does Redis append-only persistence work?"
 

@@ -456,8 +456,8 @@ def approval_details(approval: dict, key: str) -> dict:
             st.text(f"Email to: {args.get('to')}\nSubject: {args.get('subject', '')}")
             st.code(args.get("body", ""), language=None, wrap_lines=True)
         elif a["tool"] == "research":
-            st.caption("This question will be sent to Firecrawl, an outside company:")
-            st.text(args.get("question", ""))
+            st.text(f"Question: {args.get('question', '')}")
+            st.text(a.get("reason", ""))   # that it goes to Firecrawl, an outside company, and why it needs a yes
         else:
             st.markdown(f"**{a['tool']}**")
             st.json(args)

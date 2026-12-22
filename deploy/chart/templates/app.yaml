@@ -4,7 +4,7 @@
 # servers mount the public key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets
 # only its own Vault secret id. The API's Vault token cannot read the owner login: migrations run in their own Job
 # (migrate.yaml).
-# Web research (webResearch.enabled, off by default; ADR 0025): mcp-web is the only pod with the Firecrawl key and the
+# Web research (webResearch.enabled, off by default; ADR 0026): mcp-web is the only pod with the Firecrawl key and the
 # only one that may reach Firecrawl (networkpolicies.yaml). Switched off, the pod does not exist.
 {{- $webOn := .Values.webResearch.enabled }}
 {{- $web := dict "name" "mcp-web" "port" 8515 "sa" "zta-mcp-web" "cmd" "uvicorn services.mcp_servers.web_search:app --host 0.0.0.0 --port 8515"

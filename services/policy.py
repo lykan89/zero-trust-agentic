@@ -260,7 +260,7 @@ def gateway(*, method: str, name: str, role: str, tenant: str, scope: list[str],
     return decision if decision.verdict == "allow" else Decision("deny", decision.rule, decision.reason)
 
 
-# ---------------------------------------------------------------- web research (ADR 0025)
+# ---------------------------------------------------------------- web research (ADR 0026)
 
 def web_question(question: str) -> Decision:
     """May this text go to the public web at all? The rules that need no labels (form, our ids, personal data by its

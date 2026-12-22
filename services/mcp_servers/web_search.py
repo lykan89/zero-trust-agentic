@@ -1,4 +1,4 @@
-"""The web MCP server: one question to Firecrawl, at most three sanitized pages back (docs/adr/0025-web-researcher.md).
+"""The web MCP server: one question to Firecrawl, at most three sanitized pages back (docs/adr/0026-web-researcher.md).
 
 The only process that holds the Firecrawl key and the only one with a way to the internet. Nothing leaves before:
 1. the tool token is for this server and this tool (the exchange gives web_search tokens to web-researcher only);

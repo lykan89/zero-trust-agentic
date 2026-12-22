@@ -25,7 +25,7 @@ be reached.
   taint labels (iteration 3): `untrusted`, `sensitive` (confidential items read, with their readers),
   `recipient` (`named_by_user`, `user`, `role`), `web` (what is in a question for the public web).
 - `POST /v1/data/zta/web_question` with `{"args": {"question"}}` -> `{"verdict": "allow" | "deny", "rule", "reason"}`: may this text go to
-  the public web at all? Asked by the web tool server right before it sends (docs/adr/0025).
+  the public web at all? Asked by the web tool server right before it sends (docs/adr/0026).
 - `POST /v1/data/zta/may_approve` with `{"approver": {...}, "request": {"requested_by", "tenant", "stage"}}` -> true or false
 
 For send_email the rules are checked in this order, and the first that matches decides:
