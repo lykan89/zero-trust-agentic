@@ -10,6 +10,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
 from services import sandbox
+from services.observability import Standalone
 from services.tool_args import Code
 
 from . import common
@@ -37,4 +38,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = http_app()
+app = Standalone(http_app(), "zta-mcp-code-runner")

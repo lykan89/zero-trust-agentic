@@ -16,7 +16,7 @@ from typing import Any
 
 import logfire
 
-from services import config
+from services import config, log_privacy
 
 
 # bge-small-en-v1.5 (BERT): 512 positions; fastembed truncates anything longer without a word.
@@ -71,7 +71,7 @@ def _verified_model_folder() -> Path | None:
         if integrity.enforcing():
             raise RuntimeError(f"Refusing to load the embedding model: {exc}") from exc
         logfire.error("integrity: loading the embedding model anyway (INTEGRITY_MODE=warn): {problem}",
-                      problem=str(exc))
+                      problem=log_privacy.safe_error(exc))
     return folder if folder is not None and folder.is_dir() else None
 
 

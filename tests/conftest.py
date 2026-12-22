@@ -26,7 +26,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from services import config, db, policy, secrets
+from services import config, db, observability, policy, secrets
 from services.agent import tools
 from services.agent.graph import build_graph
 from services.agent.plan import build_plan_graph
@@ -35,8 +35,10 @@ from services.kb.index import index_articles
 from tests.fake_firecrawl import FakeFirecrawl
 from tests.helpers import DEMO_PASSWORDS, USER_FOR, Steps, security_context
 
-# Tests stay offline: spans are created (so the span code runs) but never printed or sent.
+# Tests stay offline: spans are created (so the span code runs) but never printed or sent, also when .env has a
+# LOGFIRE_TOKEN: marking setup() as done keeps an imported service from configuring Logfire again.
 logfire.configure(send_to_logfire=False, console=False)
+observability._done = True
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -155,8 +157,6 @@ def run_plan():
 @pytest.fixture(scope="session")
 def api():
     """The FastAPI app in-process. No lifespan: the session fixture above already prepared the database."""
-    from services import observability
-    observability._done = True  # keep the test Logfire config (offline, silent)
     from fastapi.testclient import TestClient
 
     from services.api.main import app

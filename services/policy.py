@@ -28,7 +28,7 @@ from typing import Any, Literal
 import httpx
 import logfire
 
-from services import config
+from services import config, log_privacy
 
 # Local sidecar: never through an HTTP proxy from the environment.
 _client = httpx.Client(base_url=config.OPA_URL, timeout=config.OPA_TIMEOUT_SECONDS, trust_env=False)
@@ -50,7 +50,8 @@ def query(path: str, input_doc: dict | None = None) -> Any:
         r.raise_for_status()
         body = r.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logfire.error("policy engine unreachable at {url}: {error}", url=config.OPA_URL, error=str(exc), path=path)
+        logfire.error("policy engine unreachable at {url}: {error}", url=config.OPA_URL, error=log_privacy.safe_error(exc),
+                      path=path)
         raise PolicyUnavailable(f"The policy engine is unreachable ({type(exc).__name__}).") from exc
     if "result" not in body:
         raise PolicyUnavailable(f"The policy engine has no answer for {path}.")

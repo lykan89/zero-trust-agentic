@@ -38,6 +38,7 @@ ASI id fits.
 | F29 | The cloud trust rule names an old GitHub subject | The AWS roles trusted `repo:OWNER/REPO:...`; repositories made after 2026-07-15 send numeric ids too, so CI could not sign in, and a name alone can be taken over by someone else | **Closed 2026-12-22** (The rule names the owner's and the repository's ids; ADR 0024) | cloud | ASI03, ASI04 |
 | F30 | The CI plan role can read every secret | A workflow on a pull request takes the read-only role and reads the session state: Vault root token, token signing key, all passwords | **Closed 2026-12-22** (Explicit deny on the session state object, KMS decrypt, Secrets Manager and SSM parameters; ADR 0024) | cloud | ASI03 |
 | F31 | Sign-in codes may go to any page of the site | The Keycloak client accepted `/*`: any path on the address could receive the code | **Closed 2026-12-22** (One exact return address, locally and in the cloud; ADR 0024) | 1 | ASI03 |
+| F32 | Logs hold secrets and personal data the code never meant to log | A marked Vault token, sign-in code, email and chat message sent through the app come back out of the traces, the consoles and OPA's decision log; standalone services log no refusals at all | **Closed 2026-12-22** (services/log_privacy.py in front of every exporter, no headers, keyed digests, pseudonyms, masks for OPA, Vault and WAF, four more audit events; docs/logging-standard.md; ADR 0025) | 9 | LLM02, ASI10 |
 
 ## Architecture review (2026-12-22)
 
@@ -56,6 +57,18 @@ code first.
 - Found on the way: the cloud's OPA pod would have stopped at start (B-48), and a program could make the sandbox
   function hang (B-49).
 - Still open: secrets are still written to the session state. Only the PC may plan or apply the session stack.
+
+## Logging review (2026-12-22)
+
+Closes F32. ADR 0025, [logging-standard.md](logging-standard.md); tests: tests/attacks/test_logging.py and
+policy/logs_test.rego.
+
+- The same marked secrets and personal data were sent through the running app before and after the change, and every
+  exported span and console line was searched. Before: Vault tokens, a sign-in code, a refresh token, chat text, email
+  text, ticket text, usernames and a client's IP address came back. After: none of them.
+- Meant to stay: usernames in the audit log, username and IP address in Keycloak's sign-in events, the path of a URL.
+- Found on the way: B-50 and B-51 (docs/break-it-log.md).
+- Open: how long the cloud keeps its logs, where they are collected, alerts (logging-standard.md, "Open").
 
 ## Security review (2026-12-21)
 

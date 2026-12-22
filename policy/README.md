@@ -9,8 +9,8 @@ be reached.
 | `zta.rego` | The rules: `route` and `routes_for` (one HTTP request), `tools_for`, `decision` (one tool call), `may_approve` (who may answer an approval) |
 | `data.json` | The tables the rules read: public routes and roles per route, tools per role, approvals, second approvers, email domains, confidential sections, link hosts |
 | `authz.rego` | Who may ask OPA what: questions, the policy list and health. Everything else, writes included, is refused |
-| `log_mask.rego` | What the decision log leaves out: tool arguments, the recipient, names found in a web question, the reason |
-| `zta_test.rego`, `authz_test.rego` | Unit tests for the rules |
+| `logs.rego` | What OPA leaves out of its own decision log: arguments become names, people and text are removed |
+| `zta_test.rego`, `authz_test.rego`, `logs_test.rego` | Unit tests for the rules |
 
 ## The questions the app asks
 

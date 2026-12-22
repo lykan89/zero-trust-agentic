@@ -48,7 +48,9 @@ def _start(**env: str) -> subprocess.CompletedProcess:
 def test_a_bad_setting_stops_the_start_and_is_named(name, value, words):
     r = _start(**{name: value})
     assert r.returncode != 0
-    assert "Bad settings" in r.stderr and f"{name}={value!r}" in r.stderr and words in r.stderr, r.stderr[-600:]
+    # An address that may hold a password is named but not printed: this text ends up in a pod's log.
+    shown = "(not shown)" if name in ("DATABASE_URL", "REDIS_URL") else repr(value)
+    assert "Bad settings" in r.stderr and f"{name}={shown}" in r.stderr and words in r.stderr, r.stderr[-600:]
 
 
 def test_every_bad_setting_is_named_at_once():

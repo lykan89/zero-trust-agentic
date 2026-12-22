@@ -19,7 +19,7 @@ The architecture review of 2026-12-22 found five gaps that matter once the syste
 
 - **OPA:** `--authorization=basic` with `policy/authz.rego`, an allow list: `POST /v1/data/zta/...` and
   `/v1/data/tables/...` (questions), `GET /v1/policies`, `GET /health`. Everything else is refused. The chart turns
-  the console decision log on; `policy/log_mask.rego` erases tool arguments, the recipient and the reason.
+  the console decision log on; `policy/logs.rego` (ADR 0025) erases tool arguments, the recipient and the reason.
 - **Sandbox:** the function is created with Lambda's tenant isolation, and `services/sandbox.py` sends a SHA-256 of
   tenant and user from the verified tool token. After each run the function kills everything below it, empties
   /tmp, and exits if a process survives. Its own `/proc` entries are closed to the program.
@@ -48,7 +48,7 @@ OPA (one more secret, and reading a decision is not sensitive).
 
 ## Where
 
-policy/authz.rego, policy/log_mask.rego, docker-compose.yml, deploy/chart/templates/platform.yaml,
+policy/authz.rego, policy/logs.rego, docker-compose.yml, deploy/chart/templates/platform.yaml,
 infra/session/app.tf, services/sandbox.py, services/sandbox_lambda/handler.py, services/mcp_servers/code_runner.py,
 infra/persistent/sandbox.tf, infra/persistent/github_oidc.tf, infra/persistent/variables.tf, keycloak/realm-zta.json,
 tests/attacks/test_architecture_review.py

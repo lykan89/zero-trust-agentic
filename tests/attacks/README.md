@@ -69,4 +69,8 @@ on and fail with it off.
 - test_architecture_review.py: F27-F31, the 2026-12-22 architecture review. OPA refuses writes and logs decisions
   without their contents; nothing survives a sandbox run and each person has their own Lambda environment; the AWS
   roles trust this repository's ids, and the pull request role cannot read a secret; one exact sign-in return address.
-- policy/zta_test.rego, authz_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.
+- test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
+  errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
+  in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.
+- policy/zta_test.rego, authz_test.rego, logs_test.rego: the policy's own unit tests, run with
+  `docker compose run --rm opa test /policy -v`.

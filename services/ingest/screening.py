@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 import logfire
 
-from services import config, policy
+from services import config, log_privacy, policy
 
 # (name, weight, pattern). Weights are probabilities that one signal alone means an injection.
 SIGNALS: list[tuple[str, float, re.Pattern]] = [
@@ -127,7 +127,7 @@ def mask_pii(text: str, tenant: str, findings: Counter) -> str:
         findings["pii_scan_unavailable"] += 1
         return text
     except Exception as exc:  # masking failed: keep going, but say so loudly
-        logfire.warn("ingest: PII masking failed: {error}", error=f"{type(exc).__name__}: {exc}")
+        logfire.warn("ingest: PII masking failed: {error}", error=log_privacy.safe_error(exc))
         findings["pii_scan_failed"] += 1
         return text
     own = _own_domain(tenant)

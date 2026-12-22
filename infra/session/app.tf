@@ -24,7 +24,7 @@ resource "kubernetes_namespace_v1" "zta" {
 # --- Random per-session secrets ---------------------------------------------------------------------------------
 resource "random_password" "app" {
   for_each = toset([
-    "postgres", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api",
+    "postgres", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api", "log-key",
   ])
 
   length  = 32
@@ -196,6 +196,7 @@ resource "helm_release" "app" {
       keycloakClientSecret  = random_password.app["keycloak-client"].result
       vaultRootToken        = random_password.app["vault-root"].result
       vaultApiToken         = random_password.app["vault-api"].result
+      logKey                = random_password.app["log-key"].result
       vaultSecretIds        = { for k, v in random_password.vault_secret_id : k => v.result }
       jwtPrivateKeyPem      = tls_private_key.jwt.private_key_pem
       jwtPublicKeyPem       = tls_private_key.jwt.public_key_pem

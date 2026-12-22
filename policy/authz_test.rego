@@ -1,10 +1,9 @@
-# Unit tests for authz.rego and log_mask.rego. Run: docker compose run --rm opa test /policy -v
+# Unit tests for authz.rego. Run: docker compose run --rm opa test /policy -v
 package authz_test
 
 import rego.v1
 
 import data.system.authz
-import data.system.log
 
 may(method, path) if authz.allow with input as {"method": method, "path": path}
 
@@ -39,21 +38,4 @@ test_no_other_endpoint_answers if {
 	not may("GET", ["metrics"])
 	not may("POST", [""])
 	not may("GET", [""])
-}
-
-test_the_decision_log_leaves_out_arguments_and_recipient if {
-	event := {"input": {"tool": "send_email", "args": {"to": "tom@foodcart.test"}, "context": {"recipient": {"user": "tom"}}}}
-	log.mask == {"/input/args", "/result/reason", "/input/context/recipient"} with input as event
-}
-
-test_the_decision_log_leaves_out_a_web_question if {
-	event := {"input": {"tool": "research", "args": {"question": "q"}, "context": {"web": {"names": ["alice"]}}}}
-	log.mask == {"/input/args", "/result/reason", "/input/context/web"} with input as event
-
-	# what the web tool server asks (zta/web_question): the question and a reason that may repeat part of it
-	log.mask == {"/input/args", "/result/reason"} with input as {"input": {"args": {"question": "q"}}}
-}
-
-test_the_decision_log_keeps_everything_else if {
-	log.mask == set() with input as {"input": {"method": "GET", "path": "/tickets", "role": "hr"}}
 }

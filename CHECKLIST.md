@@ -21,20 +21,19 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   answer-quality eval (DeepEval, ADR 0020) and its two prompt fixes (B-35, B-36), an optional reranker (ADR 0021,
   off by default), then the pre-push review (B-39 to B-45). 2026-12-21: the security review's seven findings
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
-  architecture review's first five topics (F27 to F31, ADR 0024).
+  architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
+  docs/logging-standard.md) and the web researcher (F33, ADR 0026).
 - **NEXT STEP:** re-sign the release manifest on the PC for the new ports (`python -m services.integrity sign`,
   then `pytest tests/attacks/test_iteration8_a2a.py tests/attacks/test_iteration8_researcher_model.py`), then the
   cloud phase, once the git repository exists (see "Finish" below). Without the cloud: the
   smaller backlog below.
-- Faults closed: all, F1 to F31 (F10 when Vault is on).
+- Faults closed: all, F1 to F33 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
   THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-22, cloud container, after the architecture review fixes; Docker services up, Vault on,
-  Keycloak, sandbox image, real embedding model): 642 tests: 639 passed, 1 expected failure (password spraying per
+- Last full test run (2026-12-22, cloud container): PENDING for this branch (password spraying per
   address), 2 skipped (one needs the release private key, one needs DeepEval's own venv). Policy unit tests
-  (`docker compose run --rm opa test /policy -v`): 48 passed.
-
+  (`docker compose run --rm opa test /policy -v`): 65 passed.
 ## Architecture review fixes (topics 1 to 5 done 2026-12-22)
 
 - [x] ~~F27: OPA refuses writes (`--authorization=basic`, policy/authz.rego); decision log on in the chart, contents
@@ -46,6 +45,19 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] Keep secrets out of the session state (today: encrypted, and readable from the PC only)
 - [ ] On the first cloud session: check F28 and F29 on AWS
 - [ ] Topics 6 to 14 of the review (token service, approvals, RLS, TLS inside the cluster, labels before the model...)
+
+## Logging review (2026-12-22, F32, ADR 0025, docs/logging-standard.md)
+
+- [x] ~~Every log call and every other log output read; marked fake secrets sent through the app before and after~~
+- [x] ~~One exit for everything logged (services/log_privacy.py): secrets removed, people as pseudonyms, keyed digests,
+      no headers, no query strings, no SQL values~~
+- [x] ~~Masks for OPA's decision log and AWS WAF, Vault's audit device, the access log without query strings~~
+- [x] ~~Audit events for refused requests, refused tokens, reading the audit log and the quarantine~~
+- [ ] Central log store in the cloud with an end date per kind of log (180 days for CERT-In, 1 year for DPDP; today
+      7 days in CloudWatch, pod consoles not kept)
+- [ ] Alerts: many refusals, a reused refresh token, a broken audit chain, a kill switch
+- [ ] Failed sign-ins from Keycloak into the central store (kept 7 days in Keycloak today)
+- [ ] A second Vault audit device; a copy of the audit chain's last hash outside the database
 
 ## Security review fixes (done 2026-12-21)
 

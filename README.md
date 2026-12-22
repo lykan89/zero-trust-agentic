@@ -238,8 +238,8 @@ POST /chat  Authorization: Bearer <JWT>  {"message": "...", "conversation_id": "
   Keycloak, its access tokens included (claim `sid`). `POST /auth/logout {"refresh_token": "..."}` ends it on
   purpose. Limits: Keycloak's idle timeout (8 hours unused) and `REFRESH_SESSION_MAX_HOURS` (12, then the
   password again). The chat page refreshes a minute before the access token ends.
-- Codes and tokens stay out of traces: Logfire scrubs `access_token`, `refresh_token` and the `Authorization`
-  header, and the UI sends the sign-in and refresh calls (which carry the code or refresh token) without an HTTP
+- Codes and tokens stay out of traces: headers, bodies and query strings are not recorded, token formats are
+  removed from any text (services/log_privacy.py), and the UI sends the sign-in and refresh calls (which carry the code or refresh token) without an HTTP
   span.
 
 ## Row-level security (iteration 1)
@@ -481,7 +481,7 @@ iteration 4 the agent's spans use the OpenTelemetry GenAI names and attributes
 `gen_ai.tool.name`, `gen_ai.conversation.id`):
 
 ```
-ui: send chat message as alice@foodcart         Streamlit (zta-ui), after "ui: sign in as alice"
+ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
   POST /chat                                     httpx client span, traceparent header sent
     POST /chat                                   FastAPI (zta-api)
       invoke_agent support-assistant                one turn: mode, run status, budget used
@@ -496,9 +496,14 @@ ui: send chat message as alice@foodcart         Streamlit (zta-ui), after "ui: s
 ```
 
 - **Content is off by default (F12).** Prompts, answers, tool arguments (approval logs
-  too), tool results, email recipients, subjects and bodies, and HTTP bodies are not recorded; spans carry a SHA-256 digest and the length instead, so you can still
-  tell whether two runs saw the same text. `TRACE_CONTENT=on` records them for debugging on your own
-  machine (and lets LangSmith tracing run, if you set it up).
+  too), tool results, email recipients, subjects and bodies, HTTP headers and HTTP bodies are not recorded; spans
+  carry a keyed digest and the length instead, so you can still tell whether two runs saw the same text.
+  `TRACE_CONTENT=on` records them for debugging on your own machine (and lets LangSmith tracing run, if you set it
+  up); the settings check refuses it unless `LOGFIRE_ENVIRONMENT=local`.
+- **What may reach a log (F32)** is written down in [docs/logging-standard.md](docs/logging-standard.md): every place
+  that logs, every field, what is never logged. Every string of every span passes services/log_privacy.py on its way
+  out, the libraries' too. People appear as pseudonyms (`u-3f9a1c2b4d5e`);
+  `python -m services.audit whois u-3f9a1c2b4d5e` names the person.
 
 - No `LOGFIRE_TOKEN`: spans print in each terminal and nothing is sent anywhere.
   `LOGFIRE_CONSOLE=false` silences the terminal output.
@@ -506,9 +511,7 @@ ui: send chat message as alice@foodcart         Streamlit (zta-ui), after "ui: s
   project, open its Settings > Write tokens, create one and put it in `.env` as
   `LOGFIRE_TOKEN=...`. Restart the API and the UI. (Or run `logfire auth` then
   `logfire projects new` once, from this folder.)
-- Logfire scrubs values that look like secrets (the provider's `Authorization` header shows
-  as `[Scrubbed due to 'auth']`). Before iteration 4 prompts, tool arguments, tickets and salaries
-  were recorded in full (fault F12, closed).
+- Before iteration 4 prompts, tool arguments, tickets and salaries were recorded in full (fault F12, closed).
 - Tests configure Logfire with `send_to_logfire=False`, so they never send or print spans.
 - FastAPI is pinned to 0.165.2: 0.166 breaks Logfire 6.2's FastAPI instrumentation.
 
@@ -594,6 +597,7 @@ services/audit.py           hash-chained audit log (python -m services.audit ver
 services/killswitch.py      kill switches: press, lift, token revocation
 services/integrity.py       signed release manifest (python -m services.integrity verify | sign | keygen)
 services/observability.py   Logfire setup (call before importing langchain)
+services/log_privacy.py     what may leave the process in a log: digests, pseudonyms, secrets removed
 services/redis_store.py     Redis client (semantic cache)
 services/sandbox.py         the run_python container
 services/tool_args.py       Pydantic schemas for every tool's arguments (ADR 0018)

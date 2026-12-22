@@ -20,7 +20,7 @@ from fastmcp.exceptions import ToolError
 
 from services import approval_grants, policy, secrets
 from services.db import Scope
-from services.observability import content_attrs
+from services.observability import Standalone, content_attrs
 from services.tool_args import DEFAULT_SUBJECT, Body, EmailAddress, Subject
 
 from . import common
@@ -72,4 +72,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = http_app()
+app = Standalone(http_app(), "zta-mcp-email")

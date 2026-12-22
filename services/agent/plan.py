@@ -41,6 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from services import audit, observability, policy, tool_args
 from services.auth.models import SecurityContext
+from services.log_privacy import safe_error
 from services.observability import digest
 
 from . import approvals, labels, render, supervisor
@@ -167,7 +168,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
             try:
                 plan = parse_plan(str(reply.content))
             except (ValidationError, ValueError) as exc:
-                logfire.warn("plan: invalid plan, asking once more: {error}", error=str(exc)[:300])
+                logfire.warn("plan: invalid plan, asking once more: {error}", error=safe_error(exc))
                 retry = [SystemMessage(prompt), *asked, AIMessage(str(reply.content)),
                          HumanMessage(f"That plan was not valid ({str(exc)[:300]}). Return only the corrected JSON plan.")]
                 reply = model.invoke(retry)
@@ -176,7 +177,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                 try:
                     plan = parse_plan(str(reply.content))
                 except (ValidationError, ValueError) as exc2:
-                    logfire.error("plan: no valid plan: {error}", error=str(exc2)[:300])
+                    logfire.error("plan: no valid plan: {error}", error=safe_error(exc2))
                     plan = Plan(steps=[], answer="I could not make a valid plan for that request. Please rephrase it.")
             span.set_attribute("zta.plan_tools", [st.tool for st in plan.steps])
             span.set_attribute("zta.plan", observability.content(plan.model_dump()))
@@ -250,7 +251,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
             artifact = {"removed": removed} if removed else None
             if removed:
                 logfire.warn("plan: removed {count} unsafe item(s) from the quarantined model's text",
-                             count=len(removed), removed=removed)
+                             count=len(removed), kinds=[r.get("kind") for r in removed], user=ctx.user)
         for item in new_items:
             item["untrusted"] = True if step.tool != "send_email" else item.get("untrusted", False)
         result = ToolMessage(text, tool_call_id=call["id"], name=step.tool, status="error" if error else "success",

@@ -86,9 +86,9 @@ from services.agent.graph import build_graph  # noqa: E402
 from services.agent import checkpoint, labels  # noqa: E402
 from services.agent.plan import build_plan_graph  # noqa: E402
 from services.agent.tools import add_comment, switched_off  # noqa: E402
-from services import audit, db, integrity, killswitch, policy, redis_store, secrets  # noqa: E402
+from services import audit, db, integrity, killswitch, log_privacy, policy, redis_store, secrets  # noqa: E402
 from services.a2a import cards, server as a2a_server  # noqa: E402
-from services.observability import digest, fastapi_request_attributes, invoke_agent_span  # noqa: E402
+from services.observability import digest, invoke_agent_span  # noqa: E402
 from services.auth import keycloak, refresh, tokens, tool_tokens, users  # noqa: E402
 from services.auth.models import CodeExchange, RefreshRequest, SecurityContext, TokenResponse  # noqa: E402
 from services.kb.index import index_articles  # noqa: E402
@@ -118,8 +118,9 @@ async def _audit_unavailable(_request: Request, exc: audit.AuditUnavailable) -> 
     """Fail closed: whatever could not be recorded is not done (no sign-in, no run, no change)."""
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
-# Logfire scrubs the Authorization header; with TRACE_CONTENT=off, request bodies stay out of the spans.
-logfire.instrument_fastapi(app, capture_headers=True, request_attributes_mapper=fastapi_request_attributes)
+
+# Route, status and field names: no headers (tokens, cookies, Referer) and, with TRACE_CONTENT=off, no body values.
+logfire.instrument_fastapi(app, **observability.fastapi_options())
 
 _bearer = HTTPBearer(auto_error=False, description="The access_token from POST /auth/token (issued by Keycloak)")
 _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
@@ -134,6 +135,13 @@ class ChatRequest(BaseModel):
     mode: Literal["react", "plan"] | None = None  # a new conversation's agent mode; empty: AGENT_MODE
 
 
+def _token_refused(claims, reason: str) -> None:
+    """A genuine token that no longer counts: recorded in its owner's organisation. A forged or malformed one names
+    nobody we could believe, so it is in the traces only."""
+    audit.record(killswitch.Scope(claims.tenant, claims.role, claims.sub), "auth.token_refused",
+                 {"reason": reason, "token_id": str(claims.jti)}, required=False)
+
+
 def caller(
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> SecurityContext | None:
     """Verify the bearer token, if there is one, and build the run's SecurityContext from it. No token: None
@@ -144,16 +152,18 @@ def caller(
     try:
         claims = keycloak.verify_access_token(credentials.credentials)  # Keycloak's keys, issuer, audience, client
     except keycloak.InvalidToken as exc:
-        logfire.warn("rejected access token: {reason}", reason=str(exc))
+        logfire.warn("rejected access token: {reason}", reason=log_privacy.safe_error(exc))
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in again: {exc}", headers=_UNAUTHORIZED) from exc
     except keycloak.IdpUnavailable as exc:  # fail closed: a token we cannot check lets nobody in
-        logfire.error("cannot check access tokens: {error}", error=str(exc))
+        logfire.error("cannot check access tokens: {error}", error=log_privacy.safe_error(exc))
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "Sign-in is unavailable: the identity provider cannot be reached") from exc
     # The account is checked on every request against the app's own directory (app_users), so disabling a user
     # or changing their tenant or role takes effect at once instead of when the token expires.
     user = users.get_user(claims.sub)
     if not users.allowed(user, claims.tenant, claims.role):
+        logfire.warn("rejected access token: {reason}", reason="account changed or disabled", user=claims.sub)
+        _token_refused(claims, "account_changed")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in again: account changed or disabled",
                             headers=_UNAUTHORIZED)
     # Iteration 4: a kill switch revokes the tokens issued before it (and the one a stopped run acted with).
@@ -161,6 +171,7 @@ def caller(
                                        token_id=claims.jti, issued_at=claims.iat)
     if revoked is not None:
         logfire.warn("rejected access token: revoked by kill switch {kill_id}", kill_id=revoked["id"], user=claims.sub)
+        _token_refused(claims, "kill_switch")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                             f"Sign in again: this token was revoked by kill switch #{revoked['id']}",
                             headers=_UNAUTHORIZED)
@@ -170,6 +181,7 @@ def caller(
     if ended is not None:
         logfire.warn("rejected access token: sign-in {family} ended ({reason})", family=str(claims.sid),
                      reason=ended, user=claims.sub)
+        _token_refused(claims, "sign_in_ended")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in again: this sign-in has ended",
                             headers=_UNAUTHORIZED)
     return SecurityContext.from_claims(claims)
@@ -186,6 +198,9 @@ def route_guard(request: Request, ctx: Annotated[SecurityContext | None, Depends
         return
     logfire.warn("route refused: {method} {path} for {role}: {rule}", method=request.method, path=template,
                  role=role or "anonymous", user=ctx.user if ctx else None, rule=d.rule)
+    if ctx:
+        audit.record(ctx, "access.refused", {"method": request.method, "path": template, "rule": d.rule},
+                     required=False)
     if d.rule == "sign_in":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first: no bearer token", headers=_UNAUTHORIZED)
     if d.rule == "policy_unavailable":
@@ -314,11 +329,11 @@ def sign_in(req: CodeExchange):
         issued_by_idp = keycloak.exchange_code(req.code.get_secret_value(), req.code_verifier.get_secret_value())
         issued = refresh.start(issued_by_idp)
     except keycloak.IdpUnavailable as exc:
-        logfire.error("sign-in unavailable: {error}", error=str(exc))
+        logfire.error("sign-in unavailable: {error}", error=log_privacy.safe_error(exc))
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "Sign-in is unavailable: the identity provider cannot be reached") from exc
     except (keycloak.IdpRefused, keycloak.InvalidToken, refresh.SignInRefused) as exc:
-        logfire.warn("sign-in refused: {reason}", reason=getattr(exc, "reason", None) or str(exc)[:200])
+        logfire.warn("sign-in refused: {reason}", reason=getattr(exc, "reason", None) or log_privacy.safe_error(exc))
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign-in failed. Sign in again.",
                             headers=_UNAUTHORIZED) from exc
     claims = issued.claims
@@ -350,7 +365,7 @@ def refresh_tokens(req: RefreshRequest):
     except refresh.RefreshRefused as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in again", headers=_UNAUTHORIZED) from exc
     except keycloak.IdpUnavailable as exc:  # nothing was spent: the same refresh token works once Keycloak is back
-        logfire.error("refresh unavailable: {error}", error=str(exc))
+        logfire.error("refresh unavailable: {error}", error=log_privacy.safe_error(exc))
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "Sign-in is unavailable: the identity provider cannot be reached") from exc
     user = users.get_user(issued.claims.sub)
@@ -435,7 +450,10 @@ async def oauth_token(request: Request):
     try:
         answer = await run_in_threadpool(tool_tokens.exchange_http, form)
     except tool_tokens.ExchangeRefused as exc:
-        logfire.warn("token exchange refused: {error}", error=exc.error, client_id=form.get("client_id", "")[:200])
+        # The client id is whatever the caller typed: only one of ours is worth writing down.
+        known = form.get("client_id") == settings.AGENT_CLIENT_ID
+        logfire.warn("token exchange refused: {error}", error=exc.error,
+                     client_id=settings.AGENT_CLIENT_ID if known else "not one of ours")
         code = 401 if exc.error == "invalid_client" else 400
         return JSONResponse({"error": exc.error, "error_description": exc.description}, status_code=code,
                             headers={"Cache-Control": "no-store"})
@@ -476,7 +494,8 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
             })
         except audit.AuditUnavailable as exc:
             # Fail closed: a step that could not be recorded did not happen, and the run stops here.
-            logfire.error("chat turn stopped: {error}", error=str(exc), conversation_id=str(conversation_id))
+            logfire.error("chat turn stopped: {error}", error=log_privacy.safe_error(exc),
+                          conversation_id=str(conversation_id))
             return JSONResponse(status_code=503, content={
                 "error": str(exc), "trace": [], "mode": mode, "conversation_id": str(conversation_id),
             })
@@ -487,7 +506,7 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
                               conversation_id=str(conversation_id))
             provider_status = getattr(exc, "status_code", None)
             return JSONResponse(status_code=502 if provider_status else 500, content={
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": log_privacy.safe_error(exc),   # what failed, without what a library quoted
                 "provider_status": provider_status,
                 "trace": [], "mode": mode,
                 "conversation_id": str(conversation_id),
@@ -681,7 +700,9 @@ def delete_document(doc_id: UUID, ctx: Context):
 def quarantined_chunks(ctx: Context):
     """Chunks held back because they read like instructions to the assistant (managers review them)."""
     try:
-        return {"held": ingest.quarantine(ctx)}
+        held = ingest.quarantine(ctx)
+        audit.record(ctx, "quarantine.read", {"chunks": len(held)})   # text held back from everybody else
+        return {"held": held}
     except ingest.IngestRefused as exc:
         raise _ingest_error(exc) from exc
 
@@ -797,7 +818,9 @@ def lift_kill(kill_id: int, ctx: Context):
 def audit_log(ctx: Context, limit: int = 50, conversation_id: UUID | None = None, user: str | None = None):
     """The latest audit rows of your organisation (admins), newest first."""
     thread = f"{ctx.tenant}:{user}:{conversation_id}" if conversation_id and user else None
-    return {"rows": audit.tail(ctx, max(1, min(limit, 500)), thread)}
+    rows = audit.tail(ctx, max(1, min(limit, 500)), thread)
+    audit.record(ctx, "audit.read", {"rows": len(rows), "conversation": bool(thread)})   # who looked, too
+    return {"rows": rows}
 
 
 @api.get("/audit/verify")

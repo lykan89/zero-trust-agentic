@@ -52,6 +52,7 @@ secrets:
   keycloakClientSecret: change-me
   vaultRootToken: change-me
   vaultApiToken: change-me
+  logKey: change-me-change-me-change-me-32   # keys the digests and pseudonyms in logs; at least 32 characters
   vaultSecretIds:          # one random AppRole secret id per Vault identity
     kb-search: change-me-kb-search
     tickets: change-me-tickets

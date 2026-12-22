@@ -25,11 +25,13 @@ Fail closed: record() raises AuditUnavailable when the row cannot be written, an
 no answer, no sign-in that went unrecorded). Only events that record a refusal or a stop pass required=False, so a
 broken audit log never prevents a kill switch, a refusal or a revocation from taking effect.
 
-Rows carry ids, verdicts, counts and digests (services/observability.digest), never prompts, answers,
-email bodies or document text, so the audit trail does not become a second copy of the data (F12).
+Rows carry the real username (the only log that does), ids, verdicts, counts, the trace id and digests
+(services/observability.digest), never prompts, answers, email bodies or document text, so the audit trail does not
+become a second copy of the data (F12). docs/logging-standard.md lists the events and what each may hold.
 
     python -m services.audit verify [--tenant foodcart]     # checks every tenant's chain (superuser)
     python -m services.audit tail [--tenant foodcart] [-n 20]
+    python -m services.audit whois u-3f9a1c2b4d5e            # the person behind a pseudonym in a trace
 """
 from __future__ import annotations
 
@@ -37,17 +39,15 @@ import argparse
 import hashlib
 import hmac
 import json
-import os
 import sys
 import threading
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import logfire
 import psycopg
 
-from services import config, db, secrets
+from services import config, db, log_privacy, observability, secrets
 
 GENESIS = "0" * 64
 VAULT_KEY = "zta-audit"
@@ -70,18 +70,7 @@ class _FileKey:
     """32 random bytes in a file the database never sees (owner-only where the OS supports it)."""
 
     def __init__(self, path: str):
-        p = Path(path)
-        if not p.exists():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "wb") as f:
-                    f.write(os.urandom(32))
-            except FileExistsError:  # another process made it first
-                pass
-        self._key = p.read_bytes()
-        if len(self._key) < 32:
-            raise RuntimeError(f"{path} must hold at least 32 bytes of key")
+        self._key = log_privacy.key_file(path)
         self.key_id = "file:" + hmac.new(self._key, _KEY_ID_LABEL, hashlib.sha256).hexdigest()[:16]
 
     def macs(self, messages: list[bytes]) -> list[str]:
@@ -138,6 +127,8 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
     its sequence number. Fails closed: if the row cannot be written (database, key), it raises AuditUnavailable and
     the caller stops. required=False only for events that record a refusal or a stop: those log the failure loudly
     and return None, because the refusal or the stop must happen whether or not it could be recorded."""
+    if trace := observability.trace_id():  # the way from this row to the trace, and back
+        detail = {**(detail or {}), "trace_id": trace}
     detail = json.loads(_canonical(detail or {}))  # exactly what jsonb will give back
     try:
         key = _key()
@@ -156,7 +147,7 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
                           json.dumps(detail), prev, key.macs([_message(prev, fields)])[0], key.key_id))
             return seq
     except Exception as exc:  # noqa: BLE001 - any failure to record is the same failure
-        logfire.error("audit: could not record {event}: {error}", event=event, error=str(exc), tenant=scope.tenant,
+        logfire.error("audit: could not record {event}: {error}", event=event, error=log_privacy.safe_error(exc), tenant=scope.tenant,
                       required=required)
         if required:
             raise AuditUnavailable(f"The audit log could not record {event}; nothing more was done.") from exc
@@ -207,11 +198,17 @@ def tail(scope, limit: int = 50, thread_id: str | None = None) -> list[dict[str,
 
 def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m services.audit", description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=["verify", "tail"])
+    parser.add_argument("command", choices=["verify", "tail", "whois"])
+    parser.add_argument("pseudonym", nargs="?", help="whois: a name from a trace, such as u-3f9a1c2b4d5e")
     parser.add_argument("--tenant")
     parser.add_argument("-n", type=int, default=20)
     args = parser.parse_args(argv)
     with psycopg.connect(secrets.admin_database_url()) as conn:  # the owner: every tenant (a local operator tool)
+        if args.command == "whois":
+            people = [r for r in conn.execute("SELECT username, tenant, role FROM app_users ORDER BY username")
+                      if log_privacy.pseudonym(r[0]) == args.pseudonym]
+            print("\n".join(f"{args.pseudonym} is {u}@{t} ({r})" for u, t, r in people) or "No such person, or another LOG_KEY.")
+            return 0 if people else 1
         tenants = [args.tenant] if args.tenant else [r[0] for r in conn.execute(
             "SELECT DISTINCT tenant FROM audit_log ORDER BY tenant")]
         failed = False

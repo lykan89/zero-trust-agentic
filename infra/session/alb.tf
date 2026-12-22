@@ -307,4 +307,25 @@ resource "aws_wafv2_web_acl_logging_configuration" "this" {
   count                   = var.enable_waf ? 1 : 0
   resource_arn            = aws_wafv2_web_acl.this[0].arn
   log_destination_configs = [aws_cloudwatch_log_group.waf[0].arn]
+
+  # A WAF log line holds the request's headers and query string. These carry the sign-in cookie, tokens and, on the
+  # way back from Keycloak, the one-time sign-in code. WAF still inspects them; it writes REDACTED.
+  redacted_fields {
+    single_header {
+      name = "authorization"
+    }
+  }
+  redacted_fields {
+    single_header {
+      name = "cookie"
+    }
+  }
+  redacted_fields {
+    single_header {
+      name = "referer"
+    }
+  }
+  redacted_fields {
+    query_string {}
+  }
 }

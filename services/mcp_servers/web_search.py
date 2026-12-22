@@ -15,8 +15,8 @@ import logfire
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
-from services import approval_grants, policy, tool_args, web
-from services.observability import content_attrs
+from services import approval_grants, log_privacy, policy, tool_args, web
+from services.observability import Standalone, content_attrs
 from services.tool_args import Question
 from services.web import firecrawl, quota, sanitize
 
@@ -40,10 +40,10 @@ def search(scope, question: str) -> dict:
         except firecrawl.NotSetUp:
             return answer("not_set_up")
         except firecrawl.LimitReached as exc:
-            logfire.warn("web search: {problem}", problem=str(exc))
+            logfire.warn("web search: {problem}", problem=log_privacy.safe_error(exc))
             return answer("limit")
         except firecrawl.Unreachable as exc:
-            logfire.warn("web search: {problem}", problem=str(exc))
+            logfire.warn("web search: {problem}", problem=log_privacy.safe_error(exc))
             return answer("unreachable")
         pages, dropped = sanitize.pages(results, scope.tenant)
         span.set_attributes({"pages": len(pages), "hosts": [p.address.split("/")[0] for p in pages],
@@ -71,4 +71,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = http_app()
+app = Standalone(http_app(), "zta-mcp-web")

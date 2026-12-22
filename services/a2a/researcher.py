@@ -325,4 +325,5 @@ def build_app(exchange: Callable[[dict], str], own_process: bool) -> Starlette:
 
 
 in_process_app = build_app(_exchange_here, own_process=False)   # services/a2a/client.py reaches it through ASGI
-app = build_app(_exchange_at_the_api, own_process=True)         # uvicorn services.a2a.researcher:app
+# uvicorn services.a2a.researcher:app
+app = observability.Standalone(build_app(_exchange_at_the_api, own_process=True), "zta-researcher")

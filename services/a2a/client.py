@@ -27,7 +27,7 @@ from typing import Any
 import httpx
 import logfire
 
-from services import approval_grants, audit, config, integrity
+from services import approval_grants, audit, config, integrity, log_privacy
 from services.auth import agent_tokens
 from services.gateway.client import ToolCallFailed
 from services.web import sources
@@ -156,7 +156,7 @@ def delegate(ctx, agent: str, skill: str, text: str, approval: str = "") -> dict
     except (cards.CardRefused, agent_tokens.DelegationRefused, httpx.HTTPError, ValueError) as exc:
         reason = str(exc) or type(exc).__name__
         audit.record(ctx, "a2a.refused", detail | {"reason": reason[:300]}, required=False)
-        logfire.warn("a2a: not delegating to {agent}: {reason}", agent=agent, reason=reason, user=ctx.user)
+        logfire.warn("a2a: not delegating to {agent}: {reason}", agent=agent, reason=log_privacy.safe_error(exc), user=ctx.user)
         raise ToolCallFailed(f"Not delegated to {agent}: {reason}.") from exc
     body = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "SendMessage",
             "params": {"message": {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}}}
