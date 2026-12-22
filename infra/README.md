@@ -45,10 +45,11 @@ The code sandbox (`run_python`) is not a pod: it is the `zta-sandbox` Lambda fun
 VPC with no route anywhere, accepting only code signed by AWS Signer. It runs in tenant isolation mode: an environment
 that served one person never serves another (AWS charges a little for each new environment).
 If the persistent apply stops with "Tenancy configuration is not supported for this account", AWS has not enabled that
-mode for your account. Add `sandbox_tenant_isolation = false` to `persistent.auto.tfvars` and apply again: each
-organisation then gets its own function (`zta-sandbox-foodcart`, `zta-sandbox-quickcart`), so organisations stay apart.
-Two people of the same organisation are then kept apart only by the function's clean-up after each run. To get the mode,
-open a case with AWS Support, then remove the line and apply again.
+mode for your account. Add `sandbox_tenant_isolation = false` to `persistent.auto.tfvars` and apply again: every demo
+user of `keycloak/realm-zta.json` then gets their own function (idle functions cost nothing). `terraform output
+sandbox_functions` says whose is whose. Two functions never share an environment, so people stay apart just the same,
+but a new user has no sandbox until the next apply. To get the mode, open a case with AWS Support, then remove the line
+and apply again.
 
 Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
 pod (`/auth`). Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
@@ -221,7 +222,8 @@ up the rest. The daily $5 budget mails you the same day either way.
   untested read-only). Everything else is read-only.
 * The web researcher runs in its own container with its own keys, but still in the API's pod: it shares the pod's
   network rules and AWS identity (ADR 0026). Web research has not been tried on AWS.
-* Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57). Without
-  it, two people of the same organisation share a function.
+* Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
+* Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
+  denies those keys everything except writing the sandbox's own log.
 * Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
   nightly red team in CI.

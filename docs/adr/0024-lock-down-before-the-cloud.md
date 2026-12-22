@@ -46,14 +46,18 @@ OPA (one more secret, and reading a decision is not sensitive).
 - Not solved: the session state still holds the secrets (encrypted). OPA has no TLS inside the cluster.
 - Not checked on AWS: tenant isolation together with the function's VPC, and the subject GitHub really sends.
 
-## Update, 2026-12-22: an account without tenant isolation
+## Update, 2026-12-22: what the first apply on AWS showed
 
-The first apply was refused: "Tenancy configuration is not supported for this account" (B-57). The Lambda guide names no
-such account limit. Tenant isolation stays the default. With `sandbox_tenant_isolation = false` Terraform makes one
-function per organisation, and the app calls `zta-sandbox-<organisation>`, taken from the verified tool token.
-AWS never shares an environment between two functions, so organisations stay apart. An organisation without a function
-gets no sandbox. Weaker than before: two people of the same organisation can meet in one environment, and only the
-clean-up keeps their runs apart. A function per person was rejected again: every new user would need a Terraform apply.
+- **No tenant isolation in this account** (B-57): "Tenancy configuration is not supported for this account". The Lambda
+  guide names no such limit. The mode stays the default; with `sandbox_tenant_isolation = false` Terraform makes one
+  function per demo user, and the app works out the name from the verified tool token. AWS never shares an environment
+  between two functions, so the boundary is as strong. Somebody without a function gets no sandbox. A function per
+  organisation was tried first and dropped: a program can reach Lambda's runtime API on 127.0.0.1, which hands out the
+  next call's program, so colleagues sharing an environment were not safe from each other. The reason above against a
+  function per person (slow, wide rights) does not apply: Terraform makes them, the app gets no right to create any.
+- **Lambda refuses two prctl calls** (B-58). Leftover orphans are then found among all processes of the function's user.
+  The function's /proc entries stay readable, so a program can find the execution role's keys: IAM now denies every call
+  made from inside the function except writing its own log (`lambda:SourceFunctionArn`).
 
 ## Where
 

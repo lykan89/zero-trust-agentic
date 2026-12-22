@@ -3,6 +3,7 @@ test is the attack that worked before.
 
 F27. Anyone who could reach OPA could rewrite the policy    -> --authorization=basic with policy/authz.rego
 F28. A sandbox program outlived its run and read the next    -> one Lambda environment per person, leftovers killed
+     (also where AWS has no tenant isolation and refuses prctl: B-57, B-58)
 F29. The GitHub roles trusted names, not ids                  -> the immutable subject, with owner and repository id
 F30. The CI plan role could read the secrets in session state -> an explicit deny
 F31. Sign-in accepted any path as a return address            -> one exact redirect URI
@@ -121,7 +122,7 @@ def test_a_child_that_keeps_the_output_open_cannot_hang_the_function():
 @needs_linux
 def test_a_leftover_that_cannot_be_stopped_ends_the_environment(monkeypatch):
     handler = _handler()
-    monkeypatch.setattr(handler, "stop_leftovers", lambda keep: False)
+    monkeypatch.setattr(handler, "stop_leftovers", lambda keep, **_: False)
     ended = []
     monkeypatch.setattr(handler.os, "_exit", lambda code: ended.append(code) or (_ for _ in ()).throw(SystemExit))
     with pytest.raises(SystemExit):
@@ -163,6 +164,68 @@ def test_a_program_cannot_read_the_functions_credentials():
     assert "role-secret" not in out["output"] and "Permission denied" in out["output"]
 
 
+# AWS Lambda refuses these two prctl options with EPERM (B-58): PR_SET_DUMPABLE and PR_SET_CHILD_SUBREAPER.
+LIKE_LAMBDA = {"defaultAction": "SCMP_ACT_ALLOW", "syscalls": [
+    {"names": ["prctl"], "action": "SCMP_ACT_ERRNO", "errnoRet": 1,
+     "args": [{"index": 0, "value": option, "op": "SCMP_CMP_EQ"}]} for option in (4, 36)]}
+
+
+@pytest.fixture
+def like_lambda(tmp_path):
+    """Runs lines of Python after the handler's source, in a container where the kernel answers the way Lambda does."""
+    profile = tmp_path / "seccomp.json"
+    profile.write_text(json.dumps(LIKE_LAMBDA))
+
+    def run(lines: str) -> dict:
+        script = f"import json\n{_read('services/sandbox_lambda/handler.py').replace('from __future__ import annotations', '')}"
+        done = subprocess.run(
+            ["docker", "run", "--rm", "-i", "--init", "--network", "none", "--read-only", "--user", "65534:65534",
+             "--tmpfs", "/tmp:rw,mode=1777,size=16m", "--security-opt", f"seccomp={profile}",
+             "--env", "AWS_LAMBDA_FUNCTION_NAME=zta-sandbox", sandbox.IMAGE, "python", "-"],
+            input=f"{script}\n{textwrap.dedent(lines)}", capture_output=True, text=True, timeout=90)
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout.splitlines()[-1])
+    return run
+
+
+def test_the_function_runs_where_lambda_refuses_prctl(like_lambda):
+    out = like_lambda("""
+        try:
+            _prctl(PR_SET_DUMPABLE, 0)
+            refused = False
+        except PermissionError:
+            refused = True
+        print(json.dumps({"refused": refused, "out": handler({"code": "print(6*7)"}, None)}))
+    """)
+    assert out == {"refused": True, "out": {"exit_code": 0, "output": "42\n", "timed_out": False}}
+
+
+def test_no_process_outlives_its_run_where_lambda_refuses_prctl(like_lambda):
+    # An orphan belongs to process 1 there, not to the function: it must be found all the same.
+    out = like_lambda(f"""
+        import glob
+        def pythons():
+            return sorted(p for p in glob.glob("/proc/[0-9]*") if b"-I" in open(p + "/cmdline", "rb").read())
+        first = handler({{"code": {SPY!r}}}, None)
+        left = pythons()
+        slow = handler({{"code": {SPY.replace("os.close(fd)", "pass")!r}, "timeout": 1}}, None)
+        print(json.dumps({{"first": first, "left": left, "slow": slow["timed_out"], "left_after": pythons(),
+                           "files": os.listdir("/tmp"), "next": handler({{"code": "print(1)"}}, None)["output"]}}))
+    """)
+    assert out["first"]["output"] == "planted\n" and out["left"] == []
+    assert out["slow"] and out["left_after"] == [] and out["files"] == [] and out["next"] == "1\n"
+
+
+def test_the_functions_credentials_open_nothing():
+    """Lambda refuses to hide the function's /proc entries, so a program can read the role's keys there."""
+    tf = _read("infra/persistent/sandbox.tf")
+    deny = tf[tf.index('sid    = "CodeMayDoNothing"'):]
+    deny = deny[:deny.index("\n  }\n")]
+    assert re.search(r'effect\s*=\s*"Deny"', deny) and "lambda:SourceFunctionArn" in deny
+    assert re.search(r'not_actions\s*=\s*\["logs:CreateLogStream", "logs:PutLogEvents"\]', deny)
+    assert re.search(r'resources\s*=\s*\["\*"\]', deny)
+
+
 class _Lambda:
     def __init__(self):
         self.tenants = []
@@ -190,10 +253,10 @@ def test_no_lambda_run_without_an_owner(monkeypatch):
             sandbox.run("print(1)", owner=owner)
 
 
-def test_without_aws_isolation_every_organisation_has_its_own_function(monkeypatch):
+def test_without_tenant_ids_every_person_has_their_own_function(monkeypatch):
     """An AWS account can lack tenant isolation (B-57). Two functions never share an environment."""
     monkeypatch.setattr(sandbox, "LAMBDA_FUNCTION", "zta-sandbox")
-    monkeypatch.setattr(sandbox, "LAMBDA_ISOLATION", "organisation")
+    monkeypatch.setattr(sandbox, "LAMBDA_ISOLATION", "function")
     calls = []
 
     class Plain:
@@ -201,29 +264,27 @@ def test_without_aws_isolation_every_organisation_has_its_own_function(monkeypat
             calls.append(kwargs)
             return {"Payload": io.BytesIO(json.dumps({"exit_code": 0, "output": "", "timed_out": False}).encode())}
 
-    for owner in (("foodcart", "tom"), ("quickcart", "tom")):
+    for owner in (("foodcart", "tom"), ("quickcart", "tom"), ("foodcart", "alice"), ("foodcart", "tom")):
         sandbox.run_lambda("print(1)", owner=owner, client=Plain())
-    assert [c["FunctionName"] for c in calls] == ["zta-sandbox-foodcart", "zta-sandbox-quickcart"]
+    tom, other_tenant, other_person, tom_again = [c["FunctionName"] for c in calls]
+    assert len({tom, other_tenant, other_person}) == 3 and tom == tom_again
+    assert tom == "zta-sandbox-8b10698f83f7cb1a"   # the name Terraform gives it (sha256 of ["foodcart", "tom"])
     assert not any("TenantId" in c for c in calls)   # AWS refuses a tenant id for such a function
 
 
-def test_tenant_isolation_is_the_default_and_the_fallback_splits_by_organisation():
+def test_tenant_isolation_is_the_default_and_the_fallback_is_a_function_per_user():
     tf = _read("infra/persistent/sandbox.tf")
     assert re.search(r'dynamic "tenancy_config" {\s*for_each = var.sandbox_tenant_isolation \? \[1\] : \[\]\s*'
                      r'content {\s*tenant_isolation_mode = "PER_TENANT"\s*}', tf)
     variables = _read("infra/persistent/variables.tf")
     block = variables[variables.index('variable "sandbox_tenant_isolation"'):]
     assert re.search(r"default\s*=\s*true", block[:block.index("\n}")])
-    # The function per organisation covers every organisation a demo user belongs to.
-    block = variables[variables.index('variable "sandbox_organisations"'):]
-    listed = set(json.loads(re.search(r"default\s*=\s*(\[.*?\])", block).group(1)))
-    realm = json.loads(_read("keycloak/realm-zta.json"))
-    assert listed == {t for u in realm["users"] for t in u.get("attributes", {}).get("tenant", [])}
+    assert "keycloak/realm-zta.json" in tf and 'format("[%q, %q]", ' in tf   # every demo user, the app's own name
 
 
 def test_the_app_and_the_functions_agree_on_the_isolation():
     outputs, app = _read("infra/persistent/outputs.tf"), _read("infra/session/app.tf")
-    assert 'var.sandbox_tenant_isolation ? "person" : "organisation"' in outputs
+    assert 'var.sandbox_tenant_isolation ? "tenant_id" : "function"' in outputs
     assert "isolation = local.persistent.sandbox_isolation" in re.sub(r" +", " ", app)
     assert '"SANDBOX_LAMBDA_ISOLATION" .Values.sandbox.isolation' in _read("deploy/chart/templates/app.yaml")
     # The pod may call these functions only, never "any function".

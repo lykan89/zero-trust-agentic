@@ -104,18 +104,7 @@ variable "enable_access_analyzer" {
 }
 
 variable "sandbox_tenant_isolation" {
-  description = "Lambda tenant isolation for the code sandbox: one environment per person. Some accounts are refused (\"Tenancy configuration is not supported for this account\"): set false there, and each organisation gets its own function instead. Ask AWS Support to enable it, then set it back to true."
+  description = "Lambda tenant isolation for the code sandbox: one environment per person. Some accounts are refused (\"Tenancy configuration is not supported for this account\"): set false there, and each demo user gets their own function instead. Ask AWS Support to enable it, then set it back to true."
   type        = bool
   default     = true
-}
-
-variable "sandbox_organisations" {
-  description = "The organisations (the users' tenant attribute) that get their own sandbox function when sandbox_tenant_isolation is false. For any other organisation run_python runs nothing."
-  type        = list(string)
-  default     = ["foodcart", "quickcart"]
-
-  validation {
-    condition     = alltrue([for o in var.sandbox_organisations : can(regex("^[a-z][a-z0-9-]{1,40}$", o))])
-    error_message = "Each organisation must be lower-case letters, digits and hyphens, 2 to 41 characters."
-  }
 }
