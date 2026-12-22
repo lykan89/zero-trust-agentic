@@ -97,8 +97,10 @@ approval fits exactly one email and works once, the audit chain is keyed, OPA re
 data stay out of every log.
 
 Cloud (since 2026-12-20): CI runs on every pull request, and a push to `main` builds, scans and signs the image. The AWS
-deployment is written in Terraform ([infra/](infra/README.md)). So far the lasting base and the code sandbox have run on
-AWS; the full app has not. CHECKLIST.md lists what is left.
+deployment is written in Terraform ([infra/](infra/README.md)). The full app first ran on AWS on 2026-12-22, for about two
+hours, and was then shut down. Sign-in, ticket answers, the code sandbox, the separation between the organisations and
+email approval worked there. That start took three runs of `up.sh`; a clean first start is still to be shown.
+CHECKLIST.md lists what is left.
 
 Identity provider (2026-12-18, [ADR 0017](docs/adr/0017-keycloak-identity-provider.md)): Keycloak issues the
 tokens. People sign in on Keycloak's page (authorization code + PKCE); the API never sees a password, checks
