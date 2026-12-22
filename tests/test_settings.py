@@ -42,6 +42,8 @@ def _start(**env: str) -> subprocess.CompletedProcess:
     ("SANDBOX_BACKEND", "firecracker", "'docker' or 'lambda'"),
     ("MODEL_FALLBACK_PROVIDER", "bedrock", "needs MODEL_FALLBACK_MODEL"),
     ("MODEL_GATEWAY_URL", "portkey:8787", "http:// or https://"),
+    ("WEB_RESEARCH", "yes", "'on' or 'off'"),
+    ("FIRECRAWL_URL", "http://api.firecrawl.dev", "must start with https://"),   # it gets the API key
 ])
 def test_a_bad_setting_stops_the_start_and_is_named(name, value, words):
     r = _start(**{name: value})
@@ -60,6 +62,19 @@ def test_settings_that_need_each_other():
     assert "OPENAI_API_KEY is required" in r.stderr
     r = _start(EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="", EMBEDDING_API_KEY="")
     assert r.returncode != 0 and "EMBEDDING_MODEL is required when EMBEDDING_PROVIDER=openai" in r.stderr
+
+
+def test_web_research_needs_the_personal_data_scan():
+    r = _start(WEB_RESEARCH="on", PII_SCAN="off")
+    assert r.returncode != 0 and "WEB_RESEARCH='on' needs PII_SCAN='on'" in r.stderr
+    assert _start(WEB_RESEARCH="on", PII_SCAN="on").returncode == 0
+
+
+def test_a_renamed_setting_is_named_not_ignored():
+    r = _start(A2A_KB_RESEARCHER_URL="http://127.0.0.1:8520/a2a")
+    assert r.returncode != 0 and "A2A_KB_RESEARCHER_URL is now called A2A_WEB_RESEARCHER_URL" in r.stderr
+    # an old .env has the lines, empty: nothing is lost, so the app starts
+    assert _start(A2A_KB_RESEARCHER_URL="", A2A_KB_RESEARCHER_MODEL="").returncode == 0
 
 
 def test_empty_means_default_and_values_are_normalised():

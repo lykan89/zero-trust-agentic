@@ -50,10 +50,14 @@ OnOff = Literal["on", "off"]
 URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OPA_URL", "API_URL", "MAILPIT_URL",
               "EMBEDDING_BASE_URL", "KEYCLOAK_URL", "KEYCLOAK_PUBLIC_URL", "KEYCLOAK_REDIRECT_URI", "TOOL_GATEWAY_URL",
               "AGENT_CLIENT_ID", "VAULT_ADDR", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL",
-              "MCP_CODE_RUNNER_URL", "A2A_KB_RESEARCHER_URL")
+              "MCP_CODE_RUNNER_URL", "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "FIRECRAWL_URL")
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
                     "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
-                    "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY")
+                    "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY",
+                    "WEB_RESEARCH")
+# Settings that were renamed. Settings the class does not know are ignored, so a value left under the old name would
+# silently do nothing: refuse to start instead.
+RENAMED = {"A2A_KB_RESEARCHER_URL": "A2A_WEB_RESEARCHER_URL", "A2A_KB_RESEARCHER_MODEL": "A2A_WEB_RESEARCHER_MODEL"}
 KEEP_EMPTY = ("OPENAI_TEMPERATURE", "EVAL_JUDGE_TEMPERATURE")   # empty has a meaning of its own here
 
 
@@ -214,10 +218,10 @@ class Settings(BaseSettings):
     VAULT_DB_MIGRATE_ROLE: str = "zta-migrate"
     VAULT_SMTP_PATH: str = "secret/data/zta/smtp"
     DB_OWNER_ROLE: str = Field("app", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
-    # Whose Vault identity this process uses for its own database login and the audit key: "api" (VAULT_TOKEN) or
-    # "gateway" (AppRole zta-gateway: reads the kill switches and appends to the audit log, nothing else). Set
-    # "gateway" where the tool gateway runs as its own process.
-    VAULT_IDENTITY: Literal["api", "gateway"] = "api"
+    # Whose Vault identity this process uses for its own database login and the audit key: "api" (VAULT_TOKEN),
+    # "gateway" or "researcher" (AppRoles zta-gateway and zta-researcher: read the kill switches and append to the
+    # audit log, nothing else). Set it where the tool gateway or web-researcher runs as its own process.
+    VAULT_IDENTITY: Literal["api", "gateway", "researcher"] = "api"
     # With Vault on, the API holds no owner login: `python -m services.migrate` (its own Vault identity, AppRole
     # zta-migrate) brings the database up to date, and the API waits up to this long at startup for it to finish.
     MIGRATION_WAIT_SECONDS: int = Field(300, ge=0, le=3600)
@@ -247,6 +251,15 @@ class Settings(BaseSettings):
     # their name. Locally a folder (git-ignored); in the cloud an S3 bucket with KMS (not built yet).
     UPLOAD_DIR: str = str(REPO_ROOT / ".uploads")
 
+    # ------------------------------------------------------------------ web research (ADR 0025)
+    # The assistant may ask web-researcher one question about the public web; the web tool server sends it to
+    # Firecrawl, an outside company. Off by default, and off without a key: the tool is then not offered at all.
+    # The key: Vault's secret/zta/firecrawl if it holds one, else FIRECRAWL_API_KEY.
+    WEB_RESEARCH: OnOff = "off"
+    FIRECRAWL_API_KEY: str = ""
+    FIRECRAWL_URL: str = "https://api.firecrawl.dev"   # https; http only on this machine (the tests' fake server)
+    VAULT_FIRECRAWL_PATH: str = "secret/data/zta/firecrawl"
+
     # ------------------------------------------------------------------ read by their own modules with env()
     # Checked here so a bad value stops the start too.
     INTEGRITY_MODE: Literal["enforce", "warn"] = "enforce"          # services/integrity.py
@@ -262,8 +275,9 @@ class Settings(BaseSettings):
     MCP_TICKETS_URL: str = ""
     MCP_EMAIL_URL: str = ""
     MCP_CODE_RUNNER_URL: str = ""
-    A2A_KB_RESEARCHER_URL: str = ""                                 # services/a2a/cards.py
-    A2A_KB_RESEARCHER_MODEL: str = ""                               # services/a2a/researcher.py; empty: OPENAI_MODEL
+    MCP_WEB_URL: str = ""
+    A2A_WEB_RESEARCHER_URL: str = ""                                # services/a2a/cards.py
+    A2A_WEB_RESEARCHER_MODEL: str = ""                              # services/a2a/researcher.py; empty: OPENAI_MODEL
     RELEASE_PUBLIC_KEY: str = ""                                    # services/integrity.py; empty: manifests/
 
     # ------------------------------------------------------------------ checks
@@ -282,6 +296,13 @@ class Settings(BaseSettings):
     @classmethod
     def _http_url(cls, value: str) -> str:
         return _url(value)
+
+    @field_validator("FIRECRAWL_URL")
+    @classmethod
+    def _https_or_here(cls, value: str) -> str:
+        if not value.startswith("https://") and urlparse(value).hostname not in ("localhost", "127.0.0.1"):
+            raise ValueError("must start with https:// (http:// only for a server on this machine): it gets the API key")
+        return value.rstrip("/")
 
     @field_validator("DATABASE_URL", "APP_DATABASE_URL", "INGEST_DATABASE_URL")
     @classmethod
@@ -335,6 +356,9 @@ class Settings(BaseSettings):
             problems.append("GUARDRAIL_PROVIDER='bedrock' needs GUARDRAIL_ID and GUARDRAIL_VERSION")
         if self.SANDBOX_BACKEND == "lambda" and not self.SANDBOX_LAMBDA_FUNCTION:
             problems.append("SANDBOX_BACKEND='lambda' needs SANDBOX_LAMBDA_FUNCTION")
+        if self.WEB_RESEARCH == "on" and self.PII_SCAN == "off":
+            problems.append("WEB_RESEARCH='on' needs PII_SCAN='on': a web page that cannot be scanned is dropped")
+        problems += [f"{old} is now called {new}: rename it" for old, new in RENAMED.items() if env(old).strip()]
         if problems:
             raise ValueError("\n  - ".join(problems))
         if self.KB_MIN_SIMILARITY is None:
@@ -453,6 +477,10 @@ SEMANTIC_CACHE_THRESHOLD: float = settings.SEMANTIC_CACHE_THRESHOLD
 SEMANTIC_CACHE_TTL_SECONDS: int = settings.SEMANTIC_CACHE_TTL_SECONDS
 SEMANTIC_CACHE_MAX_CHARS: int = settings.SEMANTIC_CACHE_MAX_CHARS
 UPLOAD_DIR: str = settings.UPLOAD_DIR
+WEB_RESEARCH: bool = settings.WEB_RESEARCH == "on"
+FIRECRAWL_API_KEY: str = settings.FIRECRAWL_API_KEY
+FIRECRAWL_URL: str = settings.FIRECRAWL_URL
+VAULT_FIRECRAWL_PATH: str = settings.VAULT_FIRECRAWL_PATH
 
 
 def main() -> None:

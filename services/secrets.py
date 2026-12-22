@@ -41,6 +41,10 @@ One Vault identity per tool server (the plan's "Vault database roles per tool"):
                                                              of zta_approval_consumer: spend an approval, nothing else)
     ingest      AppRole zta-ingest                           database/creds/zta-ingest (member of zta_ingest)
     sandbox     AppRole zta-sandbox                          nothing (the code runner needs no secret; iteration 7)
+    web         AppRole zta-web                              secret/data/zta/firecrawl, database/creds/zta-web (member of
+                                                             zta_web_search: count one search, nothing else)
+    researcher  AppRole zta-researcher                       database/creds/zta-researcher (member of zta_researcher:
+                                                             read kill switches, append audit rows), the audit key
 
 Each AppRole login returns a token for that identity only (one hour, renewed by logging in again). The
 AppRole secret ids are each identity's "secret zero" (VAULT_SECRET_ID_<IDENTITY>). In dev they are fixed values
@@ -85,10 +89,11 @@ _tokens: dict[str, _Lease] = {}
 _lock = threading.Lock()
 
 # login -> the database secrets role it reads (None: no database login). "runtime" is the process's own login:
-# the API's (zta-runtime) or, in a gateway process (VAULT_IDENTITY=gateway), the gateway's.
+# the API's (zta-runtime) or, in a process of its own, the gateway's or the researcher's (VAULT_IDENTITY).
 DB_ROLES = {"api": None, "kb-search": "zta-kb-search", "tickets": "zta-tickets", "email": "zta-email",
-            "ingest": "zta-ingest", "sandbox": None, "gateway": "zta-gateway", "migrate": "zta-migrate"}
-APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate")
+            "ingest": "zta-ingest", "sandbox": None, "gateway": "zta-gateway", "migrate": "zta-migrate",
+            "web": "zta-web", "researcher": "zta-researcher"}
+APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher")
 
 
 def _secret_id(identity: str) -> str:
@@ -168,12 +173,13 @@ def database_url(login: str) -> str:
 
 
 def app_database_url() -> str:
-    """The runtime role's connection string (every request's queries): the API's login, or the gateway's in a
-    gateway process."""
+    """The runtime role's connection string (every request's queries): the API's login, or in a process of its own
+    the gateway's or the researcher's."""
     if not vault_enabled():
         return config.APP_DATABASE_URL
-    if config.VAULT_IDENTITY == "gateway":
-        return _with_login(config.APP_DATABASE_URL, _lease("database/creds/zta-gateway", "gateway"))
+    if config.VAULT_IDENTITY != "api":
+        return _with_login(config.APP_DATABASE_URL,
+                           _lease(f"database/creds/{DB_ROLES[config.VAULT_IDENTITY]}", config.VAULT_IDENTITY))
     return _with_login(config.APP_DATABASE_URL, _lease(f"database/creds/{config.VAULT_DB_RUNTIME_ROLE}"))
 
 
@@ -241,6 +247,16 @@ def smtp() -> Smtp:
     data = _vault_get(config.VAULT_SMTP_PATH, "email")["data"]
     data = data.get("data", data)  # kv version 2 wraps the secret once more
     return Smtp(str(data["host"]), int(data["port"]), data.get("username") or None, data.get("password") or None)
+
+
+def firecrawl_key() -> str:
+    """The Firecrawl API key, for the web tool server only: from Vault with that server's own identity, else (nothing
+    stored there, or no Vault) FIRECRAWL_API_KEY. "" when there is none: web research is then not set up."""
+    if vault_enabled():
+        data = _vault_get(config.VAULT_FIRECRAWL_PATH, "web")["data"]
+        if key := str(data.get("data", data).get("api_key") or ""):
+            return key
+    return config.FIRECRAWL_API_KEY
 
 
 def status() -> dict:

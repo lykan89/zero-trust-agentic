@@ -26,7 +26,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from services import config, db, policy
+from services import config, db, policy, secrets
 from services.agent import tools
 from services.agent.graph import build_graph
 from services.agent.plan import build_plan_graph
@@ -89,6 +89,7 @@ def web(monkeypatch):
     for name, value in {"WEB_RESEARCH": True, "FIRECRAWL_API_KEY": "test-firecrawl-key",
                         "FIRECRAWL_URL": server.url}.items():
         monkeypatch.setattr(config, name, value)
+    monkeypatch.setattr(secrets, "firecrawl_key", lambda: config.FIRECRAWL_API_KEY)   # never the real one in Vault
     with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
         before = conn.execute("DELETE FROM web_search_days RETURNING tenant, day, used").fetchall()
         try:

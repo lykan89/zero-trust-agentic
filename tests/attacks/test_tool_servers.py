@@ -23,7 +23,7 @@ def vault(monkeypatch):
         pytest.skip("Vault is not running (docker compose up -d starts it)")
     monkeypatch.setattr(config, "VAULT_ADDR", "http://127.0.0.1:8200")
     monkeypatch.setattr(config, "VAULT_TOKEN", "zta-api-dev-token")
-    for name in ("KB_SEARCH", "TICKETS", "EMAIL", "INGEST", "SANDBOX"):
+    for name in ("KB_SEARCH", "TICKETS", "EMAIL", "INGEST", "SANDBOX", "WEB", "RESEARCHER"):
         monkeypatch.setenv(f"VAULT_SECRET_ID_{name}", f"zta-{name.lower().replace('_', '-')}-dev-secret")
     secrets.forget()
     yield
@@ -35,6 +35,24 @@ def _connect(login: str):
     conn.execute("SELECT set_config('app.tenant_id', 'foodcart', false), set_config('app.role', 'manager', false), "
                  "set_config('app.user_id', 'tom', false)")
     return conn
+
+
+def test_only_the_web_server_reads_the_firecrawl_key(vault, monkeypatch):
+    monkeypatch.setattr(config, "FIRECRAWL_API_KEY", "from-the-env")
+    stored = secrets._vault_get(config.VAULT_FIRECRAWL_PATH, "web")["data"]["data"]["api_key"]
+    assert secrets.firecrawl_key() == (stored or "from-the-env")
+    for other in ("api", "researcher", "gateway", "email", "kb-search", "sandbox"):
+        with pytest.raises(secrets.SecretsUnavailable, match="HTTP 403"):
+            secrets._vault_get(config.VAULT_FIRECRAWL_PATH, other)
+
+
+@pytest.mark.parametrize("login, role", [("web", "zta_web_search"), ("researcher", "zta_researcher")])
+def test_the_two_web_logins_read_no_company_data(vault, login, role):
+    with _connect(login) as conn:
+        assert conn.execute("SELECT pg_has_role(current_user, %s, 'member')", (role,)).fetchone()[0]
+        for table in ("kb_articles", "tickets", "app_users", "web_search_days", "approval_grants"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                conn.execute(f"SELECT 1 FROM {table}")
 
 
 def test_kb_search_login_reads_articles_and_nothing_else(vault):

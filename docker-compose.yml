@@ -59,6 +59,7 @@ services:
     environment:
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: root
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}   # from .env; stored in Vault for the web tool server only
     volumes:
       - ./vault:/vault-init:ro
     depends_on: [vault, postgres]

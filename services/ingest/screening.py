@@ -102,6 +102,18 @@ def bedrock_prompt_attack(text: str, client=None) -> bool | None:
     return False
 
 
+_LONG_WORD = re.compile(r"\S{200,}")
+_BREAK = re.compile(r"(.{100,}?)(?:[^\w\s@.-]|_)", re.S)
+
+
+def _for_scanning(text: str) -> str:
+    """The same text, just as long, with a space in place of a sign here and there inside a "word" of 200 or more
+    characters. The scanner's tokenizer takes signs off a word one at a time and starts over each time: 8,000
+    characters of "[](" kept it busy for seven seconds, and four times as many take sixteen times as long (F32).
+    The signs of an address or a number (@ . -) stay; runs of those are quick."""
+    return _LONG_WORD.sub(lambda word: _BREAK.sub(r"\1 ", word.group()), text)
+
+
 def mask_pii(text: str, tenant: str, findings: Counter) -> str:
     """Replaces PII of the masked types with <TYPE>, keeping the tenant's own email addresses."""
     if config.PII_SCAN == "off":
@@ -109,7 +121,7 @@ def mask_pii(text: str, tenant: str, findings: Counter) -> str:
         return text
     try:
         from services.agent.evidence import MIN_SCORE, _analyzer
-        results = _analyzer().analyze(text=text, language="en", entities=policy.mask_entities(),
+        results = _analyzer().analyze(text=_for_scanning(text), language="en", entities=policy.mask_entities(),
                                       score_threshold=MIN_SCORE)
     except ImportError:
         findings["pii_scan_unavailable"] += 1
