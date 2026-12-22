@@ -138,6 +138,9 @@ pytest                                          # 619 tests: see "Tests" below
 docker compose run --rm opa test /policy -v     # the policy's own unit tests: 43 pass
 ```
 
+In Git Bash, put `MSYS_NO_PATHCONV=1` in front of that last command; otherwise Git Bash turns `/policy` into a Windows
+path and OPA finds nothing.
+
 - `python -m services.migrate` applies the migrations and embeds any knowledge base article without a vector
   (without Vault the API does both at startup). With Vault the API holds no owner login: it waits up to
   `MIGRATION_WAIT_SECONDS` for the schema its code expects, then stops naming what is missing. The first run

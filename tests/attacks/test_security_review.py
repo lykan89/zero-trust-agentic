@@ -116,9 +116,9 @@ def test_each_pod_reads_only_its_own_secret_id():
 
 
 def test_no_secret_id_is_derived_from_a_shared_value():
-    init = (ROOT / "vault/init.sh").read_text()
+    init = (ROOT / "vault/init.sh").read_text(encoding="utf-8")
     assert "SECRET_ID_SUFFIX" not in init
-    tf = (ROOT / "infra/session/app.tf").read_text()
+    tf = (ROOT / "infra/session/app.tf").read_text(encoding="utf-8")
     assert 'resource "random_password" "vault_secret_id"' in tf
     assert '"vault-secret-id"' not in tf  # the old single shared value
 

@@ -9,7 +9,15 @@ import pytest
 from services import config, sandbox
 from services.agent import model_gateway
 from services.ingest import screening
-from services.sandbox_lambda import handler
+
+try:
+    from services.sandbox_lambda import handler
+except ModuleNotFoundError as exc:
+    if exc.name != "resource":  # any other missing module is a real error
+        raise
+    handler = None
+# The function runs on Lambda (Linux) and limits programs with Unix-only calls; CI runs these tests on Linux.
+needs_linux = pytest.mark.skipif(handler is None, reason="the Lambda function needs Linux (module resource)")
 
 CREDS = {"aws_access_key_id": "ASIAEXAMPLE", "aws_secret_access_key": "secret", "aws_session_token": "token"}
 
@@ -92,26 +100,31 @@ def test_lambda_backend_without_a_function_name_runs_nothing(monkeypatch):
 
 
 # ------------------------------------------------------------------ Lambda sandbox: the function itself
+@needs_linux
 def test_handler_runs_a_program_and_returns_what_it_printed():
     out = handler.handler({"code": "print(sum(range(10)))"}, None)
     assert out == {"exit_code": 0, "output": "45\n", "timed_out": False}
 
 
+@needs_linux
 def test_handler_gives_the_program_no_environment():
     out = handler.run("import os; print(sorted(k for k in os.environ if not k.startswith('LC_')))")
     assert out["output"].strip() in ("['PYTHONDONTWRITEBYTECODE']", "[]")
 
 
+@needs_linux
 def test_handler_stops_a_program_at_the_timeout():
     out = handler.run("while True: pass", timeout=1)
     assert out["timed_out"] and out["exit_code"] == 137
 
 
+@needs_linux
 def test_handler_caps_output_and_reports_failure():
     out = handler.run("print('x' * 100000); raise SystemExit(3)", max_output=100)
     assert out["exit_code"] == 3 and len(out["output"]) == 100
 
 
+@needs_linux
 def test_handler_refuses_a_program_that_is_too_long():
     out = handler.run("x" * (handler.MAX_CODE + 1))
     assert out["exit_code"] == 2 and "Refused" in out["output"]
