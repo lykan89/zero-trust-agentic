@@ -161,6 +161,12 @@ resource "helm_release" "app" {
   namespace = kubernetes_namespace_v1.zta.metadata[0].name
   timeout   = 1200 # first start: image pull, seeding, Keycloak build
 
+  # If a start fails, Helm keeps the name and Terraform forgets the release, so the next up.sh would stop at "cannot
+  # re-use a name that is still in use" (B-62). These two let it take over what the failed start left behind:
+  # take_ownership also compares custom objects (the Cilium rules) with what is live, which Helm skips without it.
+  replace        = true
+  take_ownership = true
+
   values = [yamlencode({
     publicHost = local.public_host
     region     = var.region

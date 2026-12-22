@@ -217,3 +217,10 @@ def test_pods_with_an_aws_role_can_reach_the_credentials_agent():
            and rule["toPorts"] == [{"ports": [{"port": "80", "protocol": "TCP"}]}]}
     assert may == {"api", "mcp-code-runner", "mcp-web"}   # the pods with a role in infra/session/app.tf
     assert "169.254." not in str([d for d in docs if d["kind"] == "NetworkPolicy"])
+
+
+def test_a_second_up_takes_over_a_failed_app_start():
+    """B-62: Terraform forgets a release whose start failed, but Helm keeps its name in the cluster."""
+    app = Path("infra/session/app.tf").read_text(encoding="utf-8").split('resource "helm_release" "app"')[1]
+    assert re.search(r"^  replace +\= true$", app, flags=re.M)
+    assert re.search(r"^  take_ownership +\= true$", app, flags=re.M)
