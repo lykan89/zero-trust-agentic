@@ -101,7 +101,7 @@ variable "model_base_url" {
 
 variable "model_name" {
   type    = string
-  default = "deepseek-chat"
+  default = "deepseek-flash"
 }
 
 variable "model_api_key_parameter" {

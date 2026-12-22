@@ -19,7 +19,7 @@ images:
 model:
   provider: openai                 # "scripted" runs the app without any model
   baseUrl: https://api.deepseek.com/v1
-  name: deepseek-chat
+  name: deepseek-flash
   extraBody: '{"thinking": {"type": "disabled"}}'
   apiKeyParameter: /zta/deepseek-api-key   # SSM SecureString; read by an init container, never stored in Kubernetes
   fallbackModel: openai.gpt-oss-120b-1:0   # on Bedrock, through Portkey; empty = no fallback
