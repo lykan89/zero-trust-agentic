@@ -48,3 +48,17 @@ test_people_inside_objects_keep_role_and_organisation_only if {
 test_arguments_that_are_not_an_object_are_removed if {
 	{"op": "remove", "path": "/input/args"} in log.mask with input as {"input": {"tool": "x", "args": "secret text"}}
 }
+
+# A web question goes to an outside company, never to the log: not as an argument, not as the names found in it, and
+# not in the reason of the web tool server's own question (zta/web_question), which may repeat part of it.
+test_a_web_question_is_not_in_the_log if {
+	event := {
+		"input": {"tool": "research", "role": "hr", "args": {"question": "q"}, "context": {"web": {"names": ["alice"]}}},
+		"result": {"verdict": "deny", "rule": "web_names", "reason": "It names alice."},
+	}
+	log.mask == {
+		{"op": "upsert", "path": "/input/args", "value": ["question"]},
+		{"op": "upsert", "path": "/input/context", "value": {}},
+		{"op": "remove", "path": "/result/reason"},
+	} with input as event
+}

@@ -189,12 +189,67 @@ def clean_docx(data: bytes) -> Cleaned:
 # ------------------------------------------------------------------ Markdown
 
 _COMMENT = re.compile(r"<!--.*?(-->|$)", re.S)
-_MD_COMMENT = re.compile(r"^\s{0,3}\[(?://|comment|\s*#\s*)\]:\s*(?:#|<>)\s*(?:\(.*?\)|\".*?\"|'.*?')?\s*$", re.M | re.I)
+_MD_COMMENT = re.compile(r"^\s{0,3}\[(?://|comment|\s*#\s*)\]:\s*(?:#|<>)(?:\s*(?:\(.*?\)|\".*?\"|'.*?'))?\s*$", re.M | re.I)
 _HIDDEN_STYLE = r"""(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?:\.0*)?\b|color\s*:\s*(?:#f{3}\b|#f{6}\b|white\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))"""
-_HIDDEN_ELEMENT = re.compile(
-    r"<(?P<tag>[a-z][a-z0-9]*)\b(?=[^>]*(?:\bhidden\b|style\s*=\s*[\"'][^\"']*" + _HIDDEN_STYLE + r"))[^>]*>.*?</(?P=tag)\s*>",
-    re.I | re.S)
-_TAG = re.compile(r"</?[a-z][a-z0-9-]*\b[^>]*>", re.I)
+_HIDDEN = re.compile(r"\bhidden\b|style\s*=\s*[\"'][^\"']*" + _HIDDEN_STYLE, re.I)
+_TAG_START = re.compile(r"<(/?)([a-z][a-z0-9-]*)\b", re.I)
+_VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())   # these hold no text
+
+
+@dataclass
+class _Tag:
+    start: int
+    end: int
+    name: str
+    closing: bool
+    hidden: bool
+    until: int | None = None   # an opening tag: the index of the closing tag that ends it
+
+
+def _html_tags(text: str) -> list[_Tag]:
+    """Every raw HTML tag, each opening one paired with the closing tag that ends it (or, when the nesting is broken,
+    with the next closing tag of its name). One pass over the text, whatever it holds: an earlier version used one
+    regular expression per hidden element, and 60 kB of "<a <a <a" kept it busy for 14 seconds (fault F33)."""
+    tags: list[_Tag] = []
+    at, end = 0, -1
+    while m := _TAG_START.search(text, at):
+        if end < m.end():
+            end = text.find(">", m.end())
+        if end < 0:
+            break
+        closing = bool(m.group(1))
+        tags.append(_Tag(m.start(), end + 1, m.group(2).lower(), closing,
+                         not closing and _HIDDEN.search(text, m.end(), end) is not None))
+        at = end + 1
+    open_tags: dict[str, list[_Tag]] = {}
+    for i, tag in enumerate(tags):
+        if not tag.closing:
+            open_tags.setdefault(tag.name, []).append(tag)
+        elif open_tags.get(tag.name):
+            open_tags[tag.name].pop().until = i
+    next_close: dict[str, int] = {}
+    for i in range(len(tags) - 1, -1, -1):
+        if tags[i].closing:
+            next_close[tags[i].name] = i
+        elif tags[i].until is None and tags[i].name not in _VOID:
+            tags[i].until = next_close.get(tags[i].name)
+    return tags
+
+
+def _strip_html(text: str, findings: Counter) -> str:
+    """Hidden elements go with everything inside them; of every other tag only the tag goes."""
+    tags, out, at, i = _html_tags(text), [], 0, 0
+    while i < len(tags):
+        tag = tags[i]
+        out.append(text[at:tag.start])
+        if tag.hidden and tag.name not in _VOID and tag.until is not None:
+            findings["html_hidden"] += 1
+            i = tag.until
+        else:
+            findings["html_tag"] += 1
+        at = tags[i].end
+        i += 1
+    return "".join(out) + text[at:]
 
 
 def clean_markdown(data: bytes) -> Cleaned:
@@ -205,13 +260,7 @@ def clean_markdown(data: bytes) -> Cleaned:
     for rule, pattern in (("html_comment", _COMMENT), ("md_comment", _MD_COMMENT)):
         text, n = pattern.subn("", text)
         findings[rule] += n
-    while True:  # nested hidden elements: strip from the inside out
-        text, n = _HIDDEN_ELEMENT.subn("", text)
-        findings["html_hidden"] += n
-        if not n:
-            break
-    text, n = _TAG.subn("", text)
-    findings["html_tag"] += n
+    text = _strip_html(text, findings)
     findings = Counter({k: v for k, v in findings.items() if v})
     return Cleaned(clean_characters(text, findings), findings)
 

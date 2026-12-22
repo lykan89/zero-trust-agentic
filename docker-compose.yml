@@ -3,7 +3,7 @@
 #
 # Host ports (all bound to 127.0.0.1): Postgres 5432, Redis 6379, Mailpit SMTP 1025 and web UI 9025, Keycloak 8180,
 # OPA 8181, Vault 8200. The Python processes use 8500 (API), 8501 (chat page), 8510 (tool gateway, if run on its
-# own), 8511-8514 (MCP servers, if run on their own) and 8520 (kb-researcher, if run on its own). README "Ports".
+# own), 8511-8515 (MCP servers, if run on their own) and 8520 (web-researcher, if run on its own). README "Ports".
 services:
   postgres:
     image: pgvector/pgvector:pg17   # Postgres 17 with the pgvector extension, for semantic search
@@ -33,10 +33,11 @@ services:
     # Policy engine (iteration 2): every tool call is decided by policy/zta.rego.
     # Unit tests for the policy: docker compose run --rm opa test /policy -v
     image: openpolicyagent/opa:1.23.2-static
-    command: ["run", "--server", "--addr", "0.0.0.0:8181", "--watch",
+    # --authorization=basic: policy/authz.rego decides who may use OPA's own API. Nobody may change a rule over it.
+    command: ["run", "--server", "--addr", "0.0.0.0:8181", "--watch", "--authorization=basic",
               "--set", "decision_logs.console=true", "/policy"]   # decision log: every verdict, on stdout
     ports:
-      - "127.0.0.1:8181:8181"   # only this machine can ask (or change) the policy engine
+      - "127.0.0.1:8181:8181"   # only this machine can ask the policy engine
     volumes:
       - ./policy:/policy:ro
 
@@ -58,6 +59,7 @@ services:
     environment:
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: root
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}   # from .env; stored in Vault for the web tool server only
     volumes:
       - ./vault:/vault-init:ro
     depends_on: [vault, postgres]

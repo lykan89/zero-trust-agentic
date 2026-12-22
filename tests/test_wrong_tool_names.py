@@ -41,7 +41,7 @@ def chat(message: str, user: str = "alice") -> list:
 # ------------------------------------------------------------------ what the model is offered
 
 @pytest.mark.parametrize("user", sorted(DEMO_USERS))
-def test_system_prompt_names_exactly_the_roles_tools(fake, user):
+def test_system_prompt_names_exactly_the_roles_tools(web, fake, user):   # web: research is switched on
     fake.replies = [("text", "Hello.")]
     chat("hi", user)
     request = fake.requests[0]
@@ -70,7 +70,7 @@ def test_refused_tool_name_is_retried_once_with_the_real_tools(fake):
     first, retry = system_prompt(fake.requests[0]), system_prompt(fake.requests[1])
     assert "rb_search" not in first
     assert "a tool named rb_search, which does not exist" in retry
-    assert "The only tools you can call are: kb_search, ticket_read, send_email, run_python, research." in retry
+    assert "The only tools you can call are: kb_search, ticket_read, send_email, run_python." in retry
     assert tool_names(fake.requests[1]) == tool_names(fake.requests[0])  # the same tools, nothing added
 
 
@@ -103,12 +103,12 @@ def test_a_second_refusal_ends_the_turn_with_a_plain_answer(fake):
 
 
 def test_a_tool_the_role_lacks_is_also_refused_by_the_provider_and_retried(fake):
-    # hana (HR) is offered kb_search and research only; the model asks for send_email anyway.
+    # hana (HR) is offered kb_search only (web research is off); the model asks for send_email anyway.
     fake.replies = [("reject_tool", "send_email"), ("text", "I can't send email.")]
     messages = chat("Email Tom the leave policy", user="hana")
     assert messages[-1].content == "I can't send email."
-    assert "The only tools you can call are: kb_search, research." in system_prompt(fake.requests[1])
-    assert tool_names(fake.requests[1]) == ["kb_search", "research"]
+    assert "The only tools you can call are: kb_search." in system_prompt(fake.requests[1])
+    assert tool_names(fake.requests[1]) == ["kb_search"]
 
 
 def test_other_provider_errors_are_not_swallowed(fake):

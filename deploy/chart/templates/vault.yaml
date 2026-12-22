@@ -93,7 +93,7 @@ spec:
               valueFrom: {secretKeyRef: {name: zta-secrets, key: postgres-password}}
             - name: API_TOKEN_ID
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-api-token}}
-            {{- range $name := list "kb-search" "tickets" "email" "ingest" "sandbox" "gateway" "migrate" }}
+            {{- range $name := list "kb-search" "tickets" "email" "ingest" "sandbox" "gateway" "migrate" "web" "researcher" }}
             - name: SECRET_ID_{{ $name | upper | replace "-" "_" }}
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-{{ $name }}}}
             {{- end }}

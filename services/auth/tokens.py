@@ -7,9 +7,9 @@ tool_tokens.py) and A2A delegation tokens (services/auth/agent_tokens.py), issue
 Why asymmetric: a process that only verifies those tokens needs the public key alone. Such a process (the tool
 gateway and the MCP servers when each runs on its own, as in deploy/chart) sets JWT_PUBLIC_KEY_PATH to a file with
 the public key: it then never reads the private key, and _private_key() refuses, so a compromised tool server
-cannot mint a token for another tool, user or tenant. Only the API (and the researcher agent beside it, which
-exchanges tokens for its own tool calls) holds the private key. Verifiers pin the algorithm (no "none", no HS256
-with the public key). The public key is also at GET /.well-known/jwks.json; `python -m services.auth.tokens
+cannot mint a token for another tool, user or tenant. Only the API holds the private key;
+the researcher agent, on its own, swaps its tokens at the API's POST /oauth/token. Verifiers pin the algorithm (no
+"none", no HS256 with the public key). The public key is also at GET /.well-known/jwks.json; `python -m services.auth.tokens
 public-key` prints it as PEM.
 """
 from __future__ import annotations

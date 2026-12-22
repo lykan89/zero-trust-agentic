@@ -23,8 +23,10 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 
 from services import db, policy
 
+from . import evidence
+
 # Their results are text other people wrote. run_python (iteration 7): the program may have processed such text,
-# so what it prints counts as untrusted too. research (iteration 8): another agent's answer, built from articles.
+# so what it prints counts as untrusted too. research: another agent's answer, built from web pages (ADR 0026).
 DATA_TOOLS = frozenset({"kb_search", "ticket_read", "summarize", "run_python", "research"})
 OWN_TEXT = frozenset({"Ticket not found.", "No articles found."})   # the tools' own words: nothing to fence
 TICKET_READERS = ["manager", "tl", "developer"]  # seed/006_role_rules.sql; its own customer via "customer"
@@ -68,9 +70,13 @@ def items_from_result(tool: str, args: dict, content: str, artifact) -> list[dic
     """The labelled items one successful tool result brought into the run."""
     sensitive = policy.sensitive_spaces()
     items = []
-    if tool in ("kb_search", "research") and isinstance(artifact, dict):
-        # research: the articles the kb-researcher agent read, labelled from Postgres by services/a2a/client.py;
-        # one with no known section counts as confidential (space None).
+    if tool == "research" and isinstance(artifact, dict):
+        # Web pages: anyone may read them and anyone may have written them. One item per site.
+        for s in artifact.get("sources", []):
+            host = s["address"].split("/")[0]
+            items.append({"kind": "web", "id": f"web:{host}", "title": s["title"], "space": "web", "sensitive": False,
+                          "readers": [], "customer": None, "untrusted": True})
+    elif tool == "kb_search" and isinstance(artifact, dict):
         for a in artifact.get("articles", []):
             items.append({"kind": "article", "id": a["id"], "title": a.get("title") or a["id"], "space": a["space"],
                           "sensitive": "*" in sensitive or a["space"] is None or a["space"] in sensitive,
@@ -134,12 +140,35 @@ def recipient(tenant: str, to: str, trusted_text: str) -> dict:
     return {"named_by_user": named, "user": user, "role": role}
 
 
+def web_facts(tenant: str, question: str, messages: list[BaseMessage]) -> dict:
+    """What a question for the public web contains, for the policy (rules web_*): kinds of personal data, whether
+    that could be checked, names of this organisation and its people, and the person's longest message (a long one is
+    text they pasted, and the question may repeat it)."""
+    pii = evidence.scan(question)
+    text = question.lower()
+    names = [tenant] if tenant.lower() in re.sub(r"[\W_]", "", text) else []
+    for username, display_name in db.app_rows("SELECT username, display_name FROM app_users WHERE tenant = %s "
+                                              "ORDER BY username", (tenant,)):
+        if any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text)
+               for n in {username.lower(), display_name.lower(), display_name.split()[0].lower()}):
+            names.append(username)
+    return {"pii": sorted(pii["found"]), "scanned": pii["available"], "names": names,
+            "longest_message": max((len(str(m.content)) for m in messages if isinstance(m, HumanMessage)), default=0)}
+
+
+def _sensitive(messages: list[BaseMessage]) -> list[dict]:
+    return [{"id": d["id"], "space": d["space"], "readers": d["readers"], "customer": d["customer"]}
+            for d in data_read(messages) if d["sensitive"]]
+
+
 def context_for(tenant: str, call: dict, messages: list[BaseMessage]) -> dict:
     """The labels policy.decide() needs for one tool call in the tool loop (react mode): conservative,
     the whole run so far counts."""
     context: dict = {"untrusted": has_untrusted(messages)}
     if call["name"] == "send_email":
-        context["sensitive"] = [{"id": d["id"], "space": d["space"], "readers": d["readers"],
-                                 "customer": d["customer"]} for d in data_read(messages) if d["sensitive"]]
+        context["sensitive"] = _sensitive(messages)
         context["recipient"] = recipient(tenant, call["args"].get("to", ""), user_text(messages))
+    elif call["name"] == "research":
+        context["sensitive"] = _sensitive(messages)
+        context["web"] = web_facts(tenant, str(call["args"].get("question", "")), messages)
     return context

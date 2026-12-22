@@ -42,7 +42,8 @@ signing key, another pod's login or the schema owner.
 ## Consequences
 
 - The researcher agent runs beside the API in the same pod and exchanges tokens for its own tool calls, so it
-  still holds the private key. Moving it out means giving it its own token exchange, a later step.
+  still holds the private key. Moving it out means giving it its own token exchange, a later step. (Done 2026-12-22,
+  ADR 0026.)
 - The API pod still reads `VAULT_SECRET_ID_INGEST` because uploads run the ingest pipeline in-process.
 - A local start with Vault needs `python -m services.migrate` before the API (README "Run it").
 

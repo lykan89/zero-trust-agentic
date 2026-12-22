@@ -37,7 +37,7 @@ class CardRefused(Exception):
 
 
 def researcher_url() -> str:
-    return config.env("A2A_KB_RESEARCHER_URL") or RESEARCHER_URL_DEFAULT
+    return config.env("A2A_WEB_RESEARCHER_URL") or RESEARCHER_URL_DEFAULT
 
 
 def _bearer(audience: str) -> dict[str, Any]:
@@ -65,22 +65,22 @@ def build(name: str) -> dict[str, Any]:
                         "description": "Answer a question about the organisation's tickets and knowledge base.",
                         "tags": ["support"], "examples": ["How long do refunds take?"]}],
         }
-    if name == "kb-researcher":
+    if name == "web-researcher":
         return common | {
-            "name": "kb-researcher",
-            "description": "Researches a question across the organisation's knowledge base and returns a short "
-                           "brief with article ids. Reads only; sends nothing.",
+            "name": "web-researcher",
+            "description": "Answers one question from the public web: a short brief from at most three pages, with "
+                           "a numbered list of them. Only the question leaves the organisation. Not verified.",
             "supportedInterfaces": [{"url": researcher_url(), "protocolBinding": "JSONRPC",
                                      "protocolVersion": PROTOCOL_VERSION}],
-            "securitySchemes": _bearer("zta-agents/kb-researcher"),
-            "skills": [{"id": "kb_research", "name": "Knowledge base research",
-                        "description": "Find the articles that answer a question and summarise what they say.",
-                        "tags": ["knowledge-base", "read-only"], "examples": ["What is the refund policy?"]}],
+            "securitySchemes": _bearer("zta-agents/web-researcher"),
+            "skills": [{"id": "web_research", "name": "Web research",
+                        "description": "Search the public web once for a question and summarise what the pages say.",
+                        "tags": ["web", "read-only"], "examples": ["How does Redis append-only persistence work?"]}],
         }
     raise KeyError(name)
 
 
-AGENTS = ("support-assistant", "kb-researcher")
+AGENTS = ("support-assistant", "web-researcher")
 
 
 def canonical(card: dict[str, Any]) -> bytes:

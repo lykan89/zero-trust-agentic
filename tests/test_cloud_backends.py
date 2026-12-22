@@ -65,6 +65,9 @@ def test_every_request_gets_a_fresh_routing_header(monkeypatch):
 
 
 # ------------------------------------------------------------------ Lambda sandbox: the client side
+OWNER = ("foodcart", "tom")
+
+
 class FakeLambda:
     def __init__(self, body, function_error=None):
         self.body, self.function_error, self.sent = body, function_error, None
@@ -80,7 +83,7 @@ class FakeLambda:
 def test_lambda_backend_sends_the_program_and_returns_its_output(monkeypatch):
     monkeypatch.setattr(sandbox, "LAMBDA_FUNCTION", "zta-sandbox")
     fake = FakeLambda({"exit_code": 0, "output": "42\n", "timed_out": False})
-    result = sandbox.run_lambda("print(6*7)", client=fake)
+    result = sandbox.run_lambda("print(6*7)", OWNER, client=fake)
     assert result.exit_code == 0 and result.output == "42\n" and not result.timed_out
     assert fake.sent["FunctionName"] == "zta-sandbox"
     assert json.loads(fake.sent["Payload"]) == {"code": "print(6*7)", "timeout": sandbox.TIMEOUT_SECONDS,
@@ -90,13 +93,13 @@ def test_lambda_backend_sends_the_program_and_returns_its_output(monkeypatch):
 def test_lambda_backend_reports_a_failed_function_as_unavailable(monkeypatch):
     monkeypatch.setattr(sandbox, "LAMBDA_FUNCTION", "zta-sandbox")
     with pytest.raises(sandbox.SandboxUnavailable, match="failed"):
-        sandbox.run_lambda("print(1)", client=FakeLambda({"errorMessage": "boom"}, "Unhandled"))
+        sandbox.run_lambda("print(1)", OWNER, client=FakeLambda({"errorMessage": "boom"}, "Unhandled"))
 
 
 def test_lambda_backend_without_a_function_name_runs_nothing(monkeypatch):
     monkeypatch.setattr(sandbox, "LAMBDA_FUNCTION", "")
     with pytest.raises(sandbox.SandboxUnavailable, match="SANDBOX_LAMBDA_FUNCTION"):
-        sandbox.run_lambda("print(1)", client=FakeLambda({}))
+        sandbox.run_lambda("print(1)", OWNER, client=FakeLambda({}))
 
 
 # ------------------------------------------------------------------ Lambda sandbox: the function itself

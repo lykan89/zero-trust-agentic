@@ -396,7 +396,7 @@ def test_whois_finds_the_person_behind_a_pseudonym(capsys):
 
 STANDALONE = ["services.gateway.main:app", "services.mcp_servers.kb_search:app", "services.mcp_servers.tickets:app",
               "services.mcp_servers.email_sender:app", "services.mcp_servers.code_runner:app",
-              "services.a2a.researcher:app"]
+              "services.mcp_servers.web_search:app", "services.a2a.researcher:app"]
 
 
 @pytest.mark.parametrize("target", STANDALONE)

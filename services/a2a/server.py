@@ -5,7 +5,8 @@ Another agent (or a person's client) sends JSON-RPC SendMessage with the person'
 A2A-Version: 1.0. It is the same turn as POST /chat: the same route rule, kill switch, budgets, OPA and
 approvals; the message's contextId is the conversation id. The answer is a Task:
 
-    done                         TASK_STATE_COMPLETED, the answer as an artifact
+    done                         TASK_STATE_COMPLETED, the answer as an artifact; when the web was searched for it,
+                                 metadata.webSourcesNotVerified holds the pages (web_sources in POST /chat)
     an approval is needed        TASK_STATE_INPUT_REQUIRED: the person approves in the app; nothing ran
     stopped (kill, budget, ...)  TASK_STATE_FAILED, with the reason
 """
@@ -61,7 +62,9 @@ def handle(body: Any, version: str | None, run_turn: Callable[[str, uuid.UUID], 
     status: dict[str, Any] = {"state": state, "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     if state != "TASK_STATE_COMPLETED":
         status["message"] = {"messageId": str(uuid.uuid4()), "role": "ROLE_AGENT", "parts": [{"text": text_out}]}
+    artifact: dict[str, Any] = {"artifactId": str(uuid.uuid4()), "name": "answer", "parts": [{"text": text_out}]}
+    if out.get("web_sources"):
+        artifact["metadata"] = {"webSourcesNotVerified": out["web_sources"]}
     task = {"id": str(uuid.uuid4()), "contextId": str(conversation), "status": status,
-            "artifacts": [{"artifactId": str(uuid.uuid4()), "name": "answer", "parts": [{"text": text_out}]}]
-            if state == "TASK_STATE_COMPLETED" else []}
+            "artifacts": [artifact] if state == "TASK_STATE_COMPLETED" else []}
     return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": {"task": task}})

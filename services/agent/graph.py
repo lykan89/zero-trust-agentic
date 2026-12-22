@@ -72,7 +72,7 @@ from typing import Annotated
 
 import logfire
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
@@ -82,6 +82,7 @@ from langgraph.runtime import Runtime
 from services import audit, integrity, killswitch, observability, policy
 from services.auth.models import SecurityContext
 from services.observability import digest
+from services.web.sources import cite_only
 
 from . import approvals, cache, evidence, labels, render, supervisor, tool_errors, tools
 from .labels import data_read  # noqa: F401  (the API and tests use it from here)
@@ -134,6 +135,15 @@ def action_for_card(call: dict, decision: policy.Decision, context: dict) -> dic
     if call["name"] == "send_email":
         action["evidence"] = {"pii": evidence.scan(str(call["args"].get("body", "")))}
     return action
+
+
+def web_sources(messages: list[BaseMessage]) -> list[dict]:
+    """The web pages behind this turn's answer, one entry per search: the question that left, its numbered sources
+    and how many pages the safety checks left out. Taken from the tool's own result, never from the model's text."""
+    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    return [{"question": m.artifact["question"], "sources": m.artifact["sources"], "dropped": m.artifact["dropped"]}
+            for m in messages[start:]
+            if isinstance(m, ToolMessage) and m.name == "research" and m.status != "error" and m.artifact]
 
 
 def finish_answer(ctx: SecurityContext, message: AIMessage) -> AIMessage:
@@ -206,7 +216,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
                     "cache": {"hit": True, "similarity": hit["similarity"], "entry": hit["entry"]}})]}
         # The model is offered only the tools OPA lists for this role; each tool checks again.
         # Iteration 6 (F11): a tool whose definition differs from the signed manifest is withheld from the model.
-        offered, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in policy.tools_for(ctx.role)])
+        offered, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in policy.tools_for(ctx.role)
+                                                      and not tools.switched_off(t.name)])
         if withheld:
             audit.record(ctx, "integrity.tool_withheld", {"tools": withheld, "enforced": integrity.enforcing()},
                          thread_id=supervisor.thread_id())
@@ -265,6 +276,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
                 decision = policy.Decision("deny", "budget", f"Refused by the run's budget: {over[call['id']]}.")
             elif call["name"] in withheld:
                 decision = policy.Decision("deny", "tool_integrity", f"Refused: {withheld[call['name']]}.")
+            elif off := tools.switched_off(call["name"]):
+                decision = policy.Decision("deny", "switched_off", off)
             else:
                 decision = policy.decide(tenant=ctx.tenant, role=ctx.role, user=ctx.user, tool=call["name"],
                                          args=call["args"], context=context)
@@ -339,7 +352,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         if stop:
             return refuse(f"Not done: stopped by the kill switch (#{stop['id']}).")
         planned = (state.get("pending") or {}).get(call["id"]) or {}
-        if planned.get("rule") in ("budget", "tool_integrity"):
+        if planned.get("rule") in ("budget", "tool_integrity", "switched_off"):
             return refuse(planned["reason"])
         decision = decide(ctx, call, state["messages"])
         if decision.verdict == "deny":
@@ -374,7 +387,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
             if text in labels.OWN_TEXT or labels.unfence(text) != text:
                 continue
             call = calls.get(m.tool_call_id, {"args": {}})
-            source = str(call["args"].get("ticket_id") or call["args"].get("query") or "")[:80]
+            source = str(call["args"].get("ticket_id") or call["args"].get("query") or call["args"].get("question")
+                         or "")[:80]
             fenced.append(m.model_copy(update={"content": labels.spotlight(m.name, source, text)}))
             sources += [i["id"] for i in labels.items_from_result(m.name, call["args"], text, m.artifact)]
         if not fenced:
@@ -395,7 +409,11 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
     def output_renderer(state: State, runtime: Runtime[SecurityContext]):
         """The answer is made safe before anyone sees it (F7), and scanned for PII (evidence)."""
         ctx = runtime.context
-        answer = finish_answer(ctx, state["messages"][-1])
+        last = state["messages"][-1]
+        if searches := web_sources(state["messages"]):   # a cited number that none of the listed pages has goes
+            numbers = {page["n"] for search in searches for page in search["sources"]}
+            last = last.model_copy(update={"content": cite_only(str(last.content), numbers)})
+        answer = finish_answer(ctx, last)
         audit.record(ctx, "output.release", {"removed": len(answer.additional_kwargs["render"]["removed"]),
                                              "answer": digest(str(answer.content))}, thread_id=supervisor.thread_id())
         if cacheable(state):

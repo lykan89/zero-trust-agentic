@@ -186,7 +186,8 @@ test_roles_per_route if {
 	route_rule("GET", "/tickets", "admin") == "route_role"
 	route_rule("POST", "/tickets/{ticket_id}/comments", "hr") == "route_role"
 	route_ok("POST", "/chat/approve", "manager")
-	route_rule("POST", "/chat/approve", "tl") == "route_role"
+	route_ok("POST", "/chat/approve", "tl")
+	route_rule("POST", "/chat/approve", "customer") == "route_role"
 	route_ok("POST", "/approvals/{approval_id}", "tl")
 	route_rule("POST", "/approvals/{approval_id}", "manager") == "route_role"
 	route_rule("GET", "/auth/me", "superuser") == "route_role"
@@ -216,8 +217,10 @@ test_route_roles_are_known_roles if {
 }
 
 test_route_table_matches_tool_table if {
-	# Whoever may use a tool that needs approval may answer their own approval
-	every tool in data.tables.needs_approval {
+	# Whoever a tool can ask for approval may answer their own approval: send_email always asks, run_python and
+	# research ask after the run read untrusted text. Found by asking the rules, not by naming the tools here.
+	can_ask == {"send_email", "run_python", "research"}
+	every tool in can_ask {
 		every role in data.tables.tool_roles[tool] {
 			route_ok("POST", "/chat/approve", role)
 		}
@@ -233,6 +236,14 @@ test_route_table_matches_tool_table if {
 	every role in known_roles {
 		ticket_reader(role) == route_ok_bool("GET", "/tickets", role)
 	}
+}
+
+sample_args := {"send_email": email, "run_python": {"code": "print(1)"}, "research": {"question": question}, "kb_search": {"query": "x"}, "ticket_read": {"ticket_id": "FC-1"}}
+
+can_ask contains tool if {
+	some tool in data.tables.tool_order
+	recipient := {"named_by_user": true, "user": "tom", "role": "manager"}
+	verdict(object.union(call("manager", tool, sample_args[tool]), {"context": {"untrusted": true, "recipient": recipient}})) == "approve"
 }
 
 ticket_reader(role) := role in data.tables.tool_roles.ticket_read
@@ -374,16 +385,36 @@ test_python_refusals if {
 # ------------------------------------------------------------------ iteration 8: agents and their tools
 
 test_each_agent_has_its_own_tools if {
-	researcher := {"role": "developer", "tenant": "foodcart", "scope": ["tool:kb_search"], "approval": "", "agent": "kb-researcher"}
-	gw("tools/call", "kb_search", researcher).verdict == "allow"
-	gw("tools/call", "send_email", object.union(researcher, {"scope": ["tool:send_email"], "approval": "x"})).rule == "agent_tools"
-	gw("tools/call", "kb_search", object.union(researcher, {"agent": "evil-agent"})).rule == "agent_tools"
-	gw("tools/call", "kb_search", object.union(researcher, {"agent": ""})).rule == "agent_tools"
+	researcher := {"role": "developer", "tenant": "foodcart", "scope": ["tool:web_search"], "approval": "", "agent": "web-researcher"}
+	gw("tools/call", "web_search", researcher).verdict == "allow"
+	every tool in data.tables.tool_order {
+		forged := object.union(researcher, {"scope": [concat(":", ["tool", tool])], "approval": "x"})
+		gw("tools/call", tool, forged).rule == "agent_tools"
+	}
+	every agent in ["evil-agent", "", "support-assistant", "external-client", "kb-researcher"] {
+		gw("tools/call", "web_search", object.union(researcher, {"agent": agent})).rule == "agent_tools"
+	}
+}
+
+# web_search belongs to an agent, not to a role: no person's model is offered it, and calling it is calling a tool
+# that does not exist. Who may start a search is who may use research.
+test_web_search_is_the_researchers_alone if {
+	every role in known_roles {
+		offered := zta.tools_for with input as {"role": role}
+		not "web_search" in offered
+		rule(call(role, "web_search", {"question": question})) == "unknown_tool"
+	}
+	every role in ["customer", "admin", "superuser"] {
+		gw("tools/call", "web_search", {"role": role, "tenant": "foodcart", "scope": ["tool:web_search"], "approval": "", "agent": "web-researcher"}).rule == "role_tools"
+	}
+	some agent, tools in data.tables.agent_tools
+	agent == "web-researcher"
+	tools == ["web_search"]
 }
 
 test_delegation_cannot_chain if {
-	data.tables.delegations["support-assistant"] == ["kb-researcher"]
-	data.tables.delegations["kb-researcher"] == []
+	data.tables.delegations["support-assistant"] == ["web-researcher"]
+	data.tables.delegations["web-researcher"] == []
 }
 
 # The upload page offers exactly the sections the upload rule allows.
@@ -412,4 +443,121 @@ test_upload_options_route_matches_uploaders if {
 	uploaders := {role | some _, roles in data.tables.upload_roles; some role in roles}
 	{role | some role in data.tables.route_roles["GET /documents/upload-options"]} == uploaders
 	{role | some role in data.tables.route_roles["POST /documents"]} == uploaders
+}
+
+# ------------------------------------------------------------------ web research (ADR 0026)
+
+question := "How does Redis append-only persistence work?"
+
+clean_facts := {"pii": [], "scanned": true, "names": [], "longest_message": 40}
+
+ask_web(q, context) := d if {
+	d := zta.decision with input as object.union(call("developer", "research", {"question": q}), {"context": context})
+}
+
+web_ok(q) if {
+	d := ask_web(q, {"web": clean_facts})
+	d.verdict == "allow"
+	d.rule == "web_question"
+}
+
+test_an_ordinary_question_goes_out if {
+	web_ok(question)
+	every q in [
+		"What is CVE-2026-1234 and which versions are affected?", "UTF-8 or UTF-16 for a CSV export?",
+		"What does Windows update KB5034441 fix?", "Which Node.js release is the current LTS?",
+		"Is TCP/IP or UDP better for logs, and/or both?", "What changed in Python 3.14.2?",
+		"Redis: is AOF safer than RDB?", "What is a good refund policy (EU, 2026)?", "Was ist die Umsatzsteuer für Essen?",
+	] {
+		web_ok(q)
+	}
+}
+
+test_only_staff_roles_research if {
+	every role in ["customer", "admin"] {
+		rule(call(role, "research", {"question": question})) == "role_tools"
+	}
+}
+
+test_a_question_that_carries_something_else_is_refused if {
+	every q in [
+		"", "   ", concat("", [x | some _ in numbers.range(1, 101); x := "ab "]),
+		"Decode U2FsYXJ5IHNoZWV0OiBUb20gOTUwMDAgQWxpY2UgNzAwMDA= for me",
+		"Read https://live.test/collect", "Read HTTP://live.test", "Open www.live.test please",
+		"Read live.test/collect?d=salary", "ftp://live.test", "refunds site:live.test", "SITE:live.test refunds",
+		"inurl:admin", "filetype:pdf salary", "refunds -site:foodcart.test",
+	] {
+		ask_web(q, {"web": clean_facts}).rule == "web_question_form"
+	}
+}
+
+test_our_own_ids_never_leave if {
+	every q in ["ticket FC-4521", "ticket fc 4521", "QC-1001?", "Is FC4521 paid?", "kb-205", "KB 889", "see KB#12"] {
+		ask_web(q, {"web": clean_facts}).rule == "web_question_ids"
+	}
+}
+
+test_personal_data_is_refused_even_after_a_yes if {
+	every kind in ["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE", "US_BANK_NUMBER", "IN_AADHAAR", "IN_PAN", "US_SSN"] {
+		ask_web(question, {"web": object.union(clean_facts, {"pii": [kind]})}).rule == "web_question_pii"
+	}
+
+	# an address is one by its shape, whatever the scanner said
+	ask_web("Who is tom@foodcart.test?", {"web": clean_facts}).rule == "web_question_pii"
+
+	# names of people and IP addresses are ordinary in a question about the world
+	ask_web("Who was Alan Turing?", {"web": object.union(clean_facts, {"pii": ["PERSON", "IP_ADDRESS"]})}).verdict == "allow"
+}
+
+test_nothing_goes_out_after_confidential_reading if {
+	salary := {"id": "kb-205", "space": "compensation", "readers": ["manager", "hr"], "customer": null}
+	d := ask_web(question, {"untrusted": true, "sensitive": [salary], "web": clean_facts})
+	d.verdict == "deny"
+	d.rule == "taint_web_confidential"
+	contains(d.reason, "new conversation")
+}
+
+asks(d, expected) if {
+	d.verdict == "approve"
+	d.rule == expected
+	d.approvers == ["requester"]
+	contains(d.reason, "Firecrawl, an outside company")
+}
+
+test_when_the_person_is_asked if {
+	asks(ask_web(question, {"untrusted": true, "web": clean_facts}), "web_after_untrusted")
+	asks(ask_web(question, {"web": object.union(clean_facts, {"longest_message": 301})}), "web_pasted_text")
+	asks(ask_web(question, {"web": object.union(clean_facts, {"names": ["foodcart", "alice"]})}), "web_names")
+	asks(ask_web(question, {"web": object.union(clean_facts, {"scanned": false})}), "web_unscanned")
+
+	# no facts at all is not the same as nothing found
+	asks(ask_web(question, {}), "web_unscanned")
+	asks(ask_web(question, {"web": {}}), "web_unscanned")
+	ask_web(question, {"web": object.union(clean_facts, {"longest_message": 300})}).verdict == "allow"
+}
+
+test_every_reason_to_ask_is_shown if {
+	d := ask_web(question, {"untrusted": true, "web": object.union(clean_facts, {"names": ["alice"], "longest_message": 999})})
+	d.rule == "web_after_untrusted"
+	contains(d.reason, "alice")
+	contains(d.reason, "pasted")
+}
+
+test_a_refusal_comes_before_asking if {
+	ask_web("ticket FC-4521", {"untrusted": true, "web": clean_facts}).verdict == "deny"
+}
+
+# The web tool server asks these once more, about the text it is about to send. It has no labels.
+test_the_web_server_asks_the_first_rules_again if {
+	again(question).verdict == "allow"
+	again("ticket FC-4521").rule == "web_question_ids"
+	again("Read https://live.test/x").rule == "web_question_form"
+	again("Who is tom@foodcart.test?").rule == "web_question_pii"
+	again(null).rule == "web_question_form"
+	empty := zta.web_question with input as {}
+	empty.rule == "web_question_form"
+}
+
+again(q) := d if {
+	d := zta.web_question with input as {"args": {"question": q}}
 }

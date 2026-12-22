@@ -66,18 +66,18 @@ def test_split_articles_unfences_and_keeps_rank_order():
     assert quality.split_articles("No articles found.") == []
 
 
-def test_retrieved_skips_errors_dedupes_and_reads_research():
+def test_retrieved_skips_errors_dedupes_and_leaves_web_briefs_out():
     messages = [
         AIMessage("", tool_calls=[{"name": "kb_search", "args": {"query": "x"}, "id": "c1"}]),
         _tool("kb_search", KB_TEXT),
         _tool("kb_search", "[kb-130 | help_center] Delivery times and order tracking\nsame", call="c2"),
         _tool("kb_search", "Refused by policy (deny)", status="error", call="c3"),
         _tool("ticket_read", "FC-4521 ...", call="c4"),
-        _tool("research", "Brief: refunds take 10 days [kb-101].", {"articles": [{"id": "kb-101"}]}, call="c5"),
+        _tool("research", "Web research brief: refunds take 10 days [1].", {"sources": [], "dropped": 0}, call="c5"),
     ]
     contexts, ids = quality.retrieved(messages)
-    assert ids == ["kb-130", "kb-141", "kb-101"]
-    assert len(contexts) == 3 and contexts[2].startswith("Brief:")
+    assert ids == ["kb-130", "kb-141"]   # the eval scores what came from the knowledge base
+    assert len(contexts) == 2
 
 
 def test_recall_at_k():

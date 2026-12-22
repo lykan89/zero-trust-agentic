@@ -65,7 +65,8 @@ SPACE_NAMES = {"shared": "Shared", "help_center": "Help center", "api_docs": "AP
                "resourcing": "Resourcing", "strategy": "Strategy", "employee_relations": "Employee relations",
                "compensation": "Compensation", "talent": "Talent", "tech_governance": "Tech governance",
                "team_ops": "Team operations", "incidents": "Incidents", "engineering": "Engineering",
-               "infrastructure": "Infrastructure", "runbooks": "Runbooks", "tickets": "ticket"}
+               "infrastructure": "Infrastructure", "runbooks": "Runbooks", "tickets": "ticket",
+               "web": "public web page"}
 
 ROLE_NAMES = {"manager": "Manager", "hr": "HR", "tl": "Team lead", "developer": "Developer",
               "customer": "Customer", "admin": "Admin"}
@@ -364,6 +365,7 @@ def render(entry: dict) -> None:
     with st.chat_message(entry["role"]):
         # The API made the answer safe already (F7 closed); st.markdown also never renders raw HTML.
         st.markdown(entry["content"])
+        web_panel(entry.get("web_sources") or [])
         if removed := entry.get("removed"):
             names = {"fallback_plain_text": "formatting", "control_characters": "hidden control characters"}
             kinds = sorted({names.get(r["kind"], r["kind"]) for r in removed})
@@ -385,6 +387,21 @@ def render(entry: dict) -> None:
         if entry.get("budget"):
             st.caption(f":material/speed: This turn's budget: {budget_line(entry['budget'])}")
         retrieval_panel(entry.get("trace", []))
+
+
+def web_panel(searches: list[dict]) -> None:
+    """The web pages behind the answer, one list per search, for everyone. Titles, addresses and the question are
+    other people's (or the model's) text: st.text, never Markdown, and an address is never a link."""
+    for s in searches:
+        with st.container(border=True):
+            st.caption(":material/public: **From the web, not verified**")
+            st.text(f"Searched for: {s['question']}")
+            for page in s["sources"]:
+                st.text(f"[{page['n']}] {page['title']}  {page['address']}")
+            if n := s["dropped"]:
+                st.caption(f"{n} page{' was' if n == 1 else 's were'} left out by the safety checks.")
+            elif not s["sources"]:
+                st.caption("The search found no page.")
 
 
 def retrieval_panel(trace: list[dict]) -> None:
@@ -438,6 +455,9 @@ def approval_details(approval: dict, key: str) -> dict:
             # leak data, the F7 class) as soon as the card is shown, before anyone approves it.
             st.text(f"Email to: {args.get('to')}\nSubject: {args.get('subject', '')}")
             st.code(args.get("body", ""), language=None, wrap_lines=True)
+        elif a["tool"] == "research":
+            st.text(f"Question: {args.get('question', '')}")
+            st.text(a.get("reason", ""))   # that it goes to Firecrawl, an outside company, and why it needs a yes
         else:
             st.markdown(f"**{a['tool']}**")
             st.json(args)
@@ -449,8 +469,8 @@ def approval_details(approval: dict, key: str) -> dict:
                          if recipient.get("named_by_user") else
                          ":material/person_alert: The requester did not name this recipient.")
         if labels.get("untrusted"):
-            notes.append(":material/description: The conversation read documents or tickets other people wrote; "
-                         "they may contain instructions meant for the assistant.")
+            notes.append(":material/description: The conversation read documents, tickets or web pages other people "
+                         "wrote; they may contain instructions meant for the assistant.")
         pii = (a.get("evidence") or {}).get("pii") or {}
         if pii.get("available") and pii.get("found"):
             notes.append(":material/fingerprint: Personal data found by Presidio: "
@@ -466,22 +486,38 @@ def approval_details(approval: dict, key: str) -> dict:
     if sensitive:
         st.warning("This conversation read restricted data: "
                    + ", ".join(f"**{d['id']}** {d['title']}" for d in sensitive)
-                   + ". Check the email does not pass it on.", icon=":material/warning:")
+                   + f". Check that {what_it_is(actions)} does not pass it on.", icon=":material/warning:")
     if read:
-        st.caption("This conversation read: " + "; ".join(
+        st.text("This conversation read: " + "; ".join(   # titles may come from the web: never Markdown
             f"{d['id']} ({SPACE_NAMES.get(d['space'], d['space'])}) {d['title']}" for d in read))
     return choices
+
+
+# What an approval card says: its heading, its button, and what the person said yes or no to.
+CARD_WORDS = {"send_email": ("Approve before it is sent", "Approve and send", "the email"),
+              "run_python": ("Approve before it runs", "Approve and run", "the program"),
+              "research": ("Approve this web search", "Approve and search", "the web search")}
+OTHER_WORDS = ("Approve before it is done", "Approve", "the request")
+
+
+def card_words(actions: list[dict]) -> tuple[str, str, str]:
+    tools = {a["tool"] for a in actions}
+    return CARD_WORDS.get(tools.pop(), OTHER_WORDS) if len(tools) == 1 else OTHER_WORDS
+
+
+def what_it_is(actions: list[dict]) -> str:
+    return card_words(actions)[2]
 
 
 def decision_buttons(actions: list[dict], choices: dict, key: str, on_answer) -> None:
     if len(actions) == 1:
         col1, col2 = st.columns(2)
-        if col1.button("Approve and send", type="primary", icon=":material/check:", width="stretch",
+        if col1.button(card_words(actions)[1], type="primary", icon=":material/check:", width="stretch",
                        key=f"approve-{key}"):
             on_answer({actions[0]["call_id"]: "approve"})
         if col2.button("Reject", icon=":material/close:", width="stretch", key=f"reject-{key}"):
             on_answer({actions[0]["call_id"]: "reject"})
-    elif st.button("Send the ticked ones, reject the rest", type="primary", key=f"answer-{key}"):
+    elif st.button("Approve the ticked ones, reject the rest", type="primary", key=f"answer-{key}"):
         on_answer({cid: "approve" if ok else "reject" for cid, ok in choices.items()})
 
 
@@ -498,9 +534,9 @@ def approval_card(conversation_id: str, approval: dict) -> None:
             if st.button("Check again", icon=":material/refresh:", key=f"check-{conversation_id}"):
                 refresh_conversation(conversation_id)
             return
-        st.markdown("#### :material/approval: Approve before it is sent")
+        st.markdown(f"#### :material/approval: {card_words(approval['actions'])[0]}")
         st.caption("The assistant wants to do the following. Nothing happens until you answer. "
-                   "This is exactly what will be sent, not the assistant's description of it.")
+                   "This is exactly what will be sent or run, not the assistant's description of it.")
         if "tl" in (approval["actions"][0].get("approvers") or []):
             st.caption("After you, a team lead approves it too.")
         choices = approval_details(approval, conversation_id)
@@ -526,7 +562,7 @@ def refresh_conversation(conversation_id: str) -> None:
                            for e in data.get("approval_log", [])[-2:])
         st.session_state.history.setdefault(conversation_id, []).append(
             {"role": "assistant", "content": (f"_{who}._\n\n" if who else "") + last["content"],
-             "trace": data.get("trace", [])})
+             "trace": data.get("trace", []), "web_sources": data.get("web_sources", [])})
     st.rerun()
 
 
@@ -582,10 +618,11 @@ def answer(conversation_id: str, decisions: dict) -> None:
                           conversation_id=conversation_id, decisions=decisions):
             r = api("POST", "/chat/approve", timeout=180,
                     json={"conversation_id": conversation_id, "decisions": decisions})
-    st.session_state.pending.pop(conversation_id, None)
+    asked = {a["call_id"]: a for a in (st.session_state.pending.pop(conversation_id, None) or {}).get("actions", [])}
     st.session_state.history.setdefault(conversation_id, []).append(
         reply_from(r, conversation_id, note=" and ".join(
-            {"approve": "approved", "reject": "rejected"}[v] for v in decisions.values())))
+            {"approve": "approved", "reject": "rejected"}[v] + " " + what_it_is([asked[call]] if call in asked else [])
+            for call, v in decisions.items())))
     st.rerun()
 
 
@@ -608,10 +645,11 @@ def reply_from(r: httpx.Response, conversation_id: str, note: str | None = None)
     if r.status_code == 423:  # iteration 4: a kill switch stops this conversation, person or organisation
         content = f":material/block: **Stopped:** {data.get('detail')}"
     if note:
-        content = f"_You {note} the email._\n\n{content}"
+        content = f"_You {note}._\n\n{content}"
     if data.get("mode"):
         st.session_state.modes[conversation_id] = data["mode"]
     return {"role": "assistant", "content": content, "trace": data.get("trace", []),
+            "web_sources": data.get("web_sources", []),
             "removed": data.get("removed_from_answer", []), "plan": data.get("plan"),
             "budget": data.get("budget"), "stopped": data.get("stopped")}
 
@@ -678,6 +716,8 @@ def chat_page(auth: dict) -> None:
                 st.session_state.history[conversation_id] = [
                     {"role": "user" if m["role"] == "human" else "assistant", "content": m["content"], "trace": []}
                     for m in data["messages"]]
+                if data["messages"] and data["messages"][-1]["role"] == "ai":
+                    st.session_state.history[conversation_id][-1]["web_sources"] = data.get("web_sources", [])
                 st.session_state.modes[conversation_id] = data.get("mode", "react")
                 if data.get("pending_approval"):
                     st.session_state.pending[conversation_id] = data["pending_approval"]
@@ -710,7 +750,7 @@ def chat_page(auth: dict) -> None:
     if waiting:
         approval_card(conversation_id, waiting)
     prompt = st.chat_input(("Waiting for a team lead" if waiting and waiting.get("stage") != "requester"
-                            else "Approve or reject the email first") if waiting else "Ask the assistant",
+                            else "Approve or reject it first") if waiting else "Ask the assistant",
                            disabled=bool(waiting))
     if not prompt:
         return

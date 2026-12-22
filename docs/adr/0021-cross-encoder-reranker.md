@@ -15,7 +15,7 @@ my food, it is late"), with contextual precision 0.82 in react mode.
 
 - services/kb/rerank.py: a cross-encoder reads the question and each candidate article together and scores how well
   the article answers it. kb_search asks hybrid search for its best `KB_RERANK_CANDIDATES` (20), reorders them by
-  that score and keeps the top 5. Plan mode and the A2A researcher use the same search, so they get it too.
+  that score and keeps the top 5. Plan mode uses the same search, so it gets it too (so did the A2A researcher, until ADR 0026).
 - Model: `Xenova/ms-marco-MiniLM-L-6-v2` (MiniLM, 6 layers, trained on MS MARCO question-passage pairs, ONNX, about
   90 MB, Apache-2.0), run on the CPU with fastembed, which the embedding model already uses. No key, and no article
   text leaves the machine.

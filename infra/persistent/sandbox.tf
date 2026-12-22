@@ -6,6 +6,8 @@
 #   - a security group with no outbound rule at all (not even DNS)
 #   - an execution role that may only create the function's network interface (and write its own logs)
 #   - signed: the zip is signed by AWS Signer (signer.tf) and the code signing config makes Lambda refuse any other
+#   - tenant isolation: Lambda never reuses an environment for another tenant id, and services/sandbox.py sends one
+#     id per person. AWS sets this only when a function is created: changing it later replaces the function
 #   - Python 3.13 on arm64, 256 MB, 20 s; services/sandbox_lambda/handler.py runs each program as `python -I -`
 
 data "archive_file" "sandbox" {
@@ -119,6 +121,10 @@ resource "aws_lambda_function" "sandbox" {
   s3_bucket               = aws_signer_signing_job.sandbox.signed_object[0].s3[0].bucket
   s3_key                  = aws_signer_signing_job.sandbox.signed_object[0].s3[0].key
   code_signing_config_arn = aws_lambda_code_signing_config.sandbox.arn
+
+  tenancy_config {
+    tenant_isolation_mode = "PER_TENANT"
+  }
 
   vpc_config {
     subnet_ids         = [aws_subnet.sandbox.id]

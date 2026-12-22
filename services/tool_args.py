@@ -20,13 +20,14 @@ policy, the taint labels and the approval card handle intent.
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 # Limits. The email and code limits are the policy's own (policy/data.json: email_limits, python_limits).
-MAX_QUERY = 500            # a search or research question: one line, a sentence or two
-MAX_QUESTION = MAX_QUERY   # research: the kb-researcher searches with the question itself
+MAX_QUERY = 500            # a knowledge base search: one line, a sentence or two
+MAX_QUESTION = 200         # research: this goes to the public web (policy/data.json: web_limits.max_question)
 MAX_SUBJECT = 200
 MAX_BODY = 5000
 MAX_CODE = 10_000
@@ -49,7 +50,8 @@ Subject = Annotated[str, Field(min_length=1, max_length=MAX_SUBJECT, pattern=r"^
 Body = Annotated[str, Field(min_length=1, max_length=MAX_BODY, description="The email's text.")]
 Code = Annotated[str, Field(min_length=1, max_length=MAX_CODE, description="A short Python 3 program.")]
 Question = Annotated[str, Field(min_length=1, max_length=MAX_QUESTION,
-                                description="The question to research, in plain words.")]
+                                description="One question for the public web, in plain words (one line). It leaves "
+                                            "the organisation: no names, ids, addresses or private data.")]
 
 
 def _no_control(value: str) -> str:
@@ -57,6 +59,17 @@ def _no_control(value: str) -> str:
     if any(ord(c) < 32 and c not in "\t\n" or ord(c) == 127 for c in value):
         raise ValueError("must not contain control characters")
     return value.strip()
+
+
+def _one_form(value: str) -> str:
+    """One line with exactly one way to write it. The policy, the person who approves, the digest in the tokens and
+    the search engine must all see the same text, so "ＦＣ-４５２１" and hidden characters are refused, not converted."""
+    line = " ".join(_no_control(value).split())
+    if unicodedata.normalize("NFKC", line) != line:
+        raise ValueError("must use ordinary characters (no full-width, styled or combined letters and signs)")
+    if any(unicodedata.category(c) in ("Cf", "Co", "Cn", "Cs") or "\ufe00" <= c <= "\ufe0f" or "\U000e0100" <= c for c in line):
+        raise ValueError("must not contain hidden characters")
+    return line
 
 
 class ToolArgs(BaseModel):
@@ -108,7 +121,7 @@ class ResearchArgs(ToolArgs):
     @field_validator("question", mode="before")
     @classmethod
     def _clean(cls, v: Any) -> Any:
-        return _no_control(v) if isinstance(v, str) else v
+        return _one_form(v) if isinstance(v, str) else v
 
 
 SCHEMAS: dict[str, type[ToolArgs]] = {

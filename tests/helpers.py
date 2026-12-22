@@ -1,8 +1,20 @@
 """Small helpers shared by test files (fixtures live in conftest.py)."""
+import json
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
 
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from pydantic import Field
+
+from services import policy
 from services.auth.models import SecurityContext
+
+REPO = Path(__file__).resolve().parents[1]
 
 # seed/004_users.sql: one person per role in each tenant (admin: the platform admin), password "<username>-demo"
 DEMO_USERS = {  # username: (tenant, role)
@@ -23,3 +35,46 @@ def security_context(user="alice", tenant="foodcart", role="developer") -> Secur
     """What the API edge builds from a verified token."""
     return SecurityContext(user=user, tenant=tenant, role=role, display_name=user.title(), token_id=uuid.uuid4(),
                            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+
+
+class Steps(BaseChatModel):
+    """A model that makes these tool calls in order, whatever it is told, then answers. A step is (tool, arguments),
+    a list of them (several calls in one reply) or a function of the messages so far that returns either. `seen` keeps the messages of every call it got, so a test
+    can check exactly what a model was given."""
+    steps: list[Any] = Field(default_factory=list)
+    answer: str | Callable[[list[BaseMessage]], str] = "Done."
+    seen: list[list[BaseMessage]] = Field(default_factory=list)
+
+    @property
+    def _llm_type(self) -> str:
+        return "steps"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        self.seen.append(list(messages))
+        last_human = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+        step = sum(isinstance(m, AIMessage) for m in messages[last_human:])
+        if step < len(self.steps):
+            made = self.steps[step]
+            made = made(messages) if callable(made) else made
+            message = AIMessage(content="", tool_calls=[
+                {"name": name, "args": args, "id": f"step_{uuid.uuid4().hex[:8]}", "type": "tool_call"}
+                for name, args in (made if isinstance(made, list) else [made])])
+        else:
+            message = AIMessage(content=self.answer(messages) if callable(self.answer) else self.answer)
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def policy_differences(folder: Path = REPO / "policy") -> list[str]:
+    """Files in policy/ that the running policy engine does not hold as they are on disk. On Windows it does not notice
+    a changed file, so after a branch switch it goes on deciding by the other branch's rules."""
+    r = policy._client.get("/v1/policies")
+    r.raise_for_status()
+    loaded = {m["id"].rsplit("/", 1)[-1]: m["raw"].replace("\r\n", "\n") for m in r.json()["result"]}
+    on_disk = {p.name: p.read_text(encoding="utf-8") for p in folder.glob("*.rego")}
+    names = {n for n in loaded.keys() | on_disk.keys() if loaded.get(n) != on_disk.get(n)}
+    if policy.query("tables") != json.loads((folder / "data.json").read_text(encoding="utf-8"))["tables"]:
+        names.add("data.json")
+    return sorted(names)

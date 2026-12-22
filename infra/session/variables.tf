@@ -101,13 +101,25 @@ variable "model_base_url" {
 
 variable "model_name" {
   type    = string
-  default = "deepseek-chat"
+  default = "deepseek-flash"
 }
 
 variable "model_api_key_parameter" {
   description = "SSM SecureString holding the model key. You create it by hand; Terraform never sees the value."
   type        = string
   default     = "/zta/deepseek-api-key"
+}
+
+variable "enable_web_research" {
+  description = "Web research (ADR 0026): the assistant may send one question about the public web to Firecrawl, an outside company. Needs the key below. Off: no web tool server and no way out to Firecrawl."
+  type        = bool
+  default     = false
+}
+
+variable "firecrawl_api_key_parameter" {
+  description = "SSM SecureString holding the Firecrawl key. You create it by hand; Terraform never sees the value. Only used with enable_web_research."
+  type        = string
+  default     = "/zta/firecrawl-api-key"
 }
 
 variable "fallback_model_id" {

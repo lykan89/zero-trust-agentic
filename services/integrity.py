@@ -5,7 +5,7 @@ Ed25519 release key (manifests/release.json.sig). The public key is manifests/re
 key stays in .keys/release-signing.pem (git-ignored) on the machine that makes releases. The manifest pins:
 
 - prompts: SHA-256 of each prompt template (react system prompt, plan-mode planner and quarantine prompts,
-  the kb-researcher's prompt). supervisor.open_run checks them before every run; a changed prompt stops the
+  the web-researcher's prompt). supervisor.open_run checks them before every run; a changed prompt stops the
   run (status "integrity"). The researcher checks its own before each model call and refuses the task.
 - agent_tools: SHA-256 of each tool as the model sees it (name, description, JSON schema). The planner only
   offers tools whose definition matches; a changed description is withheld from the model.
@@ -61,7 +61,7 @@ PROMPTS: dict[str, tuple[str, str]] = {
     "react.system": ("services.agent.graph", "SYSTEM_PROMPT"),
     "plan.planner": ("services.agent.plan", "PLANNER_PROMPT"),
     "plan.quarantine": ("services.agent.plan", "QUARANTINE_PROMPT"),
-    "a2a.researcher": ("services.a2a.researcher", "RESEARCH_PROMPT"),   # the kb-researcher agent's own model
+    "a2a.researcher": ("services.a2a.researcher", "RESEARCH_PROMPT"),   # the web-researcher agent's own model
 }
 MODE_PROMPTS = {"react": ("react.system",), "plan": ("plan.planner", "plan.quarantine"),
                 "researcher": ("a2a.researcher",)}

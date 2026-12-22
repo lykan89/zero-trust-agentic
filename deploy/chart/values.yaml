@@ -19,10 +19,16 @@ images:
 model:
   provider: openai                 # "scripted" runs the app without any model
   baseUrl: https://api.deepseek.com/v1
-  name: deepseek-chat
+  name: deepseek-flash
   extraBody: '{"thinking": {"type": "disabled"}}'
   apiKeyParameter: /zta/deepseek-api-key   # SSM SecureString; read by an init container, never stored in Kubernetes
   fallbackModel: openai.gpt-oss-120b-1:0   # on Bedrock, through Portkey; empty = no fallback
+
+# Web research (ADR 0026): the assistant may send one question about the public web to Firecrawl, an outside company.
+# Off: no mcp-web pod, no way out to Firecrawl, and the tool is not offered.
+webResearch:
+  enabled: false
+  apiKeyParameter: /zta/firecrawl-api-key   # SSM SecureString; read by mcp-web's init container only
 
 guardrail:
   id: ""
@@ -55,6 +61,8 @@ secrets:
     sandbox: change-me-sandbox
     gateway: change-me-gateway
     migrate: change-me-migrate
+    web: change-me-web
+    researcher: change-me-researcher
   jwtPrivateKeyPem: ""
   jwtPublicKeyPem: ""
   realmJson: "{}"

@@ -37,7 +37,8 @@ SEED = Path(__file__).resolve().parents[1] / "seed"
 MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql", "007_knowledge_base.sql",
               "008_ticket_comments.sql", "009_run_supervisor.sql", "011_ingest.sql", "012_tool_roles.sql",
               "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql",
-              "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql"]
+              "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql",
+              "019_web_research.sql"]
 # Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
 STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)

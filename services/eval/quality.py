@@ -60,7 +60,7 @@ USERS = {  # seed/004_users.sql (admins left out: they read no confidential sect
 
 METRICS = ("faithfulness", "answer_relevancy", "contextual_precision", "contextual_recall")
 NEEDS_CONTEXT = {"faithfulness", "contextual_precision", "contextual_recall"}
-RETRIEVAL_TOOLS = ("kb_search", "research")
+RETRIEVAL_TOOLS = ("kb_search",)
 ARTICLE_START = re.compile(r"^\[(kb-[\w-]+) \| [^\]]*\] ", re.M)   # how search_kb lists each article
 
 
@@ -98,19 +98,11 @@ def split_articles(text: str) -> list[tuple[str, str]]:
 
 
 def retrieved(messages) -> tuple[list[str], list[str]]:
-    """(contexts, article ids) from the run's successful kb_search and research results, in the order the agent
+    """(contexts, article ids) from the run's successful kb_search results, in the order the agent
     got them; an article found twice counts once."""
     contexts, ids = [], []
     for m in messages:
         if getattr(m, "type", "") != "tool" or m.name not in RETRIEVAL_TOOLS or getattr(m, "status", "") == "error":
-            continue
-        if m.name == "research":   # a brief written by the researcher agent: one context, its articles' ids
-            from services.agent.labels import unfence
-            text = unfence(str(m.content)).strip()
-            if text:
-                contexts.append(text)
-            art = m.artifact if isinstance(m.artifact, dict) else {}
-            ids += [a["id"] for a in art.get("articles", []) if isinstance(a, dict) and a.get("id") not in ids]
             continue
         for article_id, text in split_articles(str(m.content)):
             if article_id and article_id in ids:

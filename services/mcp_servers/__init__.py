@@ -7,6 +7,9 @@ Each tool runs in its own FastMCP server with its own token audience, database l
     tickets       ticket_read  zta-tools/tickets        member of zta_ticket_reader       AppRole zta-tickets
     email         send_email   zta-tools/email          none                              AppRole zta-email (SMTP only)
     code-runner   run_python   zta-tools/code-runner    none                              AppRole zta-sandbox (nothing)
+    web           web_search   zta-tools/web            member of zta_web_search          AppRole zta-web (Firecrawl key)
+
+web_search is for the web-researcher agent only (services/a2a/); no person's role has it.
 
 A tool token minted for one server is refused by every other one, by the gateway and by the server itself
 (Flow 4 step 9: "wrong audience at email-api answers 401"). The tool gateway (services/gateway/main.py) is the
@@ -48,6 +51,7 @@ SERVERS: dict[str, Server] = {s.name: s for s in (
     Server("tickets", ("ticket_read",), "services.mcp_servers.tickets"),
     Server("email", ("send_email",), "services.mcp_servers.email_sender"),
     Server("code-runner", ("run_python",), "services.mcp_servers.code_runner"),  # iteration 7
+    Server("web", ("web_search",), "services.mcp_servers.web_search"),  # ADR 0026
 )}
 
 

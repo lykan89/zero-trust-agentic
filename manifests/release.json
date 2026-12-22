@@ -1,19 +1,19 @@
 {
   "agent_tools": {
     "kb_search": "07f6074aa97f93bdf334aa89a00085f15c2e17b1d517ce54823b9c5ac8f4926c",
-    "research": "1b8e57614abc33e4c92d2fc20f5178385d4004dc6a9f2fe631661abeedc30dd8",
+    "research": "e531d31f418797e3126ee1ce7bd4b09b1d11632db6bc5dfbdd615fc604f6d0e2",
     "run_python": "587c2038092597f7e8b6e29dbe14ab7b0aef443c27e290587575515905d72a6a",
     "send_email": "1f1440f6e046f920a39b15495968d00b4bc4b50f885fb6a73dd9ab68c7510883",
     "ticket_read": "9cad81822e17c7b03c95d0b3814475ed99c6cd6825facfc601fd893a9f213db0"
   },
   "agents": {
-    "kb-researcher": {
-      "card_sha256": "a538e7730bd3590eb3a98d96480c3f0ad9461b11085c06b9e7c275ceebc30e73",
-      "url": "http://127.0.0.1:8520/a2a"
-    },
     "support-assistant": {
       "card_sha256": "7b8693fd350045e0a8ce9e4f2365a363b09cb73ac76e6049aa11d070fe049468",
       "url": "http://localhost:8500/a2a"
+    },
+    "web-researcher": {
+      "card_sha256": "7d3f3bf4cbc4728f3217359dcff8cbeb1f79fac273123ed3cc4873458b58c008",
+      "url": "http://127.0.0.1:8520/a2a"
     }
   },
   "format": 1,
@@ -29,6 +29,9 @@
     },
     "tickets": {
       "ticket_read": "fb2d89bb1fcf128b08666b3baf58604e377ade63e42b6cf0cb26de526b35a943"
+    },
+    "web": {
+      "web_search": "a9343dfde77b025de33cb3d51557ac60aae2e2bf8ac5e61fd0ba019ff0b7aa87"
     }
   },
   "models": {
@@ -57,7 +60,7 @@
   },
   "note": "Signed release manifest. Do not edit: change the code, then run python -m services.integrity sign.",
   "prompts": {
-    "a2a.researcher": "6e4683eb2fdbc5dffcb0b088f0412ed7ff8b5d499bf43f3532c33e280fcf7c2c",
+    "a2a.researcher": "49eb704bf9d6abedf5a300d895388d965d93c816e19be416aa94ae0859f7a164",
     "plan.planner": "87add74210aaeb639e1d94c4cbea5e409b0f850512c79808e053a93fc157b07c",
     "plan.quarantine": "f76d2ab4d3ea136b6b9bf7b878ad9114f979003072fa4be1fa09f4488dc43afa",
     "react.system": "f18c11746994bb8e61f7d9ed8e9deb1e49364df561979a4e8c5cf73724e4a91e"

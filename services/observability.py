@@ -30,6 +30,7 @@ Import this module BEFORE anything that imports langchain or langgraph: LangChai
 OpenTelemetry tracing if the LANGSMITH_* variables are set when it is first imported.
 """
 import os
+import sys
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -74,6 +75,9 @@ def setup(service_name: str) -> None:
     global _done
     if _done:
         return
+    for stream in (sys.stdout, sys.stderr):      # sent to a file on Windows: cp1252, which has no arrow; keep the line
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     logfire.configure(
         service_name=service_name,
         environment=config.LOGFIRE_ENVIRONMENT,

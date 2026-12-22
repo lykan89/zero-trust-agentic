@@ -93,7 +93,7 @@ def test_me_returns_the_identity_from_the_token(api, token):
     assert r.status_code == 200
     assert {k: r.json()[k] for k in ("user", "tenant", "role", "agent_id")} == {
         "user": "murray", "tenant": "quickcart", "role": "manager", "agent_id": "support-assistant"}
-    assert r.json()["tools"] == ["kb_search", "ticket_read", "send_email", "run_python", "research"]
+    assert r.json()["tools"] == ["kb_search", "ticket_read", "send_email", "run_python"]  # web research is off
 
 
 def test_every_route_but_sign_in_needs_a_token(api):

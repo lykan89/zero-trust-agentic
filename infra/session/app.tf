@@ -1,10 +1,11 @@
-# The app itself: namespace, per-session secrets, AWS identities for the two pods that call AWS, and the Helm
-# release of deploy/chart (all pods: ui, api + researcher, gateway, 4 MCP servers, Postgres, Redis, OPA, Vault,
+# The app itself: namespace, per-session secrets, AWS identities for the pods that call AWS, and the Helm
+# release of deploy/chart (all pods: ui, api + researcher, gateway, 4 MCP servers (5 with web research), Postgres, Redis, OPA, Vault,
 # Keycloak, Portkey, Mailpit).
 #
 # Secrets: every password, token and key below is random and made fresh for each session. They sit in this
 # stack's state (encrypted S3 bucket, gone at `down.sh`) and in Kubernetes Secrets (KMS-encrypted). The model
-# provider key is NOT among them: the API pod reads it from SSM Parameter Store with its own AWS identity.
+# provider key and the Firecrawl key are NOT among them: the API pod and the web tool server each read their own from
+# SSM Parameter Store with their own AWS identity.
 
 resource "kubernetes_namespace_v1" "zta" {
   metadata {
@@ -31,16 +32,16 @@ resource "random_password" "app" {
 }
 
 # One independent AppRole secret id per Vault identity (vault/init.sh): knowing one says nothing about another, and
-# each pod is given only its own (deploy/chart/templates/app.yaml, migrate.yaml).
+# each container is given only its own (deploy/chart/templates/app.yaml, migrate.yaml).
 resource "random_password" "vault_secret_id" {
-  for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate"])
+  for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher"])
 
   length  = 32
   special = false
 }
 
-# The API's own Ed25519 key (tool tokens and A2A tokens). Only the API pod gets the private key; the gateway and the
-# MCP servers get public_key_pem alone and cannot sign a token.
+# The API's own Ed25519 key (tool tokens and A2A tokens). Only the API container gets the private key; the
+# researcher beside it, the gateway and the MCP servers get public_key_pem alone and cannot sign a token.
 resource "tls_private_key" "jwt" {
   algorithm = "ED25519"
 }
@@ -72,14 +73,14 @@ locals {
     clients = [for c in local.realm_src.clients : merge(c, {
       secret       = random_password.app["keycloak-client"].result
       rootUrl      = local.public_url
-      redirectUris = ["${local.public_url}/*"]
+      redirectUris = ["${local.public_url}/"] # one exact address, no wildcard
       webOrigins   = [local.public_url]
-      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.public_url}/*" })
+      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.public_url}/" })
     }) if c.clientId == "zta-web"]
   })
 }
 
-# --- AWS identities (EKS Pod Identity) for the two pods that call AWS --------------------------------------------
+# --- AWS identities (EKS Pod Identity) for the pods that call AWS ------------------------------------------------
 data "aws_iam_policy_document" "api" {
   statement {
     sid       = "ReadModelKey"
@@ -114,11 +115,22 @@ data "aws_iam_policy_document" "code_runner" {
   }
 }
 
+# Web research (ADR 0026), only when switched on: the web tool server reads the Firecrawl key, and nothing else.
+data "aws_iam_policy_document" "web" {
+  statement {
+    sid       = "ReadFirecrawlKey"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${local.persistent.account_id}:parameter${var.firecrawl_api_key_parameter}"]
+  }
+}
+
 locals {
-  pod_roles = {
+  pod_roles = merge({
     api             = { service_account = "zta-api", policy = data.aws_iam_policy_document.api.json }
     mcp-code-runner = { service_account = "zta-mcp-code-runner", policy = data.aws_iam_policy_document.code_runner.json }
-  }
+    }, var.enable_web_research ? {
+    mcp-web = { service_account = "zta-mcp-web", policy = data.aws_iam_policy_document.web.json }
+  } : {})
 }
 
 resource "aws_iam_role" "pod" {
@@ -163,6 +175,10 @@ resource "helm_release" "app" {
       apiKeyParameter = var.model_api_key_parameter
       fallbackModel   = var.fallback_model_id
     }
+    webResearch = {
+      enabled         = var.enable_web_research
+      apiKeyParameter = var.firecrawl_api_key_parameter
+    }
     guardrail = {
       id      = var.enable_bedrock_guardrail ? local.persistent.guardrail_id : ""
       version = var.enable_bedrock_guardrail ? local.persistent.guardrail_version : ""
@@ -188,7 +204,7 @@ resource "helm_release" "app" {
     }
     files = {
       seed      = { for f in fileset("${path.module}/../../seed", "*.sql") : f => file("${path.module}/../../seed/${f}") }
-      policy    = { for f in ["zta.rego", "data.json"] : f => file("${path.module}/../../policy/${f}") }
+      policy    = { for f in fileset("${path.module}/../../policy", "*.{rego,json}") : f => file("${path.module}/../../policy/${f}") if !endswith(f, "_test.rego") }
       vaultInit = file("${path.module}/../../vault/init.sh")
     }
   })]

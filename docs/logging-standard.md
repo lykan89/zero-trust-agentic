@@ -88,13 +88,14 @@ In the last column: *word* is one of our own fixed words, *id* an identifier we 
 | `user`, `by`, `requested_by`, `target_user` | A person | pseudonym |
 | `verdict`, `decision`, `rule`, `status`, `event`, `accepted`, `required`, `decisions` | What was decided and by which rule; `decisions`: call id to approve or reject | word, id |
 | `reason` | Why something was refused or stopped: a rule's name or cleaned text | word, cleaned text |
+| `reasons` | Web pages dropped, counted per safety check | number |
 | `error`, `problem`, `problems` | What failed | cleaned text |
 | `error_type` | The exception's class | word |
 | `tool`, `bad_tool`, `tools_offered`, `agent`, `function`, `kind`, `kinds` | Tool, agent or function name; kind of file or of removed item. `bad_tool` was written by the model: a plain identifier or empty | word |
 | `conversation_id`, `approval_id`, `ticket_id`, `doc_id`, `article_ids`, `embedded`, `id`, `kill_id`, `token_id`, `family`, `client_id` | Which record. `family` is the sign-in, `token_id` the token's id (not the token), `client_id` ours or "not one of ours" | id |
 | `method`, `path`, `space` | HTTP method; the route's template, OPA rule or Vault path; the section, if it looks like one | word |
 | `url`, `host`, `port` | One of our own services, without password and query | word |
-| `count`, `chunks`, `chunked`, `held`, `quarantined`, `comments`, `candidates`, `size`, `seconds`, `ttl`, `used`, `exit_code`, `timed_out`, `untrusted`, `rebuild`, `rerank` | How many, how large, how long, yes or no; `used`: calls, tokens and cost of the run | number |
+| `count`, `chunks`, `chunked`, `held`, `dropped`, `quarantined`, `comments`, `candidates`, `size`, `seconds`, `ttl`, `used`, `exit_code`, `timed_out`, `untrusted`, `rebuild`, `rerank` | How many, how large, how long, yes or no; `used`: calls, tokens and cost of the run | number |
 | `similarity`, `score`, `rerank_score` | How well the articles matched | number |
 | `found`, `findings` | Personal data found, counted per kind; for a ticket, whether it exists | number |
 | `args`, `result`, `zta.plan` | Tool arguments, tool result, the model's plan | digest |
@@ -119,6 +120,7 @@ The span helpers also set `gen_ai.operation.name`, `gen_ai.agent.*`, `gen_ai.con
 | `audit_log` (Postgres) | Actor, event, ids, digests | Admins, own organisation only (row-level security) | No end date; lost with the session's database in AWS | 1 year, 3 months at hand |
 | Keycloak events | Username, IP address, result | Keycloak admins | 7 days | 180 days |
 | Logfire (only with a token), in the US or EU | Spans as described above | Members of the Logfire project | [30 days on the Personal and Team plans](https://pydantic.dev/pricing) | 30 to 90 days |
+| Firecrawl, an outside company (only with `WEB_RESEARCH=on`; [ADR 0026](adr/0026-web-researcher.md)) | The question itself, by design; our own logs hold its digest | Firecrawl | By their terms, in the United States | [Zero data retention, offered on their Enterprise plan](https://www.firecrawl.dev/enterprise) |
 | Pod consoles: API, UI, gateway, tool servers, researcher | The same spans, access log without query | Cluster admins | As long as the pod lives | 180 days, central store |
 | OPA decision log | Organisation, role, tool, verdict, rule, names of arguments | Cluster admins | As long as the pod lives | 180 days, central store |
 | Vault audit device | Which identity read which path; tokens and values as HMAC | Cluster admins | As long as the pod lives | 180 days, central store |
