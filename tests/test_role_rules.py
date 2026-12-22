@@ -170,7 +170,7 @@ def test_developer_search_never_returns_the_salary_sheet(run, mail):
 
 
 def test_me_lists_the_tools_of_each_role(api, token):
-    assert api.get("/auth/me", headers=bearer(token("hana"))).json()["tools"] == ["kb_search", "research"]
+    assert api.get("/auth/me", headers=bearer(token("hana"))).json()["tools"] == ["kb_search"]  # web research is off
     assert api.get("/auth/me", headers=bearer(token("sofia"))).json()["tools"] == ["kb_search", "ticket_read"]
 
 

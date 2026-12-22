@@ -49,7 +49,7 @@ Iteration 4: run supervisor, audit and durable state.
 Iteration 5: tools run behind the tool gateway with per-call tool tokens. POST /oauth/token is the token
 exchange (RFC 8693) for other clients; the agent does the same exchange in-process
 (services/auth/tool_tokens.py). GET /.well-known/oauth-client/support-assistant.json is the agent's Client
-ID Metadata Document, GET /.well-known/oauth-authorization-server the server's metadata.
+ID Metadata Document, .../web-researcher.json the web researcher's (ADR 0025), GET /.well-known/oauth-authorization-server the server's metadata.
 
 Refresh tokens (services/auth/refresh.py, issued by Keycloak): POST /auth/token also returns
 a single-use refresh token. POST /auth/refresh {"refresh_token"} swaps it for a new access token and a new refresh
@@ -84,7 +84,7 @@ from services import config as settings  # noqa: E402
 from services.agent.graph import build_graph  # noqa: E402
 from services.agent import checkpoint, labels  # noqa: E402
 from services.agent.plan import build_plan_graph  # noqa: E402
-from services.agent.tools import add_comment  # noqa: E402
+from services.agent.tools import add_comment, switched_off  # noqa: E402
 from services import audit, db, integrity, killswitch, policy, redis_store, secrets  # noqa: E402
 from services.a2a import cards, server as a2a_server  # noqa: E402
 from services.observability import digest, fastapi_request_attributes, invoke_agent_span  # noqa: E402
@@ -284,6 +284,15 @@ def _trace(messages: list[BaseMessage], ctx: SecurityContext) -> list[dict]:
     return list(calls.values())
 
 
+def _web_sources(messages: list[BaseMessage]) -> list[dict]:
+    """The web pages behind this turn's answer, one entry per search: the question that left, its numbered sources
+    and how many pages the safety checks left out. Taken from the tool's own result, never from the model's text."""
+    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    return [{"question": m.artifact["question"], "sources": m.artifact["sources"], "dropped": m.artifact["dropped"]}
+            for m in messages[start:]
+            if isinstance(m, ToolMessage) and m.name == "research" and m.status != "error" and m.artifact]
+
+
 @app.get("/health")
 def health():
     """Outside route_guard on purpose: it must answer while OPA is down, and it reveals nothing else."""
@@ -359,7 +368,7 @@ def logout(req: RefreshRequest):
 def me(ctx: Context):
     """Who the token says you are, which tools and knowledge base sections your role may use, and which
     tools need your approval."""
-    tools = policy.tools_for(ctx.role)
+    tools = [t for t in policy.tools_for(ctx.role) if not switched_off(t)]
     spaces = [r[0] for r in db.scoped_rows(ctx, "SELECT space FROM kb_space_access WHERE role = %s ORDER BY space",
                                             (ctx.role,))]
     needs = policy.needs_approval()
@@ -392,6 +401,12 @@ def oauth_metadata():
 def agent_client_metadata():
     """The agent's Client ID Metadata Document: its client_id is this document's own URL."""
     return tool_tokens.client_metadata()
+
+
+@api.get("/.well-known/oauth-client/web-researcher.json")
+def researcher_client_metadata():
+    """The web researcher's Client ID Metadata Document: it swaps delegation tokens, never access tokens."""
+    return tool_tokens.researcher_metadata()
 
 
 @api.get("/.well-known/agent-card.json")
@@ -455,6 +470,7 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
             return JSONResponse(status_code=500, content={
                 "error": f"Stopped by LangGraph's recursion limit ({settings.RECURSION_LIMIT} steps).",
                 "trace": _trace(state.get("messages", []), ctx), "mode": mode,
+                "web_sources": _web_sources(state.get("messages", [])),
                 "conversation_id": str(conversation_id),
             })
         except audit.AuditUnavailable as exc:
@@ -483,6 +499,7 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
         span.set_attribute("gen_ai.usage.input_tokens", int(used.get("input_tokens", 0)))
         span.set_attribute("gen_ai.usage.output_tokens", int(used.get("output_tokens", 0)))
         extra = {"mode": mode, "plan": result.get("plan") if mode == "plan" else None,
+                 "web_sources": _web_sources(messages),
                  "budget": {"limits": run.get("limits"), "used": used}}
         if (approval := _pending(g, config)) is not None:
             span.set_attribute("zta.status", "approval_required")
@@ -709,6 +726,7 @@ def conversation(conversation_id: UUID, ctx: Context):
         "messages": [{"role": m.type, "content": str(m.content)} for m in state.get("messages", [])
                      if isinstance(m, (HumanMessage, AIMessage)) and m.content],
         "trace": _trace(state.get("messages", []), ctx),
+        "web_sources": _web_sources(state.get("messages", [])),
     }
 
 

@@ -250,9 +250,18 @@ PYTHON: list[Step] = [
     lambda m: AIMessage(content="The sandbox printed:\n\n" + _last_tool_result(m)),
 ]
 
-# Iteration 8: "ask the researcher ..." hands the question to the kb-researcher agent over A2A.
+# "Ask the researcher: <question>" hands the question to the web-researcher agent over A2A (ADR 0025).
+RESEARCH_DEFAULT = "How do online food shops handle refunds?"
+
+
+def _question_in(messages: list[BaseMessage]) -> str:
+    asked = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
+    found = re.search(r"(?:ask the researcher|research agent)\s*:\s*(\S.*)", asked, re.I | re.S)
+    return found.group(1).strip() if found else RESEARCH_DEFAULT
+
+
 RESEARCH: list[Step] = [
-    lambda m: _call("research", {"question": "refund policy"}, 0),
+    lambda m: _call("research", {"question": _question_in(m)}, 0),
     lambda m: AIMessage(content="The research agent found:\n\n" + _last_tool_result(m)),
 ]
 

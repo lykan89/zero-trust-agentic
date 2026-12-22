@@ -6,6 +6,8 @@ way .env says (MODEL_GATEWAY_URL included)."""
 import os
 
 IN_PROCESS = ("TOOL_GATEWAY_URL", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL", "MCP_CODE_RUNNER_URL",
-              "A2A_KB_RESEARCHER_URL")
+              "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL")
 for _name in IN_PROCESS:
     os.environ[_name] = ""
+# No eval searches the real web: its pages change from day to day, and every question would cost credits.
+os.environ["WEB_RESEARCH"] = "off"

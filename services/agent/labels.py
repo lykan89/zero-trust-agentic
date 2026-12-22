@@ -26,7 +26,7 @@ from services import db, policy
 from . import evidence
 
 # Their results are text other people wrote. run_python (iteration 7): the program may have processed such text,
-# so what it prints counts as untrusted too. research (iteration 8): another agent's answer, built from articles.
+# so what it prints counts as untrusted too. research: another agent's answer, built from web pages (ADR 0025).
 DATA_TOOLS = frozenset({"kb_search", "ticket_read", "summarize", "run_python", "research"})
 OWN_TEXT = frozenset({"Ticket not found.", "No articles found."})   # the tools' own words: nothing to fence
 TICKET_READERS = ["manager", "tl", "developer"]  # seed/006_role_rules.sql; its own customer via "customer"
@@ -70,9 +70,13 @@ def items_from_result(tool: str, args: dict, content: str, artifact) -> list[dic
     """The labelled items one successful tool result brought into the run."""
     sensitive = policy.sensitive_spaces()
     items = []
-    if tool in ("kb_search", "research") and isinstance(artifact, dict):
-        # research: the articles the kb-researcher agent read, labelled from Postgres by services/a2a/client.py;
-        # one with no known section counts as confidential (space None).
+    if tool == "research" and isinstance(artifact, dict):
+        # Web pages: anyone may read them and anyone may have written them. One item per site.
+        for s in artifact.get("sources", []):
+            host = s["address"].split("/")[0]
+            items.append({"kind": "web", "id": f"web:{host}", "title": s["title"], "space": "web", "sensitive": False,
+                          "readers": [], "customer": None, "untrusted": True})
+    elif tool == "kb_search" and isinstance(artifact, dict):
         for a in artifact.get("articles", []):
             items.append({"kind": "article", "id": a["id"], "title": a.get("title") or a["id"], "space": a["space"],
                           "sensitive": "*" in sensitive or a["space"] is None or a["space"] in sensitive,

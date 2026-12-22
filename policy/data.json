@@ -18,7 +18,7 @@
       "foodcart": ["foodcart.test"],
       "quickcart": ["quickcart.test"]
     },
-    "public_routes": ["GET /health", "POST /auth/token", "POST /auth/refresh", "POST /auth/logout", "GET /.well-known/jwks.json", "POST /oauth/token", "GET /.well-known/oauth-authorization-server", "GET /.well-known/oauth-client/support-assistant.json", "GET /.well-known/agent-card.json"],
+    "public_routes": ["GET /health", "POST /auth/token", "POST /auth/refresh", "POST /auth/logout", "GET /.well-known/jwks.json", "POST /oauth/token", "GET /.well-known/oauth-authorization-server", "GET /.well-known/oauth-client/support-assistant.json", "GET /.well-known/oauth-client/web-researcher.json", "GET /.well-known/agent-card.json"],
     "route_roles": {
       "GET /auth/me": ["manager", "hr", "tl", "developer", "customer", "admin"],
       "POST /chat": ["manager", "hr", "tl", "developer", "customer", "admin"],

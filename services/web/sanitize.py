@@ -37,10 +37,10 @@ MAX_TEXT = 8_000
 DROP_SCORE = 0.5
 PASSES = 5
 
-_INSIDE = r"\((?:[^()\n]|\([^()\n]*\))*\)?"   # "(address)", one level of brackets inside, or cut off before the end
+LINK_TARGET = r"\((?:[^()\n]|\([^()\n]*\))*\)?"   # "(address)", one level of brackets inside, or cut off before the end
 _REF_DEF = re.compile(r"^[ ]{0,3}\[[^\]\n]+\]:[ \t]*\S.*$", re.M)
-_IMAGE = re.compile(rf"!\[[^\]]*\](?:{_INSIDE}|\[[^\]]*\])?")
-_LINK = re.compile(rf"\[([^\[\]]*)\](?:{_INSIDE}|\[[^\]]*\])")
+_IMAGE = re.compile(rf"!\[[^\]]*\](?:{LINK_TARGET}|\[[^\]]*\])?")
+_LINK = re.compile(rf"\[([^\[\]]*)\](?:{LINK_TARGET}|\[[^\]]*\])")
 _ADDRESS = re.compile(r"\b[a-z][a-z0-9+.-]{1,20}://\S*|\bwww\.\S+|\b(?:javascript|vbscript|mailto|tel):\S+|"
                       r"\bdata:[\w-]+/\S+|\b(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}/\S*", re.I)
 _EMAIL = re.compile(r"[\w.%+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")

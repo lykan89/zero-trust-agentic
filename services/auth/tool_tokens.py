@@ -15,7 +15,8 @@ For each tool call the agent exchanges it for a tool token that is good for one 
                 tool token made from it (the gateway checks)
     approval    for an approved call: the id of its approval grant (services/approval_grants.py), else empty
     args        with an approval: the SHA-256 of the approved call's canonical arguments; the email server refuses
-                any other arguments, and spends the grant so the same approval never sends twice
+                any other arguments, and spends the grant so the same approval never sends twice. In a web_search
+                token always: the SHA-256 of the one question that may leave
 
 A stolen tool token reaches one tool for a minute; a stolen access token reaches no tool directly, because
 the gateway accepts only aud=zta-tools; a tool token is refused by the API for the same reason.
@@ -27,6 +28,10 @@ Two ways in, one function (mint):
   urn:ietf:params:oauth:grant-type:token-exchange, subject_token (an access token), audience zta-tools,
   scope tool:<name>, client_id (a trusted CIMD URL). It never issues an approval: a tool that needs
   approval only gets a token from inside an approved run.
+  Two clients are known. The support assistant's presents a person's access token. web-researcher's
+  (.../oauth-client/web-researcher.json) presents the delegation token it was handed (services/auth/agent_tokens.py)
+  and gets a web_search token for the same person and the same question, nothing else. So the researcher needs no
+  signing key, and it never sees an access token.
 Tool tokens are signed with the API's own Ed25519 key (GET /.well-known/jwks.json); access tokens are Keycloak's.
 """
 from __future__ import annotations
@@ -39,7 +44,7 @@ import jwt
 
 from services import config, killswitch, mcp_servers as servers, policy
 
-from . import keycloak, refresh, tokens, users
+from . import agent_tokens, keycloak, refresh, tokens, users
 
 GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
@@ -54,8 +59,24 @@ class ExchangeRefused(Exception):
         self.error, self.description = error, description
 
 
+RESEARCHER = "web-researcher"
+
+
+def researcher_client_id() -> str:
+    return f"{config.API_URL.rstrip('/')}/.well-known/oauth-client/{RESEARCHER}.json"
+
+
+def researcher_metadata() -> dict[str, Any]:
+    """web-researcher's Client ID Metadata Document (served at its own client_id URL)."""
+    return {
+        "client_id": researcher_client_id(), "client_name": "Web researcher (zero-trust-agentic)",
+        "client_uri": config.API_URL, "grant_types": [GRANT_TYPE], "token_endpoint_auth_method": "none",
+        "scope": " ".join(f"tool:{t}" for t in policy.agent_tools(RESEARCHER)), "software_id": "zta-web-researcher",
+    }
+
+
 def client_metadata() -> dict[str, Any]:
-    """The agent's Client ID Metadata Document (served at its own client_id URL)."""
+    """The support assistant's Client ID Metadata Document (served at its own client_id URL)."""
     return {
         "client_id": config.AGENT_CLIENT_ID,
         "client_name": "Support assistant (zero-trust-agentic)",
@@ -85,9 +106,9 @@ def _all_tools() -> list[str]:
 
 def _trusted_client(client_id: str) -> None:
     """Only clients whose metadata document we know. A real authorization server fetches the CIMD URL
-    (https only, size and time limits) and caches it; this one serves the only client it trusts itself."""
-    if client_id != config.AGENT_CLIENT_ID:
-        raise ExchangeRefused("invalid_client", "Unknown client_id: only the support assistant's metadata URL is trusted.")
+    (https only, size and time limits) and caches it; this one serves the two clients it trusts itself."""
+    if client_id not in (config.AGENT_CLIENT_ID, researcher_client_id()):
+        raise ExchangeRefused("invalid_client", "Unknown client_id: only our own agents' metadata URLs are trusted.")
     if GRANT_TYPE not in client_metadata()["grant_types"]:
         raise ExchangeRefused("unauthorized_client", "This client may not use token exchange.")
 
@@ -141,6 +162,9 @@ def exchange_http(form: dict[str, str]) -> dict[str, Any]:
     # "zta-tools" (any tool server: the token gets the right one) or exactly the tool's own server
     if audience != config.TOOL_TOKEN_AUDIENCE and (server is None or audience != server.audience):
         raise ExchangeRefused("invalid_target", f"Tokens are only issued for {config.TOOL_TOKEN_AUDIENCE}/<the tool's server>.")
+    if form["client_id"] == researcher_client_id():
+        token, minted = _for_researcher(form.get("subject_token", ""), tool)
+        return _answer(token, minted)
     try:  # the subject token is a Keycloak access token, checked like the API edge checks it
         claims = keycloak.verify_access_token(form.get("subject_token", ""))
     except keycloak.InvalidToken as exc:
@@ -158,6 +182,28 @@ def exchange_http(form: dict[str, str]) -> dict[str, Any]:
         raise ExchangeRefused("invalid_scope", f"{tool} needs an approved request; it is only issued inside a run.")
     token, minted = mint(user=claims.sub, tenant=claims.tenant, role=claims.role, agent_id="external-client",
                          parent_jti=str(claims.jti), tool=tool, client_id=form.get("client_id"))
+    return _answer(token, minted)
+
+
+def _for_researcher(delegation_token: str, tool: str) -> tuple[str, dict]:
+    """web-researcher's exchange: the delegation token it was handed, for a token of its one tool. The person, the
+    question's digest and the approval are the delegation token's; the researcher chooses nothing."""
+    try:
+        claims = agent_tokens.verify(delegation_token, RESEARCHER)
+    except agent_tokens.InvalidAgentToken as exc:
+        raise ExchangeRefused("invalid_grant", f"The subject token is not valid: {exc}") from exc
+    scope = killswitch.Scope(claims["tenant"], claims["role"], claims["sub"])
+    if not users.allowed(users.get_user(claims["sub"]), claims["tenant"], claims["role"]):
+        raise ExchangeRefused("invalid_grant", "The subject token's account is disabled or has changed.")
+    if (killswitch.token_revoked(scope, token_id=claims["parent_jti"], issued_at=claims.get("parent_iat", claims["iat"]))
+            or killswitch.blocking(scope)):
+        raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
+    return mint(user=claims["sub"], tenant=claims["tenant"], role=claims["role"], agent_id=RESEARCHER,
+                parent_jti=claims["parent_jti"], tool=tool, approval=claims.get("approval"),
+                args_sha256=claims.get("args"), client_id=researcher_client_id())
+
+
+def _answer(token: str, minted: dict) -> dict[str, Any]:
     return {"access_token": token, "issued_token_type": ACCESS_TOKEN_TYPE, "token_type": "Bearer",
             "expires_in": minted["exp"] - minted["iat"], "scope": minted["scope"]}
 

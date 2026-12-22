@@ -33,10 +33,10 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import ToolRuntime
 from pydantic import ConfigDict, Field
 
-from services import policy, tool_args
+from services import policy, tool_args, web
 from services.auth.models import SecurityContext
 from services.db import Scope, scoped_connection
-from services.gateway.client import ToolCallFailed, call_tool
+from services.gateway.client import ToolCallFailed, approved_grant, call_tool
 from services.mcp_servers.kb_search import HYBRID_SQL  # noqa: F401  (re-exported for services/kb/explain.py)
 from services.mcp_servers.tickets import COMMENTS_SQL, TICKET_SQL  # noqa: F401
 
@@ -136,13 +136,31 @@ def run_python(code: str, runtime: ToolRuntime[SecurityContext]) -> str:
 
 @tool(response_format="content_and_artifact", args_schema=_schema(tool_args.ResearchArgs))
 def research(question: str, runtime: ToolRuntime[SecurityContext]) -> tuple[str, dict]:
-    """Ask the knowledge base research agent to look into a question and return a short brief with article ids."""
+    """Ask the web research agent one question about the public web and get a short brief with numbered sources, which
+    nobody has verified. The question leaves the organisation: plain words, no names, ids, addresses or private data.
+    For anything about this organisation use kb_search instead."""
     policy.authorize(runtime.context, "research")
-    from services.a2a import client as a2a_client  # iteration 8: delegation over A2A, not the tool gateway
+    if off := switched_off("research"):
+        raise ToolCallFailed(off)
+    # Delegation over A2A, not the tool gateway: the researcher calls that itself, with its own token.
+    from services.a2a import client as a2a_client
 
-    out = a2a_client.delegate(runtime.context, "kb-researcher", "kb_research", question)
-    # The artifact labels the run with the articles the researcher read (labels.items_from_result).
-    return out["text"], {"agent": "kb-researcher", "task": out["task"], "articles": out["labels"]}
+    grant = ""
+    if _approved.get() is not None:   # the person had to say yes: to exactly this question, or it does not leave
+        if _approved.get() != runtime.tool_call_id:
+            raise ToolCallFailed("Not done: this question was not approved.")
+        grant = approved_grant(runtime.context, "research", {"question": question}, runtime.tool_call_id)
+    out = a2a_client.delegate(runtime.context, "web-researcher", "web_research", question, approval=grant)
+    # The artifact: what the page shows under the answer, and the labels of what was read (labels.items_from_result).
+    return out["text"], {"agent": "web-researcher", "task": out["task"], "question": question,
+                         "sources": out["sources"], "dropped": out["dropped"]}
+
+
+def switched_off(name: str) -> str | None:
+    """Why a tool the policy knows is not offered here at all, or None."""
+    if name == "research" and not web.switched_on():
+        return "Web research is switched off."
+    return None
 
 
 TOOLS = [kb_search, ticket_read, send_email, run_python, research]

@@ -95,6 +95,15 @@ def request_for(name: str, arguments: dict[str, Any]) -> tuple[dict[str, str], d
     return headers, body
 
 
+def approved_grant(ctx, name: str, arguments: dict[str, Any], call_id: str) -> str:
+    """The id of the live approval grant for this call with exactly these arguments, or ToolCallFailed."""
+    grant = approval_grants.find(ctx, thread_id=_thread_id(), call_id=call_id, tool=name, args=arguments)
+    if grant is None:
+        raise ToolCallFailed("Not done: no approval matches this exact request (the arguments differ from what "
+                             "was approved, or the approval was used or has expired).")
+    return grant
+
+
 def call_tool(ctx, name: str, arguments: dict[str, Any], approval: str | None = None) -> dict[str, Any]:
     """Runs one tool through the gateway for the person in ctx. Returns its structured result. approval: the id of
     the tool call the graph approved; the token then carries that call's approval grant for exactly these arguments
@@ -102,14 +111,16 @@ def call_tool(ctx, name: str, arguments: dict[str, Any], approval: str | None = 
     grant = digest = None
     if approval:
         digest = approval_grants.args_digest(name, arguments)
-        grant = approval_grants.find(ctx, thread_id=_thread_id(), call_id=approval, tool=name, args=arguments)
-        if grant is None:
-            raise ToolCallFailed("Not done: no approval matches this exact request (the arguments differ from what "
-                                 "was approved, or the approval was used or has expired).")
+        grant = approved_grant(ctx, name, arguments, approval)
     try:
         token = tool_tokens.exchange_for(ctx, name, approval=grant, args_sha256=digest)
     except tool_tokens.ExchangeRefused as exc:
         raise ToolCallFailed(f"Refused: {exc.description}") from exc
+    return call_with_token(token, name, arguments)
+
+
+def call_with_token(token: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """One tools/call with a tool token the caller already has (web-researcher: services/a2a/researcher.py)."""
     headers, body = request_for(name, arguments)
     headers["Authorization"] = f"Bearer {token}"
     try:

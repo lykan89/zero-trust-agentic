@@ -33,8 +33,8 @@ def security_context(user="alice", tenant="foodcart", role="developer") -> Secur
 
 
 class Steps(BaseChatModel):
-    """A model that makes these tool calls in order, whatever it is told, then answers. A step is (tool, arguments)
-    or a function of the messages so far that returns one. `seen` keeps the messages of every call it got, so a test
+    """A model that makes these tool calls in order, whatever it is told, then answers. A step is (tool, arguments),
+    a list of them (several calls in one reply) or a function of the messages so far that returns either. `seen` keeps the messages of every call it got, so a test
     can check exactly what a model was given."""
     steps: list[Any] = Field(default_factory=list)
     answer: str | Callable[[list[BaseMessage]], str] = "Done."
@@ -53,9 +53,10 @@ class Steps(BaseChatModel):
         step = sum(isinstance(m, AIMessage) for m in messages[last_human:])
         if step < len(self.steps):
             made = self.steps[step]
-            name, args = made(messages) if callable(made) else made
-            message = AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"step_{uuid.uuid4().hex[:8]}",
-                                                         "type": "tool_call"}])
+            made = made(messages) if callable(made) else made
+            message = AIMessage(content="", tool_calls=[
+                {"name": name, "args": args, "id": f"step_{uuid.uuid4().hex[:8]}", "type": "tool_call"}
+                for name, args in (made if isinstance(made, list) else [made])])
         else:
             message = AIMessage(content=self.answer(messages) if callable(self.answer) else self.answer)
         return ChatResult(generations=[ChatGeneration(message=message)])

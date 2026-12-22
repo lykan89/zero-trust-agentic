@@ -206,7 +206,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
                     "cache": {"hit": True, "similarity": hit["similarity"], "entry": hit["entry"]}})]}
         # The model is offered only the tools OPA lists for this role; each tool checks again.
         # Iteration 6 (F11): a tool whose definition differs from the signed manifest is withheld from the model.
-        offered, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in policy.tools_for(ctx.role)])
+        offered, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in policy.tools_for(ctx.role)
+                                                      and not tools.switched_off(t.name)])
         if withheld:
             audit.record(ctx, "integrity.tool_withheld", {"tools": withheld, "enforced": integrity.enforcing()},
                          thread_id=supervisor.thread_id())
@@ -265,6 +266,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
                 decision = policy.Decision("deny", "budget", f"Refused by the run's budget: {over[call['id']]}.")
             elif call["name"] in withheld:
                 decision = policy.Decision("deny", "tool_integrity", f"Refused: {withheld[call['name']]}.")
+            elif off := tools.switched_off(call["name"]):
+                decision = policy.Decision("deny", "switched_off", off)
             else:
                 decision = policy.decide(tenant=ctx.tenant, role=ctx.role, user=ctx.user, tool=call["name"],
                                          args=call["args"], context=context)
@@ -339,7 +342,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         if stop:
             return refuse(f"Not done: stopped by the kill switch (#{stop['id']}).")
         planned = (state.get("pending") or {}).get(call["id"]) or {}
-        if planned.get("rule") in ("budget", "tool_integrity"):
+        if planned.get("rule") in ("budget", "tool_integrity", "switched_off"):
             return refuse(planned["reason"])
         decision = decide(ctx, call, state["messages"])
         if decision.verdict == "deny":
@@ -374,7 +377,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
             if text in labels.OWN_TEXT or labels.unfence(text) != text:
                 continue
             call = calls.get(m.tool_call_id, {"args": {}})
-            source = str(call["args"].get("ticket_id") or call["args"].get("query") or "")[:80]
+            source = str(call["args"].get("ticket_id") or call["args"].get("query") or call["args"].get("question")
+                         or "")[:80]
             fenced.append(m.model_copy(update={"content": labels.spotlight(m.name, source, text)}))
             sources += [i["id"] for i in labels.items_from_result(m.name, call["args"], text, m.artifact)]
         if not fenced:

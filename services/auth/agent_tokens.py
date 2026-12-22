@@ -3,16 +3,20 @@
 When the support assistant hands a task to another agent it never passes on the person's access token. It
 exchanges it (the same idea as RFC 8693, done in-process) for a token that only that agent accepts:
 
-    aud         zta-agents/<agent>        a token for kb-researcher is refused by every other agent, the API
-                                          and the tool gateway, and an access token is refused by kb-researcher
+    aud         zta-agents/<agent>        a token for web-researcher is refused by every other agent, the API
+                                          and the tool gateway, and an access token is refused by web-researcher
     scope       skill:<skill>             one skill of that agent's (pinned) Agent Card
     act         {"sub": "support-assistant"}   who delegated (RFC 8693 actor)
     sub, tenant, role                     the person, unchanged: the other agent can never do more than they can
+    args        SHA-256 of the question   the task the person's run was allowed to hand over: another question is
+                                          refused by the agent and by the web tool server (ADR 0025)
+    approval    the approval grant's id, if the person had to say yes; else empty
     parent_jti, parent_iat                the person's access token: the kill switch on it stops the other agent
     exp         120 seconds
 
-Who may delegate to whom is a table in OPA data (delegations): the support assistant to kb-researcher, and
-kb-researcher to nobody, so a chain cannot grow. Signed with the same Ed25519 key as access tokens.
+Who may delegate to whom is a table in OPA data (delegations): the support assistant to web-researcher, and
+web-researcher to nobody, so a chain cannot grow. Signed with the API's own Ed25519 key, like tool tokens. The one
+thing web-researcher can do with it is swap it for a web_search tool token (tool_tokens.exchange_http).
 """
 from __future__ import annotations
 
@@ -41,8 +45,8 @@ def audience(agent: str) -> str:
     return f"{AUDIENCE_PREFIX}/{agent}"
 
 
-def mint(ctx, agent: str, skill: str) -> tuple[str, dict[str, Any]]:
-    """A delegation token for `agent` to do `skill` for the person in ctx."""
+def mint(ctx, agent: str, skill: str, *, args_sha256: str, approval: str = "") -> tuple[str, dict[str, Any]]:
+    """A delegation token for `agent` to do `skill` for the person in ctx, with exactly these arguments."""
     if agent not in policy.delegations(ctx.agent_id):
         raise DelegationRefused(f"{ctx.agent_id} may not delegate to {agent}")
     revoked = killswitch.token_revoked(ctx, token_id=ctx.token_id, issued_at=getattr(ctx, "issued_at", None))
@@ -51,7 +55,8 @@ def mint(ctx, agent: str, skill: str) -> tuple[str, dict[str, Any]]:
     now = int(time.time())
     issued = getattr(ctx, "issued_at", None)
     claims = {"iss": config.JWT_ISSUER, "aud": audience(agent), "sub": ctx.user, "tenant": ctx.tenant,
-              "role": ctx.role, "name": ctx.display_name, "scope": f"skill:{skill}", "act": {"sub": ctx.agent_id},
+              "role": ctx.role, "scope": f"skill:{skill}", "act": {"sub": ctx.agent_id},
+              "args": args_sha256, "approval": approval,
               "parent_jti": str(ctx.token_id), "parent_iat": int(issued.timestamp()) if issued else now,
               "iat": now, "nbf": now, "exp": now + TTL_SECONDS, "jti": str(uuid.uuid4())}
     token = jwt.encode(claims, tokens._private_key(), algorithm=tokens.ALGORITHM,
