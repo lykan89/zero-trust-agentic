@@ -720,7 +720,7 @@ def chat_page(auth: dict) -> None:
     with st.spinner("Thinking..."):
         try:
             with logfire.span("ui: send chat message as {user}@{tenant}", user=auth["user"], tenant=auth["tenant"],
-                              conversation_id=conversation_id, message=prompt):
+                              conversation_id=conversation_id, **observability.content_attrs(message=prompt)):
                 r = api("POST", "/chat", timeout=180, json={"message": prompt, "conversation_id": conversation_id,
                                                             "mode": new_mode})
             reply = reply_from(r, conversation_id)
@@ -809,7 +809,8 @@ def upload_form(options: dict) -> None:
         return
     ext = file.name.rsplit(".", 1)[-1].lower()
     with st.spinner(f"Cleaning, masking, chunking and screening {file.name}..."):
-        with logfire.span("ui: upload {name} to {space}", name=file.name, space=space, size=file.size):
+        with logfire.span("ui: upload to {space}", space=space, size=file.size, kind=MIME.get(ext, "other"),
+                          **observability.content_attrs(name=file.name)):
             try:
                 r = api("POST", "/documents", timeout=300, data={"space": space},
                         files={"file": (file.name, file.getvalue(), MIME.get(ext, "application/octet-stream"))})

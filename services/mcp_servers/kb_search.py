@@ -14,7 +14,7 @@ from services import config
 from services.tool_args import Query
 from services.db import Scope, scoped_rows
 from services.kb import embeddings, rerank
-from services.observability import content, content_attrs
+from services.observability import Standalone, content, content_attrs
 
 from . import common
 
@@ -114,4 +114,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = http_app()
+app = Standalone(http_app(), "zta-mcp-kb-search")

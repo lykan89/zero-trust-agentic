@@ -8,7 +8,8 @@ be reached.
 | --- | --- |
 | `zta.rego` | The rules: `route` and `routes_for` (one HTTP request), `tools_for`, `decision` (one tool call), `may_approve` (who may answer an approval) |
 | `data.json` | The tables the rules read: public routes and roles per route, tools per role, approvals, second approvers, email domains, confidential sections, link hosts |
-| `zta_test.rego` | Unit tests for the rules |
+| `logs.rego` | What OPA leaves out of its own decision log: arguments become names, people and text are removed |
+| `zta_test.rego`, `logs_test.rego` | Unit tests for the rules |
 
 ## The questions the app asks
 

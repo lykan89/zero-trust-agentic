@@ -190,9 +190,13 @@ class Settings(BaseSettings):
     # "memory" (lost when the API stops).
     CHECKPOINTER: Literal["postgres", "memory"] = "postgres"
     # Traces (OpenTelemetry GenAI names: invoke_agent, chat, execute_tool). "off" (default): spans carry ids,
-    # counts, tool names, verdicts and SHA-256 digests, never prompts, answers, tool arguments or results
-    # (closes F12). "on": content too, for debugging on your own machine only.
+    # counts, tool names, verdicts and keyed digests, never prompts, answers, tool arguments or results
+    # (closes F12). "on": content too, for debugging on your own machine only (LOGFIRE_ENVIRONMENT=local).
     TRACE_CONTENT: OnOff = "off"
+    # The key behind digests and pseudonyms in logs (services/log_privacy.py). Empty LOG_KEY: the file LOG_KEY_PATH,
+    # created on first use (empty: .keys/log-digest.key in the repo root). Separate processes need the same key.
+    LOG_KEY: str = ""
+    LOG_KEY_PATH: str = str(REPO_ROOT / ".keys" / "log-digest.key")
 
     # ------------------------------------------------------------------ iteration 5: tool gateway, Vault
     # Tools run in an MCP server (FastMCP) behind the tool gateway; the agent calls them over MCP's Streamable
@@ -333,6 +337,11 @@ class Settings(BaseSettings):
                             "MODEL_GATEWAY_URL")
         if self.GUARDRAIL_PROVIDER == "bedrock" and not (self.GUARDRAIL_ID and self.GUARDRAIL_VERSION):
             problems.append("GUARDRAIL_PROVIDER='bedrock' needs GUARDRAIL_ID and GUARDRAIL_VERSION")
+        if self.TRACE_CONTENT == "on" and self.LOGFIRE_ENVIRONMENT != "local":
+            problems.append(f"TRACE_CONTENT='on' writes prompts, answers and emails into the traces: it is allowed only "
+                            f"with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
+        if self.LOG_KEY and len(self.LOG_KEY) < 32:
+            problems.append("LOG_KEY must have at least 32 characters (or be empty: then LOG_KEY_PATH is used)")
         if self.SANDBOX_BACKEND == "lambda" and not self.SANDBOX_LAMBDA_FUNCTION:
             problems.append("SANDBOX_BACKEND='lambda' needs SANDBOX_LAMBDA_FUNCTION")
         if problems:
@@ -351,6 +360,12 @@ class Settings(BaseSettings):
 KB_MIN_SIMILARITY_LOCAL = 0.55
 
 
+def _holds_secret(name: str) -> bool:
+    """Settings whose value is a secret or, like a database URL, has one inside."""
+    return name.endswith("DATABASE_URL") or name == "REDIS_URL" or any(
+        word in name for word in ("KEY", "SECRET", "TOKEN", "PASSWORD"))
+
+
 def load(**overrides: Any) -> Settings:
     """The checked settings: pydantic-settings reads every field from the process environment (.env is already
     loaded into it); `overrides` win over the environment (tests). Raises BadSettings naming each bad one."""
@@ -362,7 +377,9 @@ def load(**overrides: Any) -> Settings:
             field = ".".join(str(p) for p in err["loc"])
             msg = err["msg"].removeprefix("Value error, ")
             value = overrides.get(field, os.environ.get(field, ""))
-            lines.append(f"  - {field}={value!r}: {msg}" if field else f"  - {msg}")
+            # A mistyped database URL still holds its password, and this text ends up in a pod's log.
+            shown = "(not shown)" if _holds_secret(field) else repr(value)
+            lines.append(f"  - {field}={shown}: {msg}" if field else f"  - {msg}")
         raise BadSettings("Bad settings (in .env or the environment); nothing was started:\n" + "\n".join(lines)) \
             from None
 
@@ -431,6 +448,8 @@ MODEL_PRICE_OUTPUT_PER_MTOK: float = settings.MODEL_PRICE_OUTPUT_PER_MTOK
 RECURSION_LIMIT: int = settings.RECURSION_LIMIT
 CHECKPOINTER: str = settings.CHECKPOINTER
 TRACE_CONTENT: bool = settings.TRACE_CONTENT == "on"
+LOG_KEY: str = settings.LOG_KEY
+LOG_KEY_PATH: str = settings.LOG_KEY_PATH
 TOOL_GATEWAY_URL: str = settings.TOOL_GATEWAY_URL
 TOOL_TOKEN_AUDIENCE: str = settings.TOOL_TOKEN_AUDIENCE
 TOOL_TOKEN_TTL_SECONDS: int = settings.TOOL_TOKEN_TTL_SECONDS
@@ -457,9 +476,14 @@ UPLOAD_DIR: str = settings.UPLOAD_DIR
 
 def main() -> None:
     """python -m services.config: check the settings without starting anything (secrets are not printed)."""
-    hidden = ("KEY", "SECRET", "TOKEN", "PASSWORD")
+    from services.log_privacy import clean_url
+
     for name, value in settings.model_dump().items():
-        shown = "(set)" if value and any(h in name for h in hidden) else repr(value)
+        shown = repr(value)
+        if isinstance(value, str) and "://" in value:  # where it points, without a password in front of the host
+            shown = repr(clean_url(value))
+        elif value and _holds_secret(name):
+            shown = "(set)"
         print(f"{name} = {shown}")
     print("Settings OK.")
 

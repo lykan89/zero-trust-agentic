@@ -40,7 +40,7 @@ from typing import Any, Sequence
 
 import logfire
 
-from services import config
+from services import config, log_privacy
 
 RETRY_SECONDS = 300   # after a load failure, search keeps the hybrid order this long before trying again
 _failed_until = 0.0
@@ -82,7 +82,7 @@ def _verified_model_folder() -> Path | None:
     except integrity.IntegrityError as exc:
         if integrity.enforcing():
             raise RerankRefused(f"Refusing to load the reranker: {exc}") from exc
-        logfire.error("integrity: loading the reranker anyway (INTEGRITY_MODE=warn): {problem}", problem=str(exc))
+        logfire.error("integrity: loading the reranker anyway (INTEGRITY_MODE=warn): {problem}", problem=log_privacy.safe_error(exc))
     return folder if folder is not None and folder.is_dir() else None
 
 
@@ -125,7 +125,7 @@ def rerank(query: str, rows: Sequence[tuple], text_of, keep: int) -> tuple[list[
         raise
     except Exception as exc:   # no model files, no fastembed, ONNX error: search still works, in hybrid order
         _failed_until = time.monotonic() + RETRY_SECONDS
-        logfire.warn("kb rerank: kept the hybrid order ({error})", error=f"{type(exc).__name__}: {exc}"[:300])
+        logfire.warn("kb rerank: kept the hybrid order ({error})", error=log_privacy.safe_error(exc))
         return rows[:keep], [None] * min(len(rows), keep), f"unavailable: {type(exc).__name__}"
     # Ties keep the hybrid order (sorted is stable).
     order = sorted(range(len(rows)), key=lambda i: -got[i])[:keep]

@@ -25,6 +25,7 @@ the chunks exactly (stable chunk ids).
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
@@ -79,7 +80,7 @@ def _readers(ctx, space: str) -> list[str]:
 
 def ingest(ctx, filename: str, data: bytes, space: str) -> Result:
     """Runs the whole pipeline for one upload by ctx (a SecurityContext). Raises IngestRefused."""
-    with logfire.span("ingest {space}", space=space, tenant=ctx.tenant, user=ctx.user, size=len(data)) as span:
+    with logfire.span("ingest {space}", space=_section(space), tenant=ctx.tenant, user=ctx.user, size=len(data)) as span:
         try:
             kind = detect.check(filename, data)
         except detect.Refused as exc:
@@ -187,9 +188,14 @@ def _preview(text: str, limit: int = 240) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " ..."
 
 
+def _section(space: str) -> str:
+    """The section's name for a log. The client sends it, so anything that does not look like one is not repeated."""
+    return space if re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", str(space)) else "(not a section name)"
+
+
 def _rejected(ctx, space: str, rule: str, size: int) -> None:
-    logfire.warn("ingest refused: {rule}", rule=rule, space=space, size=size, user=ctx.user)
-    audit.record(ctx, "document.rejected", {"space": str(space)[:64], "rule": rule, "size": size}, required=False)
+    logfire.warn("ingest refused: {rule}", rule=rule, space=_section(space), size=size, user=ctx.user)
+    audit.record(ctx, "document.rejected", {"space": _section(space), "rule": rule, "size": size}, required=False)
 
 
 # ------------------------------------------------------------------ listing, deletion, review

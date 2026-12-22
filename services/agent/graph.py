@@ -149,7 +149,7 @@ def finish_answer(ctx: SecurityContext, message: AIMessage) -> AIMessage:
 
 def prompt_digest() -> str:
     """The system prompt's digest, part of the semantic cache's namespace (a new prompt misses old answers)."""
-    return digest(SYSTEM_PROMPT)["sha256"][:16]
+    return supervisor.prompt_digest(SYSTEM_PROMPT)[:16]
 
 
 def cacheable(state) -> bool:

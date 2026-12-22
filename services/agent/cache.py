@@ -46,7 +46,7 @@ import uuid
 import logfire
 import numpy as np
 
-from services import config, db, policy, redis_store
+from services import config, db, log_privacy, policy, redis_store
 from services.kb import embeddings
 
 MAX_ENTRIES = 500
@@ -132,7 +132,7 @@ def lookup(ctx, question: str, prompt_digest: str) -> dict | None:
                         "entry": entry_id.decode() if isinstance(entry_id, bytes) else str(entry_id)}
         return best
     except Exception as exc:  # a miss is always safe
-        logfire.warn("semantic cache lookup skipped: {error}", error=f"{type(exc).__name__}: {exc}")
+        logfire.warn("semantic cache lookup skipped: {error}", error=log_privacy.safe_error(exc))
         return None
 
 
@@ -161,7 +161,7 @@ def store(ctx, question: str, answer: str, prompt_digest: str) -> str | None:
             redis_store.call(lambda r: r.hdel(ns, *oldest))
         return entry_id
     except Exception as exc:
-        logfire.warn("semantic cache store skipped: {error}", error=f"{type(exc).__name__}: {exc}")
+        logfire.warn("semantic cache store skipped: {error}", error=log_privacy.safe_error(exc))
         return None
 
 

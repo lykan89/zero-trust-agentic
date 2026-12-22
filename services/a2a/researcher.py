@@ -138,7 +138,7 @@ def _ask_model(ctx: SecurityContext, question: str, articles_text: str) -> tuple
     text, removed = render.safe_markdown(str(reply.content).strip(), policy.link_hosts(ctx.tenant))
     if removed:
         logfire.warn("kb-researcher: removed {count} unsafe item(s) from its model's brief", count=len(removed),
-                     removed=removed, user=ctx.user)
+                     kinds=[r.get("kind") for r in removed], user=ctx.user)
     return text, {"model": "scripted" if config.MODEL_PROVIDER == "scripted" else "openai",
                   "input_tokens": u["input_tokens"], "output_tokens": u["output_tokens"],
                   "removed": len(removed)}
@@ -228,5 +228,5 @@ async def a2a(request: Request) -> JSONResponse:
     return _error(out["code"], out["message"], out["id"], status)
 
 
-app = Starlette(routes=[Route(cards.CARD_PATH, agent_card, methods=["GET"]),
-                        Route("/a2a", a2a, methods=["POST"])])
+app = observability.Standalone(Starlette(routes=[Route(cards.CARD_PATH, agent_card, methods=["GET"]),
+                                                 Route("/a2a", a2a, methods=["POST"])]), "zta-researcher")

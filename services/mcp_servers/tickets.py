@@ -10,7 +10,7 @@ import logfire
 from fastmcp import FastMCP
 
 from services.db import Scope, scoped_connection
-from services.observability import content
+from services.observability import Standalone, content
 from services.tool_args import TicketId
 
 from . import common
@@ -53,4 +53,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = http_app()
+app = Standalone(http_app(), "zta-mcp-tickets")

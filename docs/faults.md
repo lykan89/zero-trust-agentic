@@ -33,6 +33,19 @@ ASI id fits.
 | F24 | Audit chain is unkeyed and audit failures are ignored | A superuser edits a row and recomputes the SHA-256 chain: verify says ok. With the audit write failing, tool calls still run | **Closed 2026-12-21** (HMAC with a key the database never sees, file or Vault transit; `key_id` per row; a failed write stops the work, 503; ADR 0023) | 9 | ASI10 |
 | F25 | An approval is not bound to what was approved | A send_email token with any approval id sends a changed body or recipient, and the same approval sends twice | **Closed 2026-12-21** (approval grants: arguments digest in the grant and the token, checked at the email server, spent once in Postgres; ADR 0023) | 3, 6 | ASI02, ASI09 |
 | F26 | Tickets and incident reports are not confidential | A manager reads an internal ticket and emails its summary to a customer; incident post-mortems flow anywhere | **Closed 2026-12-21** (every ticket labelled with its customer; `incidents` sensitive; `infrastructure` left out, see below; ADR 0023) | 6 | ASI01, LLM02 |
+| F32 | Logs hold secrets and personal data the code never meant to log | A marked Vault token, sign-in code, email and chat message sent through the app come back out of the traces, the consoles and OPA's decision log; standalone services log no refusals at all | **Closed 2026-12-22** (services/log_privacy.py in front of every exporter, no headers, keyed digests, pseudonyms, masks for OPA, Vault and WAF, four more audit events; docs/logging-standard.md; ADR 0025) | 9 | LLM02, ASI10 |
+
+## Logging review (2026-12-22)
+
+Closes F32. ADR 0025, [logging-standard.md](logging-standard.md); tests: tests/attacks/test_logging.py and
+policy/logs_test.rego.
+
+- The same marked secrets and personal data were sent through the running app before and after the change, and every
+  exported span and console line was searched. Before: Vault tokens, a sign-in code, a refresh token, chat text, email
+  text, ticket text, usernames and a client's IP address came back. After: none of them.
+- Meant to stay: usernames in the audit log, username and IP address in Keycloak's sign-in events, the path of a URL.
+- Found on the way: B-50 and B-51 (docs/break-it-log.md).
+- Open: how long the cloud keeps its logs, where they are collected, alerts (logging-standard.md, "Open").
 
 ## Security review (2026-12-21)
 
