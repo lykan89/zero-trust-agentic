@@ -343,6 +343,58 @@ def test_15_the_assistants_model_is_never_offered_web_search(web, run_steps):
     assert "unknown_tool" in _errors(result, "web_search") and web.requests == []
 
 
+def test_15_the_researcher_swaps_only_what_it_was_handed(web, monkeypatch):
+    """The token endpoint, for web-researcher's client: the person, the question and the approval come from the
+    delegation token, whatever else the form says."""
+    delegated = agent_tokens.mint(ALICE, "web-researcher", "web_research", args_sha256=_digest(QUESTION),
+                                  approval="grant-1")[0]
+    form = researcher.exchange_form(delegated)
+    swapped = tool_tokens.exchange_http(form | {"args": _digest("Another question?"), "sub": "tom", "approval": "x"})
+    claims = tool_tokens.verify(swapped["access_token"], audience=f"{config.TOOL_TOKEN_AUDIENCE}/web")
+    assert (claims["sub"], claims["role"], claims["scope"]) == ("alice", "developer", "tool:web_search")
+    assert claims["args"] == _digest(QUESTION) and claims["approval"] == "grant-1"
+    assert claims["act"]["sub"] == "web-researcher" and claims["parent_jti"] == str(ALICE.token_id)
+    for refused in ({"client_id": config.AGENT_CLIENT_ID},                                  # the other client
+                    {"client_id": "https://live.test/client.json"},                         # a stranger's
+                    {"subject_token": swapped["access_token"]},                             # a tool token
+                    {"subject_token": delegated[:-4] + "AAAA"}, {"subject_token": ""}):     # not signed by us
+        with pytest.raises(tool_tokens.ExchangeRefused):
+            tool_tokens.exchange_http(form | refused)
+    monkeypatch.setattr(tool_tokens.users, "allowed", lambda *a: False)                     # the account was disabled
+    with pytest.raises(tool_tokens.ExchangeRefused, match="disabled"):
+        tool_tokens.exchange_http(form)
+    assert web.requests == []
+
+
+def test_15_after_the_kill_switch_a_delegation_token_buys_nothing(web):
+    omar, liam = security_context("omar", "quickcart", "admin"), security_context("liam", "quickcart", "developer")
+    delegated = agent_tokens.mint(liam, "web-researcher", "web_research", args_sha256=_digest(QUESTION))[0]
+    try:
+        killswitch.press(omar, scope="user", user="liam", reason="test: researcher exchange")
+        with pytest.raises(tool_tokens.ExchangeRefused, match="kill switch"):
+            tool_tokens.exchange_http(researcher.exchange_form(delegated))
+    finally:
+        _lift_all(omar)
+
+
+def test_16_it_does_not_start_in_its_own_process_with_the_apis_powers(monkeypatch):
+    from starlette.testclient import TestClient
+
+    for name in ("JWT_PUBLIC_KEY_PATH", "TOOL_GATEWAY_URL"):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setattr(researcher.secrets, "vault_enabled", lambda: True)
+    monkeypatch.setattr(config, "VAULT_IDENTITY", "api")
+    with pytest.raises(RuntimeError) as refused, TestClient(researcher.app):
+        pass
+    assert all(name in str(refused.value) for name in ("JWT_PUBLIC_KEY_PATH", "TOOL_GATEWAY_URL",
+                                                       "VAULT_IDENTITY=researcher"))
+    monkeypatch.setenv("JWT_PUBLIC_KEY_PATH", "/run/public.pem")
+    monkeypatch.setenv("TOOL_GATEWAY_URL", "http://gateway:8510/mcp")
+    monkeypatch.setattr(config, "VAULT_IDENTITY", "researcher")
+    with TestClient(researcher.app) as own:
+        assert own.get("/.well-known/agent-card.json").json()["name"] == "web-researcher"
+
+
 def test_16_the_researcher_has_no_key_to_sign_with(tmp_path):
     """In its own process it is given the public key only, so it can neither make nor widen a token."""
     from cryptography.hazmat.primitives import serialization

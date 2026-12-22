@@ -26,6 +26,8 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 from services import config
 
+from .labels import unfence
+
 Step = Callable[[list[BaseMessage]], AIMessage]
 
 
@@ -262,7 +264,7 @@ def _question_in(messages: list[BaseMessage]) -> str:
 
 RESEARCH: list[Step] = [
     lambda m: _call("research", {"question": _question_in(m)}, 0),
-    lambda m: AIMessage(content="The research agent found:\n\n" + _last_tool_result(m)),
+    lambda m: AIMessage(content="The research agent found:\n\n" + unfence(_last_tool_result(m))),
 ]
 
 
