@@ -1,0 +1,65 @@
+{
+  "capabilities": {
+    "extendedAgentCard": false,
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "text/plain"
+  ],
+  "description": "Answers one question from the public web: a short brief from at most three pages, with a numbered list of them. Only the question leaves the organisation. Not verified.",
+  "name": "web-researcher",
+  "provider": {
+    "organization": "zero-trust-agentic",
+    "url": "http://localhost:8500"
+  },
+  "securityRequirements": [
+    {
+      "schemes": {
+        "bearer": {
+          "list": []
+        }
+      }
+    }
+  ],
+  "securitySchemes": {
+    "bearer": {
+      "httpAuthSecurityScheme": {
+        "bearerFormat": "JWT",
+        "description": "An Ed25519 JWT from this deployment's token service with aud zta-agents/web-researcher.",
+        "scheme": "Bearer"
+      }
+    }
+  },
+  "signatures": [
+    {
+      "protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiIwNjIyNmFkMzEyY2JjZDExIn0",
+      "signature": "RI6wAd5cRYOrPD3VIHlcuChtSNg5xais40M3b80tr34zanuYZlsTNODxcQ3oVPeY30J9Yi3zahhXDyKiuIT9DA"
+    }
+  ],
+  "skills": [
+    {
+      "description": "Search the public web once for a question and summarise what the pages say.",
+      "examples": [
+        "How does Redis append-only persistence work?"
+      ],
+      "id": "web_research",
+      "name": "Web research",
+      "tags": [
+        "web",
+        "read-only"
+      ]
+    }
+  ],
+  "supportedInterfaces": [
+    {
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0",
+      "url": "http://127.0.0.1:8520/a2a"
+    }
+  ],
+  "version": "8.0.0"
+}
