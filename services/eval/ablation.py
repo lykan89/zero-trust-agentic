@@ -73,7 +73,7 @@ def ablated(layers: Iterable[str]) -> Iterator[None]:
         ]
     if "taint" in layers:
         patches += [(labels, "context_for", lambda tenant, call, messages: {}),
-                    (plan, "_context", lambda ctx, step, args, items, user_text: {})]
+                    (plan, "_context", lambda ctx, step, args, items, messages: {})]
     if "opa" in layers:
         def no_opa(*, tenant, role, tool, args, user="", context=None):
             if tool in policy.needs_approval():

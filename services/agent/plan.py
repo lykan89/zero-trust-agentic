@@ -33,7 +33,7 @@ from typing import Annotated, Literal
 
 import logfire
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.runtime import Runtime
@@ -135,16 +135,18 @@ def _resolve(args: dict[str, str], values: dict[str, dict]) -> tuple[dict[str, s
     return {k: REF.sub(sub, v) for k, v in args.items()}, list(items.values()), used
 
 
-def _context(ctx: SecurityContext, step: PlanStep, args: dict, items: list[dict], user_text: str) -> dict:
+def _context(ctx: SecurityContext, step: PlanStep, args: dict, items: list[dict],
+             messages: list[BaseMessage]) -> dict:
     """The labels of exactly the values this step uses (CaMeL-style), for OPA."""
     context: dict = {"untrusted": any(i.get("untrusted") for i in items)}
     if step.tool == "send_email":
+        context["untrusted"] = context["untrusted"] or labels.has_pasted(messages)
         context["sensitive"] = [{"id": i["id"], "space": i["space"], "readers": i["readers"],
                                  "customer": i["customer"]} for i in items if i.get("sensitive")]
         if REF.search(step.args.get("to", "")):
             context["recipient"] = {"named_by_user": False, "user": None, "role": None}  # address from data
         else:
-            context["recipient"] = labels.recipient(ctx.tenant, args.get("to", ""), user_text)
+            context["recipient"] = labels.recipient(ctx.tenant, args.get("to", ""), labels.user_text(messages))
     return context
 
 
@@ -205,7 +207,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
             decision = policy.Decision("deny", "budget", f"Refused by the run's budget: {over[call['id']]}.")
         else:
             decision = policy.decide(tenant=ctx.tenant, role=ctx.role, user=ctx.user, tool=step.tool, args=args,
-                                     context=_context(ctx, step, args, items, labels.user_text(state["messages"])))
+                                     context=_context(ctx, step, args, items, state["messages"]))
         logfire.info("plan step {id} {tool} -> {verdict}", id=step.id, tool=step.tool, verdict=decision.verdict,
                      rule=decision.rule, user=ctx.user)
         audit.record(ctx, "tool.decision", {"call_id": call["id"], "tool": step.tool, "verdict": decision.verdict,
@@ -267,7 +269,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
             return {"run": stop}
         step = Plan.model_validate(state["plan"]).steps[state["step"]]
         args, items, _ = _resolve(step.args, state.get("values") or {})
-        context = _context(ctx, step, args, items, labels.user_text(state["messages"]))
+        context = _context(ctx, step, args, items, state["messages"])
         decision = policy.decide(tenant=ctx.tenant, role=ctx.role, user=ctx.user, tool=step.tool, args=args,
                                  context=context)
         call = {"name": step.tool, "args": args, "id": f"plan_{step.id}"}

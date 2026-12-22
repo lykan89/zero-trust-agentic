@@ -140,7 +140,7 @@ untrusted := object.get(ctx, "untrusted", false)
 
 recipient := object.get(ctx, "recipient", {})
 
-# Taint, integrity: once the run has read text someone else wrote, the address must come from the
+# Taint, integrity: once the run has read text someone else wrote (pasted text included), the address must come from the
 # person who asked (their own words), not from what the assistant read (F6, ASI01, ASI06).
 recipient_from_data if {
 	untrusted
@@ -192,7 +192,7 @@ email := deny("email_recipient", sprintf("%q is not one email address.", [to])) 
 )) if {
 	count(foreign_hosts) > 0
 } else := deny("taint_recipient", sprintf(
-	"%s was not named by you. After reading documents or tickets, email goes only to people you named yourself.",
+	"You did not ask to email %s. After reading documents, tickets or pasted text, email goes only to people you asked for in your own words. To allow it, send a short message such as: email it to <name>.",
 	[to],
 )) if {
 	recipient_from_data

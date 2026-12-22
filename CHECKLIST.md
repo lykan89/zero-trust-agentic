@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-22 (architecture and logging reviews, the web researcher). Done items are ticked and struck out.
+Updated 2026-12-22 (architecture, logging and outside reviews, the web researcher). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -22,18 +22,25 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   off by default), then the pre-push review (B-39 to B-45). 2026-12-21: the security review's seven findings
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
-  docs/logging-standard.md) and the web researcher (F33, ADR 0026).
-- **NEXT STEP:** on the PC, for the web researcher: follow "Web researcher" below (settings, Vault, migration,
-  re-sign), then the cloud phase (see "Finish" below). Without the cloud: the smaller backlog below.
-- Faults closed: all, F1 to F33 (F10 when Vault is on).
+  docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027).
+- **NEXT STEP:** the first cloud session: start the full app on AWS with `infra/scripts/up.sh` (infra/README.md), test it,
+  take it down. The base stack and the code sandbox already ran there. Without the cloud: the smaller backlog below.
+- Faults closed: all, F1 to F34 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
   THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-22, cloud container, architecture and logging reviews and the web researcher together;
-  Docker services up, Vault on, Keycloak, sandbox image, real embedding model, helm, a throwaway release key): 1002
-  tests: 1000 passed, 1 expected failure (password spraying per address), 1 skipped (needs DeepEval's own venv). The
-  committed manifest still needs the re-sign on the PC ("Web researcher" below). Policy unit tests
+- Last full test run (2026-12-22, cloud container, with the F34 fix; Docker services up, Vault on, Keycloak, sandbox
+  image, real embedding model): 1063 tests: 1050 passed, 1 expected failure (password spraying per address), 12 skipped
+  (10 need helm, 1 the release key, 1 DeepEval's own venv; CI runs the helm ones). Signed manifest: OK. Policy unit tests
   (`docker compose run --rm opa test /policy -v`): 65 passed.
+
+## Outside review (2026-12-22, F34, ADR 0027)
+
+- [x] ~~An email's recipient counts as named only when the person asks for it in their own words: no passing mention, no
+      "do not", no pasted text (services/agent/asked.py)~~
+- [x] ~~docs/eval-results.md leads with the scripted model, which tries every attack, next to the real model~~
+- [x] ~~README, graph.py, development model and fault log brought in line with the code~~
+- [ ] On the PC after the merge: `docker compose restart opa` (policy/zta.rego changed)
 
 ## Web researcher (built 2026-12-22, ADR 0026; off by default)
 
@@ -42,9 +49,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~Page checks before a model reads anything; sources from our code, shown as "not verified"~~
 - [x] ~~Its own token exchange and Vault identity: the researcher no longer holds the signing key (open since F20)~~
 - [x] ~~Chart and Terraform, switched off; HR and team leads can answer their own approval cards (B-52); F33~~
-- [ ] On the PC: in `.env` rename `A2A_KB_RESEARCHER_URL` and `_MODEL` to `A2A_WEB_RESEARCHER_*`, add
+- [x] ~~On the PC: in `.env` rename `A2A_KB_RESEARCHER_URL` and `_MODEL` to `A2A_WEB_RESEARCHER_*`, add
       `VAULT_SECRET_ID_WEB` and `VAULT_SECRET_ID_RESEARCHER` (.env.example); `docker compose up vault-init`;
-      `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`
+      `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`~~
 - [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; four
       errors found on that first run are fixed (B-53 to B-56)~~
 - [ ] First run on AWS with `enable_web_research = true`

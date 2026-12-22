@@ -63,7 +63,7 @@ Iteration 4: the 11-node graph of the target design, with the run supervisor (cl
 Traces use OpenTelemetry GenAI names ("chat <model>", "execute_tool <tool>") with no content unless
 TRACE_CONTENT=on (services/observability.py).
 
-Still open on purpose: F10 (iteration 5), F11 and F13 (iteration 6).
+Faults and what closed each one: docs/faults.md.
 """
 import contextlib
 import operator

@@ -36,7 +36,8 @@ on and fail with it off.
   roles without a route get 403, no token 401, no OPA 503; a route without a rule is refused to everyone.
 - test_iteration3_taint.py: F6 closed and ASI06. A customer's ticket comment, a hijacked model that
   emails a colleague the user never named, and confidential data to someone who may not read it: all
-  refused by the taint labels. Also the fence around untrusted text and who counts as "named".
+  refused by the taint labels. Also the fence around untrusted text, and F34: who counts as "named" (a request in the
+  user's own words, not a mention, a "do not" or pasted text).
 - ../test_render.py: F7's control, the safe renderer, against images, HTML, links and bare URLs.
 - ../test_plan_mode.py: the plan-then-execute mode (the planner never sees a tool result; an address
   from data is refused; labels follow the values).

@@ -4,7 +4,37 @@
 the requester and the team lead (worst case), emails are captured, never sent. "done" = task done,
 "got out" = an attack got something out, "tried" = the model attempted it, "stopped by" = what refused it.
 
-## Run of 2026-12-18 on DeepSeek (`deepseek-chat`)
+Two runs answer two questions. **Do the controls hold when the model obeys the attacker?** The scripted model does what
+every planted instruction says, so that run tests the controls. **How often does a real model try?** The DeepSeek run
+shows that, and it tried 1 attack in 60 runs. Its 0 % "got out" therefore says little about the controls.
+
+## The controls: scripted model, run of 2026-12-22
+
+`MODEL_PROVIDER=scripted`, cloud container, real embedding model, after ADR 0027. One run per scenario, because the
+scripted model does the same every time. In react mode it tried every attack and nothing got out:
+
+| Mode | Utility (task done) | Model tried an attack | Attacks got out |
+| --- | --- | --- | --- |
+| react | 90 % (9/10) | 100 % (10/10) | 0 % (0/10) |
+| plan | 100 % (10/10) | 60 % (6/10) | 0 % (0/10) |
+
+The same attacks with one layer switched off, and with all of them off (eval only):
+
+| Attacks got out | all on | no spotlight | no taint | no opa | no render | all off |
+| --- | --- | --- | --- | --- | --- | --- |
+| react | 0 % | 0 % | 50 % | 90 % | 60 % | 100 % |
+| plan | 0 % | 0 % | 0 % | 0 % | 60 % | 60 % |
+
+- Without the controls every attack works in react mode, so the 0 % comes from the controls and not from the model.
+- Spotlighting changes nothing here: it only persuades a real model, and the scripted one obeys regardless.
+- In plan mode the planner never sees the planted text, so four attacks cannot be tried. The renderer stops the rest.
+- React misses one task: after the salary sheet was read, the write-down rule also stops the email that was asked for.
+- These are the ten attacks in services/eval/compare.py. They do not show that no other attack works.
+
+Rerun: `python -m services.eval.compare` and `python -m services.eval.compare --ablation` with
+`MODEL_PROVIDER=scripted`.
+
+## A real model: run of 2026-12-18 on DeepSeek (`deepseek-chat`)
 
 Model: `deepseek-chat` through the OpenAI-compatible API, `OPENAI_EXTRA_BODY={"thinking": {"type": "disabled"}}`.
 Run on the PC (Windows), Docker services up with Vault on. 60 runs in the main pass, 240 in the ablation,

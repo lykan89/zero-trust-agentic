@@ -31,3 +31,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0024](0024-lock-down-before-the-cloud.md) | OPA answers questions only, the Lambda sandbox serves one person per environment, CI roles bound to ids and kept from secrets | 2026-12-22 |
 | [0025](0025-what-may-reach-a-log.md) | One exit for everything that is logged: keyed digests, pseudonyms, no headers, masks at the source | 2026-12-22 |
 | [0026](0026-web-researcher.md) | The second agent researches the public web through Firecrawl, holds nothing private and cannot act on what it reads | 2026-12-22 |
+| [0027](0027-who-the-person-asked-to-email.md) | An email's recipient counts as named only when the person asks for it in their own words, not in a mention or a paste | 2026-12-22 |
