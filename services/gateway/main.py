@@ -21,7 +21,12 @@ Before it forwards a request the gateway checks, in this order, and refuses with
    release manifest (services/gateway/manifests.py); a changed description or schema -> 403 "tool_manifest".
 
 Every decision, allowed or not, goes to the audit log (gateway.decision) with the tool token's id and its
-parent's, never the arguments. The MCP server checks the token again (defence in depth).
+parent's, never the arguments. It fails closed: a call whose decision cannot be recorded is refused (503) and
+never reaches a tool. The MCP server checks the token again (defence in depth).
+
+Run on its own (the cloud), it verifies tool tokens with the public key alone (JWT_PUBLIC_KEY_PATH: it cannot sign
+one) and uses its own Vault identity (VAULT_IDENTITY=gateway, AppRole zta-gateway) to read the kill switches and
+append audit rows, nothing else.
 
 Routing: one MCP server per tool, picked by the Mcp-Name header. Each runs inside this process
 as its own ASGI app, or as its own process when MCP_<SERVER>_URL is set (then the request is forwarded to it
@@ -232,8 +237,12 @@ class Gateway:
                 detail |= {"verdict": "deny", "rule": "tool_manifest", "problem": problem[:300]}
                 status, body = 403, _rpc_error(-32003, f"Refused (tool_manifest): {problem}. No tool ran.")
         if caller is not None:
-            await anyio.to_thread.run_sync(lambda: audit.record(caller, "gateway.decision", detail,
-                                                                actor=caller.user))
+            try:  # fail closed: a call that cannot be recorded does not go through (a refusal is refused anyway)
+                await anyio.to_thread.run_sync(lambda: audit.record(caller, "gateway.decision", detail,
+                                                                    actor=caller.user, required=not status))
+            except audit.AuditUnavailable:
+                detail |= {"verdict": "deny", "rule": "audit_unavailable"}
+                status, body = 503, _rpc_error(-32603, "The audit log is unavailable. No tool ran.")
         logfire.info("gateway {tool} -> {verdict}", tool=detail.get("tool", "?"),
                      verdict=detail.get("verdict", "unauthenticated"), rule=detail.get("rule"),
                      user=caller.user if caller else None, tenant=caller.tenant if caller else None)

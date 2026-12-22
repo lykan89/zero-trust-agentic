@@ -26,6 +26,39 @@ ASI id fits.
 | F17 | Model-written code would run with the app's rights | A program reads .env and the JWT key, and calls out | Iteration 7: **closed 2026-12-17** (run_python only in a throw-away container: no network, read-only, user nobody, no capabilities, time/memory/process limits; approval after untrusted text) | 7 | ASI05 |
 | F18 | Agents trust each other's cards and tokens | A forged Agent Card sends work to an impostor; the person's token is passed on | Iteration 8: **closed 2026-12-17** (cards signed with the release key and pinned; delegation tokens per agent and skill; each agent has its own tool list; no delegation chains) | 5 | ASI07 |
 | F19 | A sign-in cannot be ended, and staying signed in needs long tokens | Sign out in the page: the copied access token still works until it expires; the only way to stay signed in longer is a longer-lived token | **Closed 2026-12-17** (opaque refresh tokens rotated on every use; a reused one revokes the whole sign-in and its access tokens via the `sid` claim; sign-out, account changes and the kill switch end it too). Kept with Keycloak's refresh tokens since 2026-12-18 (ADR 0017) | 1 | ASI03 |
+| F20 | Every app pod holds the token signing key | In the Helm chart each tool server mounts the Ed25519 private key: a compromised tickets server mints a send_email token for any user | **Closed 2026-12-21** (verify-only processes with `JWT_PUBLIC_KEY_PATH`; only the API pod mounts the private key; ADR 0022) | 2 | ASI03 |
+| F21 | AppRole secret ids share one suffix | One pod's secret id (`zta-kb-search-<suffix>`) gives every other identity's | **Closed 2026-12-21** (one random secret id per identity; each pod reads only its own; ADR 0022) | 2 | ASI03 |
+| F22 | The API's Vault policy can read schema-owner credentials | A compromised API process reads `database/creds/zta-migrate`, logs in as a member of `app` and turns off RLS | **Closed 2026-12-21** (migrations run as their own job and Vault identity; the API waits for the schema; ADR 0022) | 2, 4 | ASI03 |
+| F23 | Email recipients and approval arguments in traces | With `TRACE_CONTENT` off, the approval log line holds the raw arguments and the email span the recipient | **Closed 2026-12-21** (digests unless `TRACE_CONTENT=on`; ADR 0023) | 9 | LLM02 |
+| F24 | Audit chain is unkeyed and audit failures are ignored | A superuser edits a row and recomputes the SHA-256 chain: verify says ok. With the audit write failing, tool calls still run | **Closed 2026-12-21** (HMAC with a key the database never sees, file or Vault transit; `key_id` per row; a failed write stops the work, 503; ADR 0023) | 9 | ASI10 |
+| F25 | An approval is not bound to what was approved | A send_email token with any approval id sends a changed body or recipient, and the same approval sends twice | **Closed 2026-12-21** (approval grants: arguments digest in the grant and the token, checked at the email server, spent once in Postgres; ADR 0023) | 3, 6 | ASI02, ASI09 |
+| F26 | Tickets and incident reports are not confidential | A manager reads an internal ticket and emails its summary to a customer; incident post-mortems flow anywhere | **Closed 2026-12-21** (every ticket labelled with its customer; `incidents` sensitive; `infrastructure` left out, see below; ADR 0023) | 6 | ASI01, LLM02 |
+
+## Security review (2026-12-21)
+
+Closes F20-F26. ADRs 0022 and 0023; tests: tests/attacks/test_security_review.py (34), plus updated
+tests/attacks/test_iteration5_gateway.py and test_iteration2_approval.py, and two OPA unit tests.
+
+- F20: verify-only processes refuse to sign (`VerifyOnly`) and never create a key; the rendered chart mounts the
+  private key in the API pod only.
+- F21: each identity's secret id is its own random value; a test logs in as the email AppRole with the kb-search
+  secret id and is refused.
+- F22: the API's Vault token gets 403 on `database/creds/zta-migrate`; only the migrate identity gets 200. The
+  migration record (`schema_migrations`, SHA-256 per seed file) is read-only to the runtime role.
+- F23: a manager's Flow 1 run leaves no recipient or body in the spans; with `TRACE_CONTENT=on` they are there.
+- F24: a superuser's edit with a recomputed SHA-256 breaks the chain; another key cannot check the rows; with the
+  key unavailable the gateway answers 503 and sends nothing, and the chat turn answers 503.
+- F25: a made-up grant id, another user's grant, changed arguments, an expired grant and a second use are each
+  refused, at the database function and through the gateway; the runtime role cannot rewrite or delete a grant
+  or create one in someone else's name.
+- F26: FC-4521 (bob's) may go to bob and to staff; FC-4523 (internal) may not go to bob; HR receives no ticket.
+- **Decided 2026-12-22: incidents only.** The review also asked to mark `infrastructure` sensitive. Its readers are team leads and
+  developers, so a developer's summary email to their manager is refused whenever an infrastructure article is
+  retrieved (kb-186 for refund questions): eval utility fell from 90% to 20% (react) and 100% to 30% (plan).
+  The owner chose to keep `infrastructure` unmarked. Revisit if managers are given read access to it or the section
+  is split into a confidential part.
+- Found on the way: the chart's gateway pod checks the kill switch and writes the audit log, but had no database
+  login and no network flow to Postgres. It now has its own Vault identity and role (`zta_gateway`).
 
 ## Refresh tokens (2026-12-17)
 

@@ -276,7 +276,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
             audit.record(ctx, "tool.decision", {"call_id": call["id"], "tool": call["name"],
                                                 "verdict": decision.verdict, "rule": decision.rule,
                                                 "args": digest(repr(sorted(call["args"].items()))),
-                                                "untrusted": bool(context.get("untrusted"))}, thread_id=thread)
+                                                "untrusted": bool(context.get("untrusted"))}, thread_id=thread,
+                         required=decision.verdict != "deny")
         update: dict = {"pending": pending, "run": supervisor.charge_tools(calls)}
         answered = state.get("approvals") or {}
         if any(p["verdict"] == "approve" and cid not in answered for cid, p in pending.items()):

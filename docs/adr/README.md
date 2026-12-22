@@ -26,3 +26,5 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0019](0019-chunked-article-embeddings.md) | Long articles are embedded in chunks; search uses each article's best chunk | 2026-12-18 |
 | [0020](0020-deepeval-answer-quality.md) | DeepEval grades answer quality, with the project's own model as the judge, in its own environment | 2026-12-20 |
 | [0021](0021-cross-encoder-reranker.md) | A small local cross-encoder reranks knowledge base search results | 2026-12-20 |
+| [0022](0022-least-privilege-keys-and-vault-identities.md) | Only the API signs tokens, each Vault identity has its own secret, migrations run as their own job | 2026-12-21 |
+| [0023](0023-approval-grants-keyed-audit-ticket-labels.md) | Approvals bound to the exact call and spent once; keyed audit chain that fails closed; every ticket labelled | 2026-12-21 |

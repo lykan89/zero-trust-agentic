@@ -24,6 +24,7 @@ class ToolCaller:
     user: str
     agent_id: str
     approval: str
+    args_sha256: str
     token_id: str
 
 
@@ -40,7 +41,7 @@ def caller(server: str, tool: str) -> ToolCaller:
         raise ToolError(f"Refused: this tool token is not for {tool}.")
     return ToolCaller(tenant=claims["tenant"], role=claims["role"], user=claims["sub"],
                       agent_id=str((claims.get("act") or {}).get("sub", "")), approval=str(claims.get("approval", "")),
-                      token_id=str(claims["jti"]))
+                      args_sha256=str(claims.get("args", "")), token_id=str(claims["jti"]))
 
 
 def http_app(mcp):

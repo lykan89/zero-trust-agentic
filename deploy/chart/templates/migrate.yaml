@@ -1,0 +1,45 @@
+# Database migrations (python -m services.migrate): the only pod that may become the database owner. It logs in to
+# Vault with its own AppRole (zta-migrate, its own secret id), whose policy reads database/creds/zta-migrate and
+# nothing else. The API's Vault token cannot read that path, so the API never holds an owner login; it waits at
+# startup until this Job has applied the migrations it was built with (services/db.py: wait_for_schema).
+# Re-run on every upgrade (vault-init re-creates the dev Vault's roles on each revision too); the Job retries until
+# Vault and Postgres are ready.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zta-migrate
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate-{{ .Release.Revision }}
+  labels: {{- include "zta.labels" "migrate" | nindent 4 }}
+spec:
+  backoffLimit: 30
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {{- include "zta.labels" "migrate" | nindent 8 }}
+    spec:
+      serviceAccountName: zta-migrate
+      restartPolicy: OnFailure
+      {{- include "zta.podSecurity" . | nindent 6 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: migrate
+          image: {{ include "zta.image" . }}
+          {{- include "zta.containerSecurity" . | nindent 10 }}
+          command: ["python", "-m", "services.migrate"]
+          env:
+            {{- include "zta.appEnv" . | nindent 12 }}
+            - name: VAULT_SECRET_ID_MIGRATE
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-migrate}}
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

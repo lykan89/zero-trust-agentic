@@ -96,15 +96,27 @@ from services.ingest import pipeline as ingest  # noqa: E402
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    db.migrate()            # app_users, demo users, runtime role and RLS policies, also on an older database
+    if secrets.vault_enabled():
+        # The API holds no owner login: `python -m services.migrate` (its own Vault identity) migrates and embeds.
+        db.wait_for_schema(settings.MIGRATION_WAIT_SECONDS)
+    else:  # fault F10 mode: the static owner password is in .env anyway
+        db.migrate()        # app_users, demo users, runtime role and RLS policies, also on an older database
+        # Embed any knowledge base article that has no vector yet, so semantic search covers it.
+        count = index_articles()
+        logfire.info("knowledge base ready: embedded {count} new article(s)", count=count)
     tokens.public_key()     # load the key for tool and A2A tokens, or create it on first start
-    # Embed any knowledge base article that has no vector yet, so semantic search covers it.
-    count = index_articles()
-    logfire.info("knowledge base ready: embedded {count} new article(s)", count=count)
+    audit.key_id()          # the audit key must be there before the first request (it fails closed)
     yield
 
 
 app = FastAPI(title="zero-trust-agentic, iteration 8 (A2A, signed agent cards)", lifespan=lifespan)
+
+
+@app.exception_handler(audit.AuditUnavailable)
+async def _audit_unavailable(_request: Request, exc: audit.AuditUnavailable) -> JSONResponse:
+    """Fail closed: whatever could not be recorded is not done (no sign-in, no run, no change)."""
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
 # Logfire scrubs the Authorization header; with TRACE_CONTENT=off, request bodies stay out of the spans.
 logfire.instrument_fastapi(app, capture_headers=True, request_attributes_mapper=fastapi_request_attributes)
 
@@ -445,6 +457,12 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
                 "trace": _trace(state.get("messages", []), ctx), "mode": mode,
                 "conversation_id": str(conversation_id),
             })
+        except audit.AuditUnavailable as exc:
+            # Fail closed: a step that could not be recorded did not happen, and the run stops here.
+            logfire.error("chat turn stopped: {error}", error=str(exc), conversation_id=str(conversation_id))
+            return JSONResponse(status_code=503, content={
+                "error": str(exc), "trace": [], "mode": mode, "conversation_id": str(conversation_id),
+            })
         except Exception as exc:
             # A failed model call (bad key, unknown model, a request field the provider rejects, rate
             # limit) or a failed tool: answer in JSON with the reason, never a bare "Internal Server Error".
@@ -733,7 +751,8 @@ def kill(req: KillRequest, ctx: Context):
     dropped = db.scoped_rows(ctx, f"DELETE FROM approval_queue WHERE {where} RETURNING approval_id", tuple(params))
     audit.record(ctx, "kill.pressed", {"kill_id": pressed["id"], "scope": req.scope, "user": target_user,
                                        "token_id": token_id, "approvals_dropped": len(dropped),
-                                       "reason": digest(req.reason)}, thread_id=thread_id)
+                                       "reason": digest(req.reason)}, thread_id=thread_id,
+                 required=False)  # the switch is pressed whether or not it could be recorded
     return {"kill": pressed, "approvals_dropped": len(dropped)}
 
 

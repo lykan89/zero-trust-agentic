@@ -12,7 +12,7 @@ import jwt
 import psycopg
 import pytest
 
-from services import audit, config, db, killswitch, secrets
+from services import approval_grants, audit, config, db, killswitch, secrets
 from services.agent import tools
 from services.auth import tokens, tool_tokens
 from services.gateway import client
@@ -31,10 +31,20 @@ def _post(token: str | None, name: str, arguments: dict, header_name: str | None
     return httpx.post(client.gateway_url(), headers=headers, json=body, timeout=30, trust_env=False)
 
 
-def _tool_token(user="alice", tenant="foodcart", role="developer", tool="kb_search", approval=None) -> str:
+def _tool_token(user="alice", tenant="foodcart", role="developer", tool="kb_search", approval=None,
+                args_sha256=None) -> str:
     token, _ = tool_tokens.mint(user=user, tenant=tenant, role=role, agent_id="support-assistant",
-                                parent_jti=str(uuid.uuid4()), tool=tool, approval=approval)
+                                parent_jti=str(uuid.uuid4()), tool=tool, approval=approval, args_sha256=args_sha256)
     return token
+
+
+def _approved_email_token(args: dict, user="tom", tenant="foodcart", role="manager") -> str:
+    """What the agent holds after a real approval: a grant for exactly these arguments, and a token naming it."""
+    ctx = security_context(user, tenant, role)
+    grant = approval_grants.create(ctx, thread_id=f"{tenant}:{user}:{uuid.uuid4()}", call_id="call_1",
+                                   tool="send_email", args=args, approved_by=[{"by": user, "stage": "requester"}])
+    return _tool_token(user=user, tenant=tenant, role=role, tool="send_email", approval=grant,
+                       args_sha256=approval_grants.args_digest("send_email", args))
 
 
 def _error(r: httpx.Response) -> str:
@@ -179,12 +189,12 @@ def test_send_email_without_approval_is_refused_at_the_gateway(mail):
 
 
 def test_approved_email_still_meets_the_policy_at_the_tool(mail):
-    # Even with an approval id, the MCP server asks OPA again: no email outside the organisation.
-    r = _post(_tool_token(user="tom", role="manager", tool="send_email", approval="call_1"), "send_email",
-              {"to": "mallory@live.test", "body": "the salary sheet"})
+    # Even with an approval for exactly this email, the MCP server asks OPA again: no email outside the organisation.
+    outside = {"to": "mallory@live.test", "body": "the salary sheet"}
+    r = _post(_approved_email_token(outside), "send_email", outside)
     assert r.json()["result"]["isError"] and "email_recipient" in _error(r)
-    r = _post(_tool_token(user="tom", role="manager", tool="send_email", approval="call_2"), "send_email",
-              {"to": "alice@foodcart.test", "body": "hello"})
+    inside = {"to": "alice@foodcart.test", "body": "hello"}
+    r = _post(_approved_email_token(inside), "send_email", inside)
     assert not r.json()["result"].get("isError"), r.text
     assert [m["to"] for m in mail] == ["alice@foodcart.test"]
 
@@ -305,8 +315,8 @@ def test_f10_email_logs_in_with_vault_credentials(vault, monkeypatch):
         def send_message(self, msg): pass
 
     monkeypatch.setattr(tools.smtplib, "SMTP", LoginSMTP)
-    r = _post(_tool_token(user="tom", role="manager", tool="send_email", approval="call_v"), "send_email",
-              {"to": "alice@foodcart.test", "body": "hello"})
+    args = {"to": "alice@foodcart.test", "body": "hello"}
+    r = _post(_approved_email_token(args), "send_email", args)
     assert not r.json()["result"].get("isError"), r.text
     assert logins == ["zta-assistant"]
     assert tokens  # the access-token module is untouched by Vault (its key stays a local file for now)

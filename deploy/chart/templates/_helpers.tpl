@@ -48,8 +48,8 @@ securityContext:
   value: https://{{ .Values.publicHost }}/
 - name: AGENT_CLIENT_ID
   value: http://localhost:8500/.well-known/oauth-client/support-assistant.json
-- name: JWT_PRIVATE_KEY_PATH
-  value: /var/run/zta/jwt/private.pem
+- name: AUDIT_KEY
+  value: vault
 - name: EMBEDDING_CACHE_DIR
   value: /app/.cache/fastembed
 - name: INTEGRITY_MODE

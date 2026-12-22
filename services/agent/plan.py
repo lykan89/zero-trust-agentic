@@ -209,7 +209,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                      rule=decision.rule, user=ctx.user)
         audit.record(ctx, "tool.decision", {"call_id": call["id"], "tool": step.tool, "verdict": decision.verdict,
                                             "rule": decision.rule, "args": digest(repr(sorted(args.items())))},
-                     thread_id=supervisor.thread_id())
+                     thread_id=supervisor.thread_id(), required=decision.verdict != "deny")
         error = False
         new_items: list[dict] = list(items)
         artifact = None
@@ -227,8 +227,8 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                     text, artifact = search_kb(ctx, args.get("query", ""))
                     new_items = items + labels.items_from_result("kb_search", args, text, artifact)
                 elif step.tool == "ticket_read":
-                    text = read_ticket(ctx, args.get("ticket_id", ""))
-                    new_items = items + labels.items_from_result("ticket_read", args, text, None)
+                    text, artifact = read_ticket(ctx, args.get("ticket_id", ""))
+                    new_items = items + labels.items_from_result("ticket_read", args, text, artifact)
                 else:  # approved above: the approval id goes into the tool token
                     text = deliver_email(ctx, args["to"], args["subject"], args["body"], approval=call["id"])
                     new_items = []

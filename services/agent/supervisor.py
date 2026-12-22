@@ -105,7 +105,8 @@ def open_run(ctx: SecurityContext, mode: str, messages: list[BaseMessage], promp
     tampered = integrity.prompt_problems(mode)
     if tampered:
         audit.record(ctx, "integrity.prompt_mismatch", {"run_id": run["id"], "mode": mode, "problems": tampered,
-                                                         "enforced": integrity.enforcing()}, thread_id=thread)
+                                                         "enforced": integrity.enforcing()}, thread_id=thread,
+                     required=False)  # the run is refused either way
         logfire.error("integrity: refusing run: {problems}", problems=tampered, user=ctx.user, tenant=ctx.tenant)
     audit.record(ctx, "run.start", {"run_id": run["id"], "mode": mode, "limits": limits, "token_id": str(ctx.token_id),
                                     "message": digest(asked), "prompt_sha256": prompt_digest(prompt_template),

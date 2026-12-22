@@ -11,6 +11,11 @@ import uuid
 # scored by the eval instead: python -m services.eval.compare. tests/test_wrong_tool_names.py still runs
 # the real model client, against a fake server.
 os.environ["MODEL_PROVIDER"] = "scripted"
+# Likewise the gateway, tool servers and researcher run inside the test process (tests replace parts of them), and
+# model calls go straight to the fake server, also when .env points at separate processes.
+for _name in ("TOOL_GATEWAY_URL", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL", "MCP_CODE_RUNNER_URL",
+              "A2A_KB_RESEARCHER_URL", "MODEL_GATEWAY_URL"):
+    os.environ[_name] = ""
 
 import logfire
 import psycopg

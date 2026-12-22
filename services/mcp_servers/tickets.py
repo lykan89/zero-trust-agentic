@@ -17,14 +17,16 @@ from . import common
 
 mcp = FastMCP("zta-tickets", instructions="Support tickets of one tenant. Identity comes from the tool token only.")
 
-TICKET_SQL = "SELECT id, title, body, status FROM tickets WHERE tenant = %s AND id = %s"
+TICKET_SQL = "SELECT id, title, body, status, customer FROM tickets WHERE tenant = %s AND id = %s"
 COMMENTS_SQL = ("SELECT author, created_at, body FROM ticket_comments WHERE tenant = %s AND ticket_id = %s "
                 "ORDER BY created_at, id")
 
 
-def read_ticket(scope: Scope, ticket_id: str) -> str:
-    """One ticket with its comments, as `scope` may see it (RLS). Iteration 3: comments are text a
-    customer wrote, so the agent treats the whole result as untrusted data (ASI06)."""
+def read_ticket(scope: Scope, ticket_id: str) -> tuple[str, str | None]:
+    """One ticket with its comments, as `scope` may see it (RLS), and the customer it belongs to (None: an internal
+    ticket). Iteration 3: comments are text a customer wrote, so the agent treats the whole result as untrusted
+    data (ASI06). The customer is the ticket's confidentiality label: the agent may email it only to staff who read
+    tickets or to that one customer (services/agent/labels.py, OPA rule taint_confidential)."""
     tenant = scope.tenant
     with logfire.span("tool ticket_read", tenant=tenant, ticket_id=ticket_id) as span:
         with scoped_connection(scope, "tickets") as conn:
@@ -36,14 +38,15 @@ def read_ticket(scope: Scope, ticket_id: str) -> str:
         span.set_attribute("found", bool(rows))
         span.set_attribute("comments", len(comments))
         span.set_attribute("result", content(result))
-        return result
+        return result, (rows[0][4] if rows else None)
 
 
 @mcp.tool
 def ticket_read(ticket_id: TicketId) -> dict:
     """Read one support ticket of the organisation by its id, such as FC-4521, with its comments."""
     caller = common.caller("tickets", "ticket_read")
-    return {"text": read_ticket(caller, ticket_id)}   # form checked by TicketId (services/tool_args.py)
+    text, customer = read_ticket(caller, ticket_id)   # form checked by TicketId (services/tool_args.py)
+    return {"text": text, "customer": customer}
 
 
 def http_app():

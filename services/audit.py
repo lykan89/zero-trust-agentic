@@ -1,15 +1,29 @@
-"""Hash-chained audit trail (iteration 4, closes the audit half of F9).
+"""Keyed, hash-chained audit trail (iteration 4, closes the audit half of F9; keyed since the security review).
 
-One chain per tenant in the audit_log table (seed/009_run_supervisor.sql). Each row stores the hash of
-the row before it and its own hash:
+One chain per tenant in the audit_log table (seed/009_run_supervisor.sql, seed/018_audit_key.sql). Each row
+stores the hash of the row before it and its own:
 
-    hash = SHA-256( prev_hash + "\\n" + canonical JSON of {tenant, seq, at, actor, agent_id, thread_id, event, detail} )
+    hash = HMAC-SHA256( audit key, prev_hash + "\\n" + canonical JSON of
+                        {tenant, seq, at, actor, agent_id, thread_id, event, detail, key_id} )
 
 The first row of a tenant chains from 64 zeros. Editing, deleting, inserting or reordering any row
 breaks every hash from there on, and verify() names the first broken row. The table is append-only for
-every role (a trigger), and the runtime role may only INSERT. A superuser who drops the trigger can still
-edit rows, but not without the chain showing it; anchoring the latest hash somewhere the database cannot
-reach (S3 Object Lock in the cloud stage) closes that last gap.
+every role (a trigger), and the runtime role may only INSERT.
+
+The key is what makes the chain worth having. With plain SHA-256 the database owner could drop the trigger, edit
+a row and recompute every hash after it; now that needs the audit key too, which the database never holds:
+
+    AUDIT_KEY=file    AUDIT_KEY_PATH (default .keys/audit-hmac.key, 32 random bytes, created on first use)
+    AUDIT_KEY=vault   Vault's transit key zta-audit: the process sends the data and gets the HMAC back; the key
+                      itself never leaves Vault (the cloud: only the API's and the gateway's Vault policies may)
+
+key_id (stored in each row) names the key that wrote it: a row written with another key is reported as such, never
+as fine. What a key cannot show is rows cut off the end of a chain; anchoring the latest hash somewhere the
+database cannot reach (S3 Object Lock in the cloud stage) closes that last gap.
+
+Fail closed: record() raises AuditUnavailable when the row cannot be written, and the caller stops (no tool call,
+no answer, no sign-in that went unrecorded). Only events that record a refusal or a stop pass required=False, so a
+broken audit log never prevents a kill switch, a refusal or a revocation from taking effect.
 
 Rows carry ids, verdicts, counts and digests (services/observability.digest), never prompts, answers,
 email bodies or document text, so the audit trail does not become a second copy of the data (F12).
@@ -21,41 +35,112 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
+import os
 import sys
+import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import logfire
 import psycopg
 
-from services import db, secrets
+from services import config, db, secrets
 
 GENESIS = "0" * 64
+VAULT_KEY = "zta-audit"
+_KEY_ID_LABEL = b"zta-audit-key-id"
+
+
+class AuditUnavailable(RuntimeError):
+    """An event that must be recorded could not be: whatever it was about must not go ahead."""
 
 
 def _canonical(row: dict[str, Any]) -> str:
     return json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
 
 
+def _message(prev_hash: str, row: dict[str, Any]) -> bytes:
+    return (prev_hash + "\n" + _canonical(row)).encode()
+
+
+class _FileKey:
+    """32 random bytes in a file the database never sees (owner-only where the OS supports it)."""
+
+    def __init__(self, path: str):
+        p = Path(path)
+        if not p.exists():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(os.urandom(32))
+            except FileExistsError:  # another process made it first
+                pass
+        self._key = p.read_bytes()
+        if len(self._key) < 32:
+            raise RuntimeError(f"{path} must hold at least 32 bytes of key")
+        self.key_id = "file:" + hmac.new(self._key, _KEY_ID_LABEL, hashlib.sha256).hexdigest()[:16]
+
+    def macs(self, messages: list[bytes]) -> list[str]:
+        return [hmac.new(self._key, m, hashlib.sha256).hexdigest() for m in messages]
+
+
+class _VaultKey:
+    """Vault's transit key: HMACs come back, the key stays in Vault."""
+
+    BATCH = 500
+
+    def __init__(self):
+        fingerprint = secrets.transit_hmac(VAULT_KEY, [_KEY_ID_LABEL])[0]
+        self.key_id = f"vault:{VAULT_KEY}:" + hashlib.sha256(fingerprint.encode()).hexdigest()[:16]
+
+    def macs(self, messages: list[bytes]) -> list[str]:
+        out: list[str] = []
+        for i in range(0, len(messages), self.BATCH):
+            out += secrets.transit_hmac(VAULT_KEY, messages[i:i + self.BATCH])
+        return out
+
+
+_key_lock = threading.Lock()
+_keys: dict[tuple, Any] = {}
+
+
+def _key():
+    """The audit key this process uses (cached per setting, so a test can switch AUDIT_KEY)."""
+    which = (config.AUDIT_KEY, config.AUDIT_KEY_PATH, config.VAULT_ADDR, config.VAULT_IDENTITY)
+    with _key_lock:
+        if which not in _keys:
+            _keys[which] = _VaultKey() if config.AUDIT_KEY == "vault" else _FileKey(config.AUDIT_KEY_PATH)
+        return _keys[which]
+
+
+def key_id() -> str:
+    """Which key this process writes and checks with (also loads, or creates, it: call at startup)."""
+    return _key().key_id
+
+
 def row_hash(prev_hash: str, row: dict[str, Any]) -> str:
-    return hashlib.sha256((prev_hash + "\n" + _canonical(row)).encode()).hexdigest()
+    return _key().macs([_message(prev_hash, row)])[0]
 
 
-def _fields(tenant, seq, at, actor, agent_id, thread_id, event, detail) -> dict[str, Any]:
+def _fields(tenant, seq, at, actor, agent_id, thread_id, event, detail, key_id) -> dict[str, Any]:
     at_text = at.astimezone(timezone.utc).isoformat(timespec="microseconds") if isinstance(at, datetime) else str(at)
     return {"tenant": tenant, "seq": int(seq), "at": at_text, "actor": actor, "agent_id": agent_id,
-            "thread_id": thread_id, "event": event, "detail": detail}
+            "thread_id": thread_id, "event": event, "detail": detail, "key_id": key_id}
 
 
 def record(scope, event: str, detail: dict | None = None, *, thread_id: str | None = None,
-           actor: str | None = None) -> int | None:
+           actor: str | None = None, required: bool = True) -> int | None:
     """Appends one event to the scope's tenant chain, as the runtime role under row-level security. Returns
-    its sequence number. Never raises: an audit failure is logged loudly and the caller carries on (the
-    failure itself is visible in the trace; a missing row shows up as a gap nowhere, which is why the
-    events that matter most, run.start and run.end, are written by the supervisor nodes)."""
+    its sequence number. Fails closed: if the row cannot be written (database, key), it raises AuditUnavailable and
+    the caller stops. required=False only for events that record a refusal or a stop: those log the failure loudly
+    and return None, because the refusal or the stop must happen whether or not it could be recorded."""
     detail = json.loads(_canonical(detail or {}))  # exactly what jsonb will give back
     try:
+        key = _key()
         with db.scoped_connection(scope) as conn:
             # One writer per tenant chain at a time, for this transaction only.
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('audit:' || %s, 0))", (scope.tenant,))
@@ -64,35 +149,44 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
             seq, prev = (last[0] + 1, last[1]) if last else (1, GENESIS)
             at = datetime.now(timezone.utc)
             fields = _fields(scope.tenant, seq, at, actor or scope.user, getattr(scope, "agent_id", None), thread_id,
-                             event, detail)
+                             event, detail, key.key_id)
             conn.execute("INSERT INTO audit_log (tenant, seq, at, actor, agent_id, thread_id, event, detail, "
-                         "prev_hash, hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)",
+                         "prev_hash, hash, key_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)",
                          (scope.tenant, seq, at, fields["actor"], fields["agent_id"], thread_id, event,
-                          json.dumps(detail), prev, row_hash(prev, fields)))
+                          json.dumps(detail), prev, key.macs([_message(prev, fields)])[0], key.key_id))
             return seq
-    except Exception as exc:  # noqa: BLE001 - the audit must never take the request down with it
-        logfire.error("audit: could not record {event}: {error}", event=event, error=str(exc), tenant=scope.tenant)
+    except Exception as exc:  # noqa: BLE001 - any failure to record is the same failure
+        logfire.error("audit: could not record {event}: {error}", event=event, error=str(exc), tenant=scope.tenant,
+                      required=required)
+        if required:
+            raise AuditUnavailable(f"The audit log could not record {event}; nothing more was done.") from exc
         return None
 
 
-_COLUMNS = "tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash"
+_COLUMNS = "tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash, key_id"
 
 
 def _check(rows) -> dict[str, Any]:
+    key = _key()
+    rows = list(rows)
+    fields = [_fields(*r[:8], r[10]) for r in rows]
+    macs = key.macs([_message(r[8], f) for r, f in zip(rows, fields)])
     prev, expected_seq = GENESIS, 1
-    for tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, stored in rows:
-        fields = _fields(tenant, seq, at, actor, agent_id, thread_id, event, detail)
+    for (tenant, seq, *_, prev_hash, stored, row_key), mac in zip(rows, macs):
         problem = None
         if seq != expected_seq:
             problem = f"row {expected_seq} is missing (found {seq})"
         elif prev_hash != prev:
             problem = "prev_hash does not match the row before it"
-        elif row_hash(prev, fields) != stored:
+        elif row_key != key.key_id:
+            problem = f"the row was written with another audit key ({row_key}), not {key.key_id}: it cannot be checked"
+        elif not hmac.compare_digest(mac, stored):
             problem = "the row was changed after it was written"
         if problem:
             return {"ok": False, "rows": expected_seq - 1, "first_bad_seq": seq, "problem": problem}
         prev, expected_seq = stored, expected_seq + 1
-    return {"ok": True, "rows": expected_seq - 1, "first_bad_seq": None, "problem": None, "head": prev}
+    return {"ok": True, "rows": expected_seq - 1, "first_bad_seq": None, "problem": None, "head": prev,
+            "key_id": key.key_id}
 
 
 def verify(scope) -> dict[str, Any]:
@@ -108,7 +202,7 @@ def tail(scope, limit: int = 50, thread_id: str | None = None) -> list[dict[str,
         sql += " AND thread_id = %s"
         params.append(thread_id)
     rows = db.scoped_rows(scope, sql + " ORDER BY seq DESC LIMIT %s", (*params, limit))
-    return [_fields(*r[:8]) | {"prev_hash": r[8], "hash": r[9]} for r in rows]
+    return [_fields(*r[:8], r[10]) | {"prev_hash": r[8], "hash": r[9]} for r in rows]
 
 
 def _main(argv: list[str] | None = None) -> int:

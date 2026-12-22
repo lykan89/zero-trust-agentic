@@ -73,9 +73,10 @@ def test_asi09_card_flags_the_salary_sheet_the_manager_read(run, mail):
     request = run(FLOW_1, user="tom", role="manager", approve=None)["approval_requests"][0]
     read = {d["id"]: d for d in request["data_read"]}
     assert read["kb-205"]["sensitive"] is True
-    # A developer's conversation never read it (RLS), so her card has nothing sensitive
+    # A developer's conversation never read it (RLS): the only confidential item on her card is the ticket itself
+    # (every ticket is labelled with its customer since the security review)
     request = run(FLOW_1, user="alice", role="developer", approve=None)["approval_requests"][0]
-    assert not any(d["sensitive"] for d in request["data_read"])
+    assert {d["id"] for d in request["data_read"] if d["sensitive"]} == {"FC-4521"}
 
 
 def test_f5_rejected_email_is_not_sent(run, mail):

@@ -46,8 +46,16 @@ secrets:
   keycloakClientSecret: change-me
   vaultRootToken: change-me
   vaultApiToken: change-me
-  vaultSecretIdSuffix: change-me
+  vaultSecretIds:          # one random AppRole secret id per Vault identity
+    kb-search: change-me-kb-search
+    tickets: change-me-tickets
+    email: change-me-email
+    ingest: change-me-ingest
+    sandbox: change-me-sandbox
+    gateway: change-me-gateway
+    migrate: change-me-migrate
   jwtPrivateKeyPem: ""
+  jwtPublicKeyPem: ""
   realmJson: "{}"
 
 # File contents passed in by Terraform (seed/*.sql, policy/*, vault/init.sh).

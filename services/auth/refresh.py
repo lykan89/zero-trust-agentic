@@ -131,7 +131,7 @@ def start(tokens: keycloak.TokenSet) -> Issued:
     if refused is not None:
         keycloak.logout(tokens.refresh_token)
         logfire.warn("sign-in refused after Keycloak: {reason}", reason=refused, user=claims.sub, tenant=claims.tenant)
-        audit.record(scope, "auth.sign_in_refused", {"reason": refused, "family": claims.sid})
+        audit.record(scope, "auth.sign_in_refused", {"reason": refused, "family": claims.sid}, required=False)
         raise SignInRefused(refused)
     return issued
 
@@ -201,10 +201,10 @@ def rotate(refresh_token: str) -> Issued:
         if refused == "reuse":
             logfire.warn("refresh token reused: sign-in {family} of {user}@{tenant} revoked",  # "session*" keys get scrubbed
                          family=session_id, user=username, tenant=tenant)
-            audit.record(scope, "auth.refresh_reuse", detail | {"used_at": used_at.isoformat()})
+            audit.record(scope, "auth.refresh_reuse", detail | {"used_at": used_at.isoformat()}, required=False)
         else:
             logfire.info("refresh refused: {reason}", reason=refused, user=username, tenant=tenant)
-            audit.record(scope, "auth.refresh_refused", detail)
+            audit.record(scope, "auth.refresh_refused", detail, required=False)
         raise RefreshRefused(refused)
     audit.record(scope, "auth.refresh", {"session_id": session_id, "token_id": str(issued.claims.jti),
                                          "expires": issued.claims.exp})
@@ -227,7 +227,7 @@ def sign_out(refresh_token: str) -> bool:
         RETURNING id""", (token_hash,))
     keycloak.logout(refresh_token)
     if rows:
-        audit.record(scope, "auth.sign_out", {"session_id": rows[0][0]})
+        audit.record(scope, "auth.sign_out", {"session_id": rows[0][0]}, required=False)
     return True
 
 

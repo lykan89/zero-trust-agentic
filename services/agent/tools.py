@@ -71,9 +71,12 @@ def search_kb(ctx: SecurityContext, query: str) -> tuple[str, dict]:
     return str(result.get("text", "")), dict(result.get("artifact") or {})
 
 
-def read_ticket(ctx: SecurityContext, ticket_id: str) -> str:
-    """One ticket with its comments, as the person may see it."""
-    return str(call_tool(ctx, "ticket_read", {"ticket_id": ticket_id}).get("text", ""))
+def read_ticket(ctx: SecurityContext, ticket_id: str) -> tuple[str, dict]:
+    """One ticket with its comments, as the person may see it. Returns (text for the model, artifact): the
+    artifact names the ticket and its customer, which labels.items_from_result turns into its confidentiality label."""
+    result = call_tool(ctx, "ticket_read", {"ticket_id": ticket_id})
+    customer = result.get("customer")
+    return str(result.get("text", "")), {"ticket": ticket_id, "customer": customer if isinstance(customer, str) else None}
 
 
 def deliver_email(ctx: SecurityContext, to: str, subject: str, body: str, approval: str | None = None) -> str:
@@ -105,8 +108,8 @@ def kb_search(query: str, runtime: ToolRuntime[SecurityContext]) -> tuple[str, d
     return search_kb(runtime.context, query)
 
 
-@tool(args_schema=_schema(tool_args.TicketReadArgs))
-def ticket_read(ticket_id: str, runtime: ToolRuntime[SecurityContext]) -> str:
+@tool(response_format="content_and_artifact", args_schema=_schema(tool_args.TicketReadArgs))
+def ticket_read(ticket_id: str, runtime: ToolRuntime[SecurityContext]) -> tuple[str, dict]:
     """Read one support ticket of your organisation by its id, such as FC-4521, with its comments."""
     policy.authorize(runtime.context, "ticket_read")
     return read_ticket(runtime.context, ticket_id)

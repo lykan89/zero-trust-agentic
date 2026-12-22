@@ -13,7 +13,9 @@ For each tool call the agent exchanges it for a tool token that is good for one 
                 client registration)
     parent_jti  the access token it came from, so a kill switch that revokes that token also stops every
                 tool token made from it (the gateway checks)
-    approval    for a tool that needs approval (send_email): the id of the approved call, else empty
+    approval    for an approved call: the id of its approval grant (services/approval_grants.py), else empty
+    args        with an approval: the SHA-256 of the approved call's canonical arguments; the email server refuses
+                any other arguments, and spends the grant so the same approval never sends twice
 
 A stolen tool token reaches one tool for a minute; a stolen access token reaches no tool directly, because
 the gateway accepts only aud=zta-tools; a tool token is refused by the API for the same reason.
@@ -91,7 +93,8 @@ def _trusted_client(client_id: str) -> None:
 
 
 def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, tool: str,
-         approval: str | None = None, client_id: str | None = None) -> tuple[str, dict]:
+         approval: str | None = None, args_sha256: str | None = None,
+         client_id: str | None = None) -> tuple[str, dict]:
     if tool not in policy.tools_for(role):  # downscoping: never a tool the role does not have
         raise ExchangeRefused("invalid_scope", f"Your role ({role}) may not use {tool}.")
     if tool not in policy.agent_tools(agent_id):  # iteration 8: nor one the agent does not have
@@ -102,21 +105,21 @@ def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, t
     now = int(time.time())
     claims = {"iss": config.JWT_ISSUER, "aud": server.audience, "sub": user, "tenant": tenant,
               "role": role, "scope": f"tool:{tool}", "act": {"sub": agent_id}, "client_id": client_id or config.AGENT_CLIENT_ID,
-              "parent_jti": str(parent_jti), "approval": approval or "", "iat": now, "nbf": now,
+              "parent_jti": str(parent_jti), "approval": approval or "", "args": args_sha256 or "", "iat": now, "nbf": now,
               "exp": now + config.TOOL_TOKEN_TTL_SECONDS, "jti": str(uuid.uuid4())}
     token = jwt.encode(claims, tokens._private_key(), algorithm=tokens.ALGORITHM,
                        headers={"kid": tokens.key_id(), "typ": "at+jwt"})
     return token, claims
 
 
-def exchange_for(ctx, tool: str, approval: str | None = None) -> str:
+def exchange_for(ctx, tool: str, approval: str | None = None, args_sha256: str | None = None) -> str:
     """The agent's exchange: ctx (the verified access token) for a one-tool, one-minute token."""
     _trusted_client(config.AGENT_CLIENT_ID)
     revoked = killswitch.token_revoked(ctx, token_id=ctx.token_id, issued_at=getattr(ctx, "issued_at", None))
     if revoked or killswitch.blocking(ctx):
         raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
     token, _ = mint(user=ctx.user, tenant=ctx.tenant, role=ctx.role, agent_id=ctx.agent_id, parent_jti=str(ctx.token_id),
-                    tool=tool, approval=approval)
+                    tool=tool, approval=approval, args_sha256=args_sha256)
     return token
 
 

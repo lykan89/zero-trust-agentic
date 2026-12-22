@@ -19,20 +19,35 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   then four smaller-backlog items (ADRs 0018, 0019; docs/kb-similarity-tuning.md), then the local red team
   (Promptfoo, PyRIT, garak; docs/red-team-results.md) and its three app fixes (B-30 to B-32). 2026-12-20: the
   answer-quality eval (DeepEval, ADR 0020) and its two prompt fixes (B-35, B-36), an optional reranker (ADR 0021,
-  off by default), then the pre-push review (B-39 to B-45).
+  off by default), then the pre-push review (B-39 to B-45). 2026-12-21: the security review's seven findings
+  (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22).
 - **NEXT STEP:** re-sign the release manifest on the PC for the new ports (`python -m services.integrity sign`,
   then `pytest tests/attacks/test_iteration8_a2a.py tests/attacks/test_iteration8_researcher_model.py`), then the
   cloud phase, once the git repository exists (see "Finish" below). Without the cloud: the
   smaller backlog below.
-- Faults closed: all, F1 to F19 (F10 when Vault is on).
+- Faults closed: all, F1 to F26 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
   THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-20, cloud container, after the pre-push review; Docker services up, Vault on,
-  Keycloak, sandbox image, real embedding model): 565 tests: 556 passed, 1 expected failure (password spraying per
-  address), 2 skipped (one needs the release private key, one needs DeepEval's own venv), 6 waiting for the
-  re-sign below (the A2A tests: the researcher's signed card still names port 8300; with that URL all 22 A2A tests
-  pass). Policy unit tests (`docker compose run --rm opa test /policy -v`): 41 passed.
+- Last full test run (2026-12-21, cloud container, after the security review fixes; Docker services up, Vault on,
+  Keycloak, sandbox image, real embedding model): 619 tests: 616 passed, 1 expected failure (password spraying per
+  address), 2 skipped (one needs the release private key, one needs DeepEval's own venv). Policy unit tests
+  (`docker compose run --rm opa test /policy -v`): 43 passed.
+
+## Security review fixes (done 2026-12-21)
+
+- [x] ~~F20: tool servers and the gateway get the public key only (`JWT_PUBLIC_KEY_PATH`); the private key is
+      mounted in the API pod only~~
+- [x] ~~F21: one random AppRole secret id per Vault identity (vault/init.sh, chart, Terraform)~~
+- [x] ~~F22: migrations as their own job and Vault identity (`python -m services.migrate`); the API waits for the
+      schema; the gateway gets its own identity and database role~~
+- [x] ~~F23: email recipient, subject, body and approval arguments as digests unless `TRACE_CONTENT=on`~~
+- [x] ~~F24: audit chain keyed with HMAC (file key or Vault transit), `key_id` per row, fail closed~~
+- [x] ~~F25: approval grants bound to the arguments' SHA-256, spent once at the email server~~
+- [x] ~~F26: every ticket labelled with its customer; incidents sensitive~~
+- [x] ~~Decide on `infrastructure` as a sensitive section: decided 2026-12-22, incidents only; infrastructure stays
+      unmarked because it would block developer-to-manager summaries (docs/faults.md)~~
+- [ ] Give the researcher agent its own token exchange, so the API pod is the only signer
 
 ## Small fixes (done)
 

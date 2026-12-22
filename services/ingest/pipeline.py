@@ -189,7 +189,7 @@ def _preview(text: str, limit: int = 240) -> str:
 
 def _rejected(ctx, space: str, rule: str, size: int) -> None:
     logfire.warn("ingest refused: {rule}", rule=rule, space=space, size=size, user=ctx.user)
-    audit.record(ctx, "document.rejected", {"space": str(space)[:64], "rule": rule, "size": size})
+    audit.record(ctx, "document.rejected", {"space": str(space)[:64], "rule": rule, "size": size}, required=False)
 
 
 # ------------------------------------------------------------------ listing, deletion, review
