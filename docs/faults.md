@@ -76,8 +76,10 @@ code first.
 - F28: a child that moved to its own session is gone before the next run; a child that holds the output open no
   longer hangs the function; the program cannot read the function's `/proc/<pid>/environ`; two people never get
   the same Lambda tenant id, and a call without an owner is refused. Checked with the function's code on Linux,
-  **not on AWS**.
-- F29, F30: read from the Terraform files, `terraform validate` and `terraform console`. **Nothing was applied to AWS.**
+  not on AWS at the time. On 2026-12-22 it ran there with one function per person: a leftover process of one run was gone
+  in the next.
+- F29, F30: read from the Terraform files, `terraform validate` and `terraform console` at the time. Applied to AWS on
+  2026-12-22: the release job signs in with the repository's ids; F30's deny has not been tried there.
 - F31: Keycloak refuses `http://localhost:8501/anything` and accepts `http://localhost:8501/`.
 - Found on the way: the cloud's OPA pod would have stopped at start (B-48), and a program could make the sandbox
   function hang (B-49).

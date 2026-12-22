@@ -23,8 +23,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027).
-- **NEXT STEP:** the first cloud session: start the full app on AWS with `infra/scripts/up.sh` (infra/README.md), test it,
-  take it down. The base stack and the code sandbox already ran there. Without the cloud: the smaller backlog below.
+- **NEXT STEP:** a second cloud session that starts with one run of `infra/scripts/up.sh` (infra/README.md). The first, on
+  2026-12-22, needed three runs; the app then worked for about two hours and was shut down cleanly. Without the cloud:
+  the smaller backlog below.
 - Faults closed: all, F1 to F34 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
@@ -66,7 +67,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~F30: the pull request role cannot read the session state or any secret store~~
 - [x] ~~F31: one exact sign-in return address~~
 - [ ] Keep secrets out of the session state (today: encrypted, and readable from the PC only)
-- [ ] On the first cloud session: check F28 and F29 on AWS
+- [x] ~~F28 and F29 on AWS (2026-12-22): a leftover process of one sandbox run was gone in the next, and the release job
+      signs in with the repository's ids~~
+- [ ] F30 on AWS: the deny is applied; try to read the state with the plan role
 - [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
 - [ ] Topics 6 to 14 of the review (token service, approvals, RLS, TLS inside the cluster, labels before the model...)
 
