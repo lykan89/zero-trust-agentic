@@ -101,6 +101,7 @@ docs/break-it-log.md (or docs/faults.md), then update this list the same way. Op
 | 2026-12-22 | B-54 | Output sent to a file or a pipe on Windows is cp1252: a log line with a character it lacks (an arrow) was lost, 43 lines in one short run (found by: First run on the PC) | `observability.setup` lets the console replace what it cannot print, so the line stays | tests/test_observability.py |
 | 2026-12-22 | B-55 | A YouTube source was shown as `www.youtube.com/watch`: what follows the `?` is cut, and there it is the video's id (found by: First run on the PC) | The address is shown in its short form, `youtu.be/<id>`, for a well-formed id only | tests/test_web_sanitize.py |
 | 2026-12-22 | B-56 | The final answer left out the source numbers of the researcher's brief, so nobody could tell which listed page a fact came from (found by: First run on the PC) | `research`'s description tells the assistant to keep each number (signed text, re-signed); a number that no listed page has is taken out of the final answer too | tests/test_web_page.py |
+| 2026-12-22 | B-57 | Lambda refused to create the sandbox function: "Tenancy configuration is not supported for this account in the ap-southeast-2 Region" (found by: First apply on AWS) | `sandbox_tenant_isolation = false` makes one function per organisation instead; per-person isolation stays the default and waits for AWS to enable it | tests/attacks/test_architecture_review.py |
 
 ## Still open
 

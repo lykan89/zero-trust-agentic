@@ -10,3 +10,5 @@ alert_email = "you@example.com"
 # enable_guardduty       = true
 # enable_security_hub    = true # Security Hub + AWS Config
 # enable_access_analyzer = true
+# Only if AWS answers "Tenancy configuration is not supported for this account":
+# sandbox_tenant_isolation = false # one sandbox function per organisation instead of one environment per person

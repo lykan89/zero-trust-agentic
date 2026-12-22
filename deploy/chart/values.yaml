@@ -36,6 +36,7 @@ guardrail:
 
 sandbox:
   lambdaFunction: zta-sandbox
+  isolation: person   # or organisation: one function per organisation, named <lambdaFunction>-<organisation>
 
 # Load balancer target groups (Terraform owns the ALB; the LB controller only registers pod IPs).
 targetGroups:

@@ -46,6 +46,15 @@ OPA (one more secret, and reading a decision is not sensitive).
 - Not solved: the session state still holds the secrets (encrypted). OPA has no TLS inside the cluster.
 - Not checked on AWS: tenant isolation together with the function's VPC, and the subject GitHub really sends.
 
+## Update, 2026-12-22: an account without tenant isolation
+
+The first apply was refused: "Tenancy configuration is not supported for this account" (B-57). The Lambda guide names no
+such account limit. Tenant isolation stays the default. With `sandbox_tenant_isolation = false` Terraform makes one
+function per organisation, and the app calls `zta-sandbox-<organisation>`, taken from the verified tool token.
+AWS never shares an environment between two functions, so organisations stay apart. An organisation without a function
+gets no sandbox. Weaker than before: two people of the same organisation can meet in one environment, and only the
+clean-up keeps their runs apart. A function per person was rejected again: every new user would need a Terraform apply.
+
 ## Where
 
 policy/authz.rego, policy/logs.rego, docker-compose.yml, deploy/chart/templates/platform.yaml,

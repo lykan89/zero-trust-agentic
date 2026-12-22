@@ -8,6 +8,9 @@
 #   - signed: the zip is signed by AWS Signer (signer.tf) and the code signing config makes Lambda refuse any other
 #   - tenant isolation: Lambda never reuses an environment for another tenant id, and services/sandbox.py sends one
 #     id per person. AWS sets this only when a function is created: changing it later replaces the function
+#   - no tenant isolation in this AWS account (var.sandbox_tenant_isolation = false): one function per organisation
+#     instead. Two functions never share an environment, so organisations stay apart; two people of the same
+#     organisation are then kept apart only by the clean-up in the handler
 #   - Python 3.13 on arm64, 256 MB, 20 s; services/sandbox_lambda/handler.py runs each program as `python -I -`
 
 data "archive_file" "sandbox" {
@@ -108,9 +111,16 @@ resource "aws_cloudwatch_log_group" "sandbox" {
   retention_in_days = 7
 }
 
+locals {
+  sandbox_name      = "zta-sandbox"
+  sandbox_functions = var.sandbox_tenant_isolation ? toset([local.sandbox_name]) : toset([for o in var.sandbox_organisations : "${local.sandbox_name}-${o}"])
+}
+
 #trivy:ignore:AVD-AWS-0066 X-Ray tracing is not needed; the app traces each sandbox call on its side.
 resource "aws_lambda_function" "sandbox" {
-  function_name           = "zta-sandbox"
+  for_each = local.sandbox_functions
+
+  function_name           = each.key
   description             = "Runs untrusted Python for run_python: no network, no permissions, signed code only"
   role                    = aws_iam_role.sandbox.arn
   runtime                 = "python3.13"
@@ -122,8 +132,16 @@ resource "aws_lambda_function" "sandbox" {
   s3_key                  = aws_signer_signing_job.sandbox.signed_object[0].s3[0].key
   code_signing_config_arn = aws_lambda_code_signing_config.sandbox.arn
 
-  tenancy_config {
-    tenant_isolation_mode = "PER_TENANT"
+  dynamic "tenancy_config" {
+    for_each = var.sandbox_tenant_isolation ? [1] : []
+    content {
+      tenant_isolation_mode = "PER_TENANT"
+    }
+  }
+
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.sandbox.name
   }
 
   vpc_config {
@@ -131,5 +149,5 @@ resource "aws_lambda_function" "sandbox" {
     security_group_ids = [aws_security_group.sandbox.id]
   }
 
-  depends_on = [aws_cloudwatch_log_group.sandbox, aws_iam_role_policy_attachment.sandbox_vpc]
+  depends_on = [aws_iam_role_policy_attachment.sandbox_vpc]
 }

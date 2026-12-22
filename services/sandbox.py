@@ -26,6 +26,9 @@ with no route out and a security group that allows no outbound traffic, an execu
 and at most 2 runs at once. The same limits apply (time, output size, Python -I); memory is the function's.
 Lambda reuses environments, so every call names its owner (tenant and user, from the verified tool token) and the
 function runs in tenant isolation mode: an environment that served one person never serves another.
+An AWS account can lack that mode (B-57). With SANDBOX_LAMBDA_ISOLATION=organisation each organisation has its own
+function, <name>-<organisation>, and two functions never share an environment; between two people of the same
+organisation only the function's own clean-up is left.
 """
 from __future__ import annotations
 
@@ -48,6 +51,7 @@ RUNTIME = config.env("SANDBOX_RUNTIME")  # "" (runc) or "runsc" (gVisor)
 DOCKER = config.env("SANDBOX_DOCKER") or "docker"
 BACKEND = config.env("SANDBOX_BACKEND") or "docker"
 LAMBDA_FUNCTION = config.env("SANDBOX_LAMBDA_FUNCTION")
+LAMBDA_ISOLATION = config.env("SANDBOX_LAMBDA_ISOLATION") or "person"
 TIMEOUT_SECONDS = int(config.env("SANDBOX_TIMEOUT_SECONDS") or "10")
 MEMORY = config.env("SANDBOX_MEMORY") or "256m"
 MAX_CODE = 10_000      # characters; OPA's python_limits says the same
@@ -147,15 +151,18 @@ def run_lambda(code: str, owner: tuple[str, str] | None = None, client=None) -> 
         raise SandboxUnavailable("SANDBOX_LAMBDA_FUNCTION is not set")
     if not owner or not all(owner):
         raise SandboxUnavailable("the program has no owner, so it cannot be kept apart from other people's")
+    if LAMBDA_ISOLATION == "organisation":
+        target = {"FunctionName": f"{LAMBDA_FUNCTION}-{owner[0]}"}
+    else:
+        target = {"FunctionName": LAMBDA_FUNCTION, "TenantId": _isolation_id(owner)}
     started = time.monotonic()
-    with _slots, logfire.span("sandbox run", runtime="lambda", function=LAMBDA_FUNCTION) as span:
+    with _slots, logfire.span("sandbox run", runtime="lambda", function=target["FunctionName"]) as span:
         try:
             if client is None:
                 from services import cloud
 
                 client = cloud.client("lambda")
-            reply = client.invoke(FunctionName=LAMBDA_FUNCTION, InvocationType="RequestResponse",
-                                  TenantId=_isolation_id(owner),
+            reply = client.invoke(**target, InvocationType="RequestResponse",
                                   Payload=json.dumps({"code": code, "timeout": TIMEOUT_SECONDS,
                                                       "max_output": MAX_OUTPUT}).encode())
             body = json.loads(reply["Payload"].read() or b"{}")

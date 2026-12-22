@@ -190,9 +190,44 @@ def test_no_lambda_run_without_an_owner(monkeypatch):
             sandbox.run("print(1)", owner=owner)
 
 
-def test_the_function_is_created_with_tenant_isolation():
+def test_without_aws_isolation_every_organisation_has_its_own_function(monkeypatch):
+    """An AWS account can lack tenant isolation (B-57). Two functions never share an environment."""
+    monkeypatch.setattr(sandbox, "LAMBDA_FUNCTION", "zta-sandbox")
+    monkeypatch.setattr(sandbox, "LAMBDA_ISOLATION", "organisation")
+    calls = []
+
+    class Plain:
+        def invoke(self, **kwargs):
+            calls.append(kwargs)
+            return {"Payload": io.BytesIO(json.dumps({"exit_code": 0, "output": "", "timed_out": False}).encode())}
+
+    for owner in (("foodcart", "tom"), ("quickcart", "tom")):
+        sandbox.run_lambda("print(1)", owner=owner, client=Plain())
+    assert [c["FunctionName"] for c in calls] == ["zta-sandbox-foodcart", "zta-sandbox-quickcart"]
+    assert not any("TenantId" in c for c in calls)   # AWS refuses a tenant id for such a function
+
+
+def test_tenant_isolation_is_the_default_and_the_fallback_splits_by_organisation():
     tf = _read("infra/persistent/sandbox.tf")
-    assert re.search(r'tenancy_config\s*{\s*tenant_isolation_mode\s*=\s*"PER_TENANT"\s*}', tf)
+    assert re.search(r'dynamic "tenancy_config" {\s*for_each = var.sandbox_tenant_isolation \? \[1\] : \[\]\s*'
+                     r'content {\s*tenant_isolation_mode = "PER_TENANT"\s*}', tf)
+    variables = _read("infra/persistent/variables.tf")
+    block = variables[variables.index('variable "sandbox_tenant_isolation"'):]
+    assert re.search(r"default\s*=\s*true", block[:block.index("\n}")])
+    # The function per organisation covers every organisation a demo user belongs to.
+    block = variables[variables.index('variable "sandbox_organisations"'):]
+    listed = set(json.loads(re.search(r"default\s*=\s*(\[.*?\])", block).group(1)))
+    realm = json.loads(_read("keycloak/realm-zta.json"))
+    assert listed == {t for u in realm["users"] for t in u.get("attributes", {}).get("tenant", [])}
+
+
+def test_the_app_and_the_functions_agree_on_the_isolation():
+    outputs, app = _read("infra/persistent/outputs.tf"), _read("infra/session/app.tf")
+    assert 'var.sandbox_tenant_isolation ? "person" : "organisation"' in outputs
+    assert "isolation = local.persistent.sandbox_isolation" in re.sub(r" +", " ", app)
+    assert '"SANDBOX_LAMBDA_ISOLATION" .Values.sandbox.isolation' in _read("deploy/chart/templates/app.yaml")
+    # The pod may call these functions only, never "any function".
+    assert "resources = local.persistent.sandbox_function_arns" in app
 
 
 # ------------------------------------------------------------------ F29, F30. what GitHub Actions may do in AWS
