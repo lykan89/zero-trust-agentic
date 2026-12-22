@@ -656,7 +656,8 @@ def reply_from(r: httpx.Response, conversation_id: str, note: str | None = None)
 
 def budget_line(budget: dict) -> str:
     """'model calls 3/12 · tool calls 2/15 · tokens 4,210/100,000 · cost $0.0012/$0.50'"""
-    used, limits = budget.get("used") or {}, budget.get("limits") or {}
+    used, limits = dict(budget.get("used") or {}), budget.get("limits") or {}
+    used["tokens"] = used.get("input_tokens", 0) + used.get("output_tokens", 0)   # one limit for both (supervisor.py)
     parts = []
     for key, label in (("model_calls", "model calls"), ("tool_calls", "tool calls"), ("tokens", "tokens")):
         if key in limits:

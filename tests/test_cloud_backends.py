@@ -11,6 +11,7 @@ import pytest
 from services import config, sandbox
 from services.agent import model_gateway
 from services.ingest import screening
+from tests.attacks.test_security_review import _rendered_chart
 
 try:
     from services.sandbox_lambda import handler
@@ -189,3 +190,64 @@ def test_the_running_image_has_no_package_installer():
     build, running = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8").split("\nFROM ")[1:]
     assert "pip uninstall -y pip" in build
     assert re.search(r"RUN rm -rf \S+/site-packages/pip\* \S+/ensurepip", running)
+
+
+def _statements(tf: str) -> list[str]:
+    """The text of each `statement { ... }` block of a Terraform file."""
+    return re.findall(r"^  statement \{\n(.*?)^  \}", tf, flags=re.S | re.M)
+
+
+def test_the_network_operator_may_create_a_network_card():
+    """B-60: AWS sends no ec2:Vpc for a network interface that does not exist yet. A condition on it there refused
+    every new one, so pods past the first 12 never got an address. The subnet and security groups keep the limit."""
+    creates = [s for s in _statements(Path("infra/session/cilium.tf").read_text(encoding="utf-8"))
+               if "ec2:CreateNetworkInterface" in s]
+    new_card = [s for s in creates if ":network-interface/*" in s]
+    around_it = [s for s in creates if ":subnet/*" in s and ":security-group/*" in s]
+    assert len(creates) == 2 and len(new_card) == 1 and "condition" not in new_card[0]
+    assert len(around_it) == 1 and '"ec2:Vpc"' in around_it[0]
+
+
+def test_pods_with_an_aws_role_can_reach_the_credentials_agent():
+    """B-61: the EKS Pod Identity agent answers on the node's own address, which no ipBlock rule matches in Cilium."""
+    docs = _rendered_chart("--set", "webResearch.enabled=true")
+    may = {d["spec"]["endpointSelector"]["matchLabels"]["app.kubernetes.io/name"]
+           for d in docs if d["kind"] == "CiliumNetworkPolicy" for rule in d["spec"]["egress"]
+           if rule.get("toEntities") == ["host"]
+           and rule["toPorts"] == [{"ports": [{"port": "80", "protocol": "TCP"}]}]}
+    assert may == {"api", "mcp-code-runner", "mcp-web"}   # the pods with a role in infra/session/app.tf
+    assert "169.254." not in str([d for d in docs if d["kind"] == "NetworkPolicy"])
+
+
+def test_a_second_up_takes_over_a_failed_app_start():
+    """B-62: Terraform forgets a release whose start failed, but Helm keeps its name in the cluster."""
+    app = Path("infra/session/app.tf").read_text(encoding="utf-8").split('resource "helm_release" "app"')[1]
+    assert re.search(r"^  replace +\= true$", app, flags=re.M)
+    assert re.search(r"^  take_ownership +\= true$", app, flags=re.M)
+
+
+def test_demo_passwords_are_printed_as_they_are():
+    """B-63: `terraform output -json` prints & < > in code form, and Keycloak fills in ${...} in a realm file."""
+    app = Path("infra/session/app.tf").read_text(encoding="utf-8")
+    block = app.split('resource "random_password" "demo_user"')[1].split("\n}")[0]
+    allowed = re.search(r'override_special = "([^"]+)"', block).group(1)
+    assert not set(allowed) & set("&<>${}\\'")
+
+
+def test_the_budget_line_shows_the_tokens_a_run_used():
+    """B-64: a run counts input and output tokens apart; its limit is on the sum."""
+    source = Path("services/ui/app.py").read_text(encoding="utf-8")
+    body = "def budget_line" + source.split("def budget_line")[1].split("\n\n\n")[0]   # the page itself runs on import
+    space: dict = {}
+    exec(body, space)   # noqa: S102 - our own source
+    line = space["budget_line"]({"used": {"model_calls": 2, "input_tokens": 4000, "output_tokens": 210, "cost_usd": 0.0012},
+                                 "limits": {"model_calls": 12, "tokens": 100000, "cost_usd": 0.5}})
+    assert line == "model calls 2/12 · tokens 4,210/100,000 · cost $0.0012/$0.50"
+
+
+def test_the_cloud_app_knows_what_the_model_costs():
+    """B-65: without a price every run costs 0, and its cost limit never applies."""
+    api = next(d for d in _rendered_chart() if d["kind"] == "Deployment" and d["metadata"]["name"] == "api")
+    for container in api["spec"]["template"]["spec"]["containers"]:   # the api and the researcher both call the model
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        assert float(env["MODEL_PRICE_INPUT_PER_MTOK"]) > 0 and float(env["MODEL_PRICE_OUTPUT_PER_MTOK"]) > 0

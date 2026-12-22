@@ -105,6 +105,18 @@ variable "model_name" {
   default = "deepseek-flash"
 }
 
+variable "model_price_input_per_mtok" {
+  description = "US dollars per million input tokens, to count what a run costs. Default: DeepSeek's peak price (December 2026)."
+  type        = number
+  default     = 0.30
+}
+
+variable "model_price_output_per_mtok" {
+  description = "US dollars per million output tokens. Default: DeepSeek's peak price (December 2026); off-peak is half."
+  type        = number
+  default     = 1.20
+}
+
 variable "model_api_key_parameter" {
   description = "SSM SecureString holding the model key. You create it by hand; Terraform never sees the value."
   type        = string

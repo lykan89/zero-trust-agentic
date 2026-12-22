@@ -83,12 +83,6 @@ spec:
       ports:
         - {protocol: TCP, port: {{ index $f 2 }}}
     {{- end }}{{ end }}
-    {{- if has $n (list "api" "mcp-code-runner" "mcp-web") }}
-    - to:     # EKS Pod Identity agent: the pod's AWS credentials
-        - ipBlock: {cidr: {{ $.Values.podIdentityCidr }}}
-      ports:
-        - {protocol: TCP, port: 80}
-    {{- end }}
 {{- end }}
 ---
 # AWS APIs, the model provider and Firecrawl, by DNS name. Each pod gets only the names it needs.
@@ -120,6 +114,14 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
+    {{- if ne $n "portkey" }}
+    # The pod's AWS credentials, from the EKS Pod Identity agent on its node (169.254.170.23:80). To Cilium that
+    # address is the node itself, and an ipBlock never matches a node, so the rule has to name the host (B-61).
+    - toEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "80", protocol: TCP}
+    {{- end }}
     - toFQDNs:
         {{- range $names }}
         - matchName: {{ . | quote }}
