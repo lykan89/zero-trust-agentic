@@ -376,7 +376,7 @@ def render(entry: dict) -> None:
         if entry.get("trace"):
             with st.expander(f"Tool calls ({len(entry['trace'])})"):
                 for call in entry["trace"]:
-                    st.markdown(f"**{call['tool']}** `{call['args']}`")
+                    st.text(f"{call['tool']} {call['args']}")  # model-written: plain text, never Markdown
                     if call["result"]:
                         st.code(call["result"][:1500], language=None)
         if stopped := entry.get("stopped"):
@@ -398,7 +398,9 @@ def retrieval_panel(trace: list[dict]) -> None:
     with st.expander(f"Knowledge base and embeddings ({len(searches)} search{'es' * (len(searches) > 1)})",
                      icon=":material/database:"):
         for s in searches:
-            st.markdown(f"Knowledge base: **{s['tenant']}**, query `{s['query']}`")
+            # The query is written by the model (so possibly by injected text): plain text, never Markdown,
+            # or a backtick could close the code span and add an image link that leaks data (the F7 class).
+            st.text(f"Knowledge base: {s['tenant']}   query: {s['query']}")
             if s["articles"]:
                 st.dataframe(s["articles"], hide_index=True, column_config={
                     "space": "KB space",
@@ -432,7 +434,9 @@ def approval_details(approval: dict, key: str) -> dict:
     for a in actions:
         args = a["args"]
         if a["tool"] == "send_email":
-            st.markdown(f"**Email to** `{args.get('to')}`  \n**Subject:** {args.get('subject', '')}")
+            # Written by the model: plain text, never Markdown, or an image link in the subject would load (and
+            # leak data, the F7 class) as soon as the card is shown, before anyone approves it.
+            st.text(f"Email to: {args.get('to')}\nSubject: {args.get('subject', '')}")
             st.code(args.get("body", ""), language=None, wrap_lines=True)
         else:
             st.markdown(f"**{a['tool']}**")
