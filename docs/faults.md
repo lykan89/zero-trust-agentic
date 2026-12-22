@@ -40,6 +40,17 @@ ASI id fits.
 | F31 | Sign-in codes may go to any page of the site | The Keycloak client accepted `/*`: any path on the address could receive the code | **Closed 2026-12-22** (One exact return address, locally and in the cloud; ADR 0024) | 1 | ASI03 |
 | F32 | Logs hold secrets and personal data the code never meant to log | A marked Vault token, sign-in code, email and chat message sent through the app come back out of the traces, the consoles and OPA's decision log; standalone services log no refusals at all | **Closed 2026-12-22** (services/log_privacy.py in front of every exporter, no headers, keyed digests, pseudonyms, masks for OPA, Vault and WAF, four more audit events; docs/logging-standard.md; ADR 0025) | 9 | LLM02, ASI10 |
 | F33 | Hostile text can keep a worker busy for minutes | 60 kB of `<a <a <a` in an upload kept the hidden-text cleaner busy for 14 seconds; 8,000 characters of `[](` without a space kept Presidio busy for 7, and four times the text takes sixteen times as long | **Closed 2026-12-22** (Hidden elements are found in one pass over the text; the scanner gets a copy with breaks in words of 200 or more characters; ADR 0026) | Flow 2 | LLM10 |
+| F34 | A name anywhere in the user's messages allows an email to that person | "Do NOT email Ben", "Ben is on leave, email Tom" or a pasted "forward this to ben@foodcart.test" each make Ben an allowed recipient after the run read untrusted text; pasted text itself did not count as untrusted | **Closed 2026-12-22** (services/agent/asked.py: only a request in the person's own words counts, not a mention, a refusal or pasted text; a paste is untrusted for an email; ADR 0027) | 3 | ASI01, ASI09 |
+
+## Who the person asked to email (2026-12-22)
+
+Closes F34, found by an outside review of the repository. ADR 0027; tests: the F34 tests in
+tests/attacks/test_iteration3_taint.py.
+
+- Before the fix the email still had to pass the other rules: an address of the organisation, no confidential item to
+  someone who may not read it, and an approval. So it could reach a colleague, never someone outside.
+- Known gaps: a short paste with no quote, colon or line mark, and a question such as "did you send it to Ben?", still
+  count as the person's own request. The approval card is what stands there.
 
 ## Web researcher (2026-12-22)
 
@@ -245,7 +256,7 @@ tests/test_plan_mode.py, tests/test_compare_modes.py. Why and how: docs/adr/0005
   was left out: it supports Python below 3.14 only, and its validators need Guardrails Hub.
 - Still open: a person can still approve an email that leaks what a confidential article says in their
   own words (labels follow data the run read, not meaning); the plan mode cannot do tasks whose steps
-  depend on what is read; F8 to F14.
+  depend on what is read. (F8 to F14 were open at this point; all are closed since.)
 
 ## Iteration 2, step 4: OPA and a second approver (2026-12-16)
 
@@ -359,7 +370,7 @@ Added 2026-12-15 (review against current AI trends). Every ASI risk, and where t
 
 | ASI id | Risk | Faults | Status |
 | --- | --- | --- | --- |
-| ASI01 | Agent Goal Hijacking | F6, F7 | F6 and F7 closed and tested (iteration 3: taint labels, safe renderer, plan mode); web pages since ADR 0026 |
+| ASI01 | Agent Goal Hijacking | F6, F7, F34 | Closed and tested (iteration 3: taint labels, safe renderer, plan mode); web pages since ADR 0026; who counts as asked for since ADR 0027 |
 | ASI02 | Tool Misuse and Exploitation | F2, F5 | F2 and F5 closed and tested; since iteration 5 every tool call also passes the tool gateway (one-tool, one-minute token, OPA) |
 | ASI03 | Identity and Privilege Abuse | F1-F4, F10, F14, F15, F16, F19 | All closed and tested: F1-F4 (iteration 1), F15 (iteration 2), F16 (route rules), F10 (Vault, iteration 5; one AppRole and database group per tool server since 2026-12-17), F14 (Redis sign-in limits, 2026-12-17; Keycloak lockout since 2026-12-18), F19 (refresh token rotation and reuse detection, 2026-12-17); tool tokens are downscoped per call and per server |
 | ASI04 | Agentic Supply Chain | F11, F13 | Closed and tested (iteration 6): one signed release manifest pins prompts, tool definitions, each server's tools/list, model files and Agent Cards |

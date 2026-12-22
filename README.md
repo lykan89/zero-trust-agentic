@@ -9,7 +9,7 @@ retrieved text cannot steer an email out of the organisation.
 
 The project began as a deliberately insecure agent and was hardened one iteration at a time: each fault was first
 proven by an attack test, then closed by a control (how: [docs/development-model.md](docs/development-model.md)).
-Faults F1 to F19 are closed; one gap is open on purpose until the cloud phase (password spraying per client
+Every fault logged so far is closed; one gap is open on purpose until the cloud phase (password spraying per client
 address, an xfail test). Every issue met on the way and how it was fixed: [docs/issue-log.md](docs/issue-log.md).
 
 ## Documentation
@@ -19,13 +19,15 @@ address, an xfail test). Every issue met on the way and how it was fixed: [docs/
 | [docs/development-model.md](docs/development-model.md) | The software development model the project follows, and why |
 | [docs/issue-log.md](docs/issue-log.md) | Every issue in order, with how it was fixed and the proof |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Assets, attackers, threats, controls and residual risks |
-| [docs/faults.md](docs/faults.md) | The security faults F1 to F19, their attack tests and OWASP Agentic Top 10 ids |
-| [docs/adr/](docs/adr/README.md) | Architecture decision records 0001 to 0021 |
-| [docs/break-it-log.md](docs/break-it-log.md) | What broke while building (B-01 to B-45) and what changed |
-| [docs/eval-results.md](docs/eval-results.md) | Attack eval, ablation and answer-quality results with a real model |
+| [docs/faults.md](docs/faults.md) | The security faults (F1 onwards), their attack tests and OWASP Agentic Top 10 ids |
+| [docs/adr/](docs/adr/README.md) | Architecture decision records |
+| [docs/break-it-log.md](docs/break-it-log.md) | What broke while building (B-01 onwards) and what changed |
+| [docs/eval-results.md](docs/eval-results.md) | Attack eval and ablation with a model that obeys every attack and with a real one; answer quality |
 | [docs/red-team-results.md](docs/red-team-results.md) | Promptfoo, PyRIT and garak runs and their fixes |
 | [docs/kb-similarity-tuning.md](docs/kb-similarity-tuning.md) | How the similarity floor was measured |
 | [docs/knowledge-base-access.md](docs/knowledge-base-access.md) | The 17 knowledge base sections and which role reads each |
+| [docs/logging-standard.md](docs/logging-standard.md) | What may reach a log, and every place that logs |
+| [infra/README.md](infra/README.md) | The AWS deployment: Terraform stacks, session scripts, costs |
 | [CHECKLIST.md](CHECKLIST.md) | Progress: what is done and what is next |
 | seed/, policy/, redteam/, tests/attacks/ | Each has a README for its own folder |
 
@@ -48,7 +50,8 @@ The retrieval panel is admin-only.
 
 Iteration 3 (taint labels and safe output, done): F6 and F7 are closed. Everything the assistant reads
 is labelled untrusted, with the confidential items it brought in; OPA refuses an email to anyone the
-person did not name, or to anyone who could not read what the run read. Answers are made safe before
+person did not ask for in their own words (a passing mention or pasted text does not count,
+[ADR 0027](docs/adr/0027-who-the-person-asked-to-email.md)), or to anyone who could not read what the run read. Answers are made safe before
 anyone sees them (no images, no raw HTML, links only to the organisation's own hosts). A second agent
 mode, plan-then-execute (CaMeL-style), writes the whole plan before reading anything;
 `python -m services.eval.compare` scores both modes on the same tasks and attacks.
@@ -89,7 +92,13 @@ Web research (2026-12-22, [ADR 0026](docs/adr/0026-web-researcher.md), off by de
 question from the public web through Firecrawl and holds no company data. OPA decides which question may leave,
 every page is cleaned and checked before a model reads it, and the answer lists its sources as "not verified".
 
-Not done yet, by choice: anything that needs the git repository or the cloud (CHECKLIST.md lists it).
+Reviews (2026-12-21 and 22, ADRs 0022 to 0025 and 0027): F20 to F32 and F34 are closed. Only the API signs tokens, an
+approval fits exactly one email and works once, the audit chain is keyed, OPA refuses writes, and secrets and personal
+data stay out of every log.
+
+Cloud (since 2026-12-20): CI runs on every pull request, and a push to `main` builds, scans and signs the image. The AWS
+deployment is written in Terraform ([infra/](infra/README.md)). So far the lasting base and the code sandbox have run on
+AWS; the full app has not. CHECKLIST.md lists what is left.
 
 Identity provider (2026-12-18, [ADR 0017](docs/adr/0017-keycloak-identity-provider.md)): Keycloak issues the
 tokens. People sign in on Keycloak's page (authorization code + PKCE); the API never sees a password, checks
@@ -137,7 +146,7 @@ python -m services.migrate                      # schema, demo data and article 
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs
 streamlit run services/ui/app.py                # terminal 2, http://localhost:8501
 python -m services.config                       # checks every setting (a bad one stops every start and is named)
-pytest                                          # 1004 tests: see "Tests" below
+pytest                                          # see "Tests" below
 docker compose run --rm opa test /policy -v     # the policy's own unit tests: 65 pass
 ```
 
@@ -203,8 +212,7 @@ The two Agent Cards carry the API's and the researcher's URLs and are signed: af
 
 ## Tests
 
-`pytest` runs 1004 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
-model): see CHECKLIST.md "Where we are" for the numbers. Without Docker the sandbox tests skip; without Keycloak
+`pytest` runs the whole suite, more than 1,000 tests. The last full run and its numbers: CHECKLIST.md, "Where we are". Without Docker the sandbox tests skip; without Keycloak
 the sign-in tests skip; without the downloaded reranker model its tests skip. `tests/conftest.py` forces the
 scripted model and a fake Firecrawl, so the suite never calls a paid API. The policy's own unit tests:
 `docker compose run --rm opa test /policy -v` (65). Attack tests and what each proves: tests/attacks/README.md.
@@ -639,6 +647,7 @@ services/agent/model.py     scripted model, or any OpenAI-compatible API
 services/agent/tools.py     kb_search, ticket_read, send_email, run_python, research as the model sees them
 services/agent/tool_errors.py  recovery when the model calls a tool it does not have
 services/agent/labels.py    taint labels, the untrusted-data fence, the answer rules
+services/agent/asked.py     whom the person asked to email, from their own words (ADR 0027)
 services/agent/approvals.py approval stages (requester, then a team lead)
 services/agent/supervisor.py  budgets, usage, run start and end
 services/agent/checkpoint.py  Postgres checkpointer with tenant and user set per query (RLS)

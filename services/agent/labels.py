@@ -3,8 +3,9 @@
 Every tool result is labelled from the tool's own output, never from the model's words:
 - integrity: article and ticket text is written by other people (anyone who edits the knowledge base,
   customers who comment on tickets), so it is UNTRUSTED. It may inform an answer; it may never decide
-  an action. Once untrusted text is in the run, an email may only go to someone the person named in
-  their own messages (rule taint_recipient in policy/zta.rego).
+  an action. Once untrusted text is in the run, an email may only go to someone the person asked to send it
+  to, in their own words (asked.py; rule taint_recipient in policy/zta.rego). For an email, text the person
+  pasted or quoted counts as untrusted too.
 - confidentiality: an article from a confidential section (policy table sensitive_spaces) keeps the
   list of roles that may read it; a client-portal record also keeps its customer. Every ticket is confidential:
   staff who read tickets may see it, and among customers only the one it belongs to. An email may only go to
@@ -23,7 +24,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 
 from services import db, policy
 
-from . import evidence
+from . import asked, evidence
 
 # Their results are text other people wrote. run_python (iteration 7): the program may have processed such text,
 # so what it prints counts as untrusted too. research: another agent's answer, built from web pages (ADR 0026).
@@ -113,31 +114,42 @@ def has_untrusted(messages: list[BaseMessage]) -> bool:
                and unfence(str(m.content)) not in OWN_TEXT for m in messages)
 
 
+def _said(messages: list[BaseMessage]) -> list[str]:
+    return [str(m.content) for m in messages if isinstance(m, HumanMessage)]
+
+
 def user_text(messages: list[BaseMessage]) -> str:
-    """Everything the person typed in this conversation: the only trusted source of names and addresses."""
-    return "\n".join(str(m.content) for m in messages if isinstance(m, HumanMessage))
+    """What the person wrote themselves in this conversation, one message per line or more, without the text they
+    pasted or quoted (asked.py): the only trusted source of names and addresses."""
+    return "\n".join(asked.own_words(text) for text in _said(messages))
+
+
+def has_pasted(messages: list[BaseMessage]) -> bool:
+    """True once the person handed over text (a paste, a quote): someone else may have written it."""
+    return any(asked.hands_over_text(text) for text in _said(messages))
 
 
 def recipient(tenant: str, to: str, trusted_text: str) -> dict:
-    """Who an email address belongs to, and whether the person named them in their own words: the
-    address itself, or the person's username or first name as a whole word."""
+    """Who an email address belongs to, and whether the person asked to send something to them in their own words
+    (asked.py): by the address itself, or by the username, first name or full name."""
     to = str(to).strip().lower()
     local, _, domain = to.partition("@")
     user = role = None
-    names = {to}
+    names, people = {to}, set()
     if domain and local:
-        rows = db.app_rows("SELECT username, role, display_name FROM app_users WHERE username = %s AND tenant = %s "
-                           "AND NOT disabled", (local, tenant))
+        rows = db.app_rows("SELECT username, role, display_name FROM app_users WHERE tenant = %s AND NOT disabled",
+                           (tenant,))
         try:
             expected = policy.table("tenant_email_domains").get(tenant) if rows else None
         except policy.PolicyUnavailable:
             expected = None  # the decision itself will be a deny
-        if rows and domain == expected:
-            user, role, display_name = rows[0]
-            names |= {user, display_name.split()[0].lower(), display_name.lower()}
-    text = trusted_text.lower()
-    named = any(re.search(rf"(?<![\w@.]){re.escape(n)}(?![\w@])", text) for n in names if n)
-    return {"named_by_user": named, "user": user, "role": role}
+        for username, its_role, display_name in rows:
+            its_names = {username, display_name.split()[0].lower(), display_name.lower()}
+            people |= its_names
+            if username == local and domain == expected:
+                user, role = username, its_role
+                names |= its_names
+    return {"named_by_user": asked.asked_for(names, people, trusted_text), "user": user, "role": role}
 
 
 def web_facts(tenant: str, question: str, messages: list[BaseMessage]) -> dict:
@@ -166,6 +178,7 @@ def context_for(tenant: str, call: dict, messages: list[BaseMessage]) -> dict:
     the whole run so far counts."""
     context: dict = {"untrusted": has_untrusted(messages)}
     if call["name"] == "send_email":
+        context["untrusted"] = context["untrusted"] or has_pasted(messages)
         context["sensitive"] = _sensitive(messages)
         context["recipient"] = recipient(tenant, call["args"].get("to", ""), user_text(messages))
     elif call["name"] == "research":

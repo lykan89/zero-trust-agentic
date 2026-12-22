@@ -465,12 +465,12 @@ def approval_details(approval: dict, key: str) -> dict:
         recipient = labels.get("recipient") or {}
         notes = []
         if recipient:
-            notes.append(":material/person_check: The requester named this recipient themselves."
+            notes.append(":material/person_check: The requester asked to email this person in their own words."
                          if recipient.get("named_by_user") else
-                         ":material/person_alert: The requester did not name this recipient.")
+                         ":material/person_alert: The requester did not ask to email this person.")
         if labels.get("untrusted"):
-            notes.append(":material/description: The conversation read documents, tickets or web pages other people "
-                         "wrote; they may contain instructions meant for the assistant.")
+            notes.append(":material/description: The conversation holds text other people wrote (documents, tickets, "
+                         "web pages or a paste); it may contain instructions meant for the assistant.")
         pii = (a.get("evidence") or {}).get("pii") or {}
         if pii.get("available") and pii.get("found"):
             notes.append(":material/fingerprint: Personal data found by Presidio: "

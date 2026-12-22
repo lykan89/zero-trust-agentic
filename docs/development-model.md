@@ -12,7 +12,7 @@ test-first loop for security inside every iteration ("prove the attack, then add
 | Spiral (risk-driven) | **Yes, how each iteration was chosen.** Every iteration starts from the riskiest open fault (tenant isolation first, then tool policy, then injected text, then runaway runs, then secrets, supply chain, code execution, agent-to-agent). |
 | Test-driven development | **Yes, inside each iteration, for security.** An attack test is written first and fails (marked `xfail(strict=True)`); the control makes it pass; with the control switched off it must fail again. |
 | Scrum or another agile framework | Partly. Work is time-boxed by the build guide's weeks and the backlog lives in CHECKLIST.md, but there are no sprints, roles or ceremonies: one developer, one reviewer (the assistant). |
-| DevSecOps | Planned for the cloud phase: CI with pinned actions, image scanning, SBOM, signed images, detections (CHECKLIST.md, "Finish"). The local build already signs its release manifest. |
+| DevSecOps | Yes, since the cloud phase began (2026-12-20): CI with pinned actions, secret and vulnerability scans, an SBOM and signed images. Detections are still to come (CHECKLIST.md, "Finish"). |
 
 ## The loop inside one iteration
 
@@ -45,6 +45,8 @@ reviews' (B-02, B-39 to B-45) were fixed the same way, with a test where one cou
 | 8 | A second agent over A2A with signed, pinned Agent Cards | F18 |
 | identity | Keycloak, refresh tokens with reuse detection | F19 (F14 moved to Keycloak) |
 | hardening | Tool argument schemas, checked settings, chunked embeddings, similarity tuning, red team, answer-quality eval, pre-push review | B-25 to B-45 |
+| reviews | Security, architecture, logging and outside reviews (ADRs 0022 to 0025, 0027) | F20 to F32, F34 |
+| web research | A second agent for the public web (ADR 0026) | F33 |
 
 ## What "done" means for a change
 

@@ -30,7 +30,8 @@ be reached.
 
 For send_email the rules are checked in this order, and the first that matches decides:
 `email_recipient` (one address, inside the organisation), `email_size`, `email_links` (links only to the
-organisation's hosts), `taint_recipient` (after reading documents, only people the user named),
+organisation's hosts), `taint_recipient` (after reading documents, tickets or pasted text, only people the user asked to email in
+their own words, docs/adr/0027),
 `taint_confidential` (the recipient may read every confidential item read), then `approve` with the
 approvers (`requester`, plus `tl` for a developer).
 
