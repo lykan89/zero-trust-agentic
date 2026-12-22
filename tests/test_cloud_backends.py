@@ -3,6 +3,8 @@ screen. No AWS account is needed: the AWS clients are replaced by small fakes, a
 as plain Python. Locally none of these paths is used (every cloud setting is empty)."""
 import io
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -173,3 +175,17 @@ def test_local_provider_never_calls_bedrock(monkeypatch):
     monkeypatch.setattr(config, "GUARDRAIL_PROVIDER", "local")
     screened = screening.score("hello", client=FakeBedrock(error=AssertionError("must not be called")))
     assert screened.reasons == ()
+
+
+# ------------------------------------------------------------------ the app image (B-59)
+def test_every_file_names_the_same_base_image():
+    root = Path(__file__).resolve().parents[1]
+    found = {path: set(re.findall(r"python:3\.13-slim@(sha256:[0-9a-f]{64})", (root / path).read_text(encoding="utf-8")))
+             for path in ("Dockerfile", "README.md", ".github/workflows/ci.yml", "services/sandbox.py")}
+    assert all(len(digests) == 1 for digests in found.values()) and len(set.union(*found.values())) == 1, found
+
+
+def test_the_running_image_has_no_package_installer():
+    build, running = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8").split("\nFROM ")[1:]
+    assert "pip uninstall -y pip" in build
+    assert re.search(r"RUN rm -rf \S+/site-packages/pip\* \S+/ensurepip", running)
