@@ -28,7 +28,8 @@ One node (4 vCPU, 16 GiB). About 26 pods:
 | `falco` | falco (one per node) | Falco |
 
 The code sandbox (`run_python`) is not a pod: it is the `zta-sandbox` Lambda function (persistent stack), in a
-VPC with no route anywhere, accepting only code signed by AWS Signer.
+VPC with no route anywhere, accepting only code signed by AWS Signer. It runs in tenant isolation mode: an environment
+that served one person never serves another (AWS charges a little for each new environment).
 
 Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
 pod (`/auth`). Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
@@ -67,6 +68,9 @@ The bootstrap stack cannot keep its state in a bucket that does not exist yet, s
 The session stack reads the persistent stack's outputs (KMS key ARN, account id, ECR URL, sandbox function) straight from its state file
 (`terraform_remote_state`), so the two stacks share values without copying them by hand.
 
+The session state holds the Vault root token, the token signing key and every password. The GitHub role for pull
+requests is refused that file, so plan and apply the session stack on your PC only.
+
 ## Before the first run (once)
 
 On Windows, in PowerShell:
@@ -104,6 +108,9 @@ terraform -chdir=infra/bootstrap init
 terraform -chdir=infra/bootstrap apply
 
 # 2. Persistent stack. Put your alert e-mail in a git-ignored file first.
+#    The GitHub roles trust this repository by its ids. Check that the prefix GitHub sends is the one in
+#    github_oidc.tf (repo:OWNER@OWNER-ID/REPO@REPO-ID); if not, fix github_owner_id and github_repository_id.
+gh api repos/lykan89/zero-trust-agentic/actions/oidc/customization/sub
 cp infra/persistent/terraform.tfvars.example infra/persistent/persistent.auto.tfvars
 #    edit persistent.auto.tfvars: alert_email = "..."
 infra/scripts/persistent.sh plan      # read it before applying
@@ -182,5 +189,6 @@ up the rest. The daily $5 budget mails you the same day either way.
   production mode.
 * Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
   untested read-only). Everything else is read-only.
+* Tenant isolation of the sandbox function has not been tried on AWS together with its VPC.
 * Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
   nightly red team in CI.

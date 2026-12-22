@@ -72,9 +72,9 @@ locals {
     clients = [for c in local.realm_src.clients : merge(c, {
       secret       = random_password.app["keycloak-client"].result
       rootUrl      = local.public_url
-      redirectUris = ["${local.public_url}/*"]
+      redirectUris = ["${local.public_url}/"] # one exact address, no wildcard
       webOrigins   = [local.public_url]
-      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.public_url}/*" })
+      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.public_url}/" })
     }) if c.clientId == "zta-web"]
   })
 }
@@ -187,7 +187,7 @@ resource "helm_release" "app" {
     }
     files = {
       seed      = { for f in fileset("${path.module}/../../seed", "*.sql") : f => file("${path.module}/../../seed/${f}") }
-      policy    = { for f in ["zta.rego", "data.json"] : f => file("${path.module}/../../policy/${f}") }
+      policy    = { for f in fileset("${path.module}/../../policy", "*.{rego,json}") : f => file("${path.module}/../../policy/${f}") if !endswith(f, "_test.rego") }
       vaultInit = file("${path.module}/../../vault/init.sh")
     }
   })]

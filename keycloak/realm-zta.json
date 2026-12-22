@@ -102,14 +102,14 @@
       "consentRequired": false,
       "fullScopeAllowed": false,
       "redirectUris": [
-        "http://localhost:8501/*"
+        "http://localhost:8501/"
       ],
       "webOrigins": [],
       "rootUrl": "http://localhost:8501",
       "baseUrl": "/",
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:8501/*",
+        "post.logout.redirect.uris": "http://localhost:8501/",
         "use.refresh.tokens": "true",
         "client_credentials.use_refresh_token": "false",
         "oauth2.device.authorization.grant.enabled": "false",

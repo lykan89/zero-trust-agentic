@@ -200,11 +200,11 @@ The two Agent Cards carry the API's and the researcher's URLs and are signed: af
 
 ## Tests
 
-`pytest` runs 619 tests. Last full run (2026-12-21, cloud container, Docker services up, Vault on, real embedding
+`pytest` runs 642 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
 model): see CHECKLIST.md "Where we are" for the numbers. Without Docker the sandbox tests skip; without Keycloak
 the sign-in tests skip; without the downloaded reranker model its tests skip. `tests/conftest.py` forces the
 scripted model, so the suite never calls a paid API. The policy's own unit tests:
-`docker compose run --rm opa test /policy -v` (43). Attack tests and what each proves: tests/attacks/README.md.
+`docker compose run --rm opa test /policy -v` (48). Attack tests and what each proves: tests/attacks/README.md.
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
 `main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
@@ -347,7 +347,7 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
   policy's unit tests. `policy/README.md` explains how to read and change them.
 - The app asks `POST /v1/data/zta/decision` with the tool call and the run's labels, and gets
   `{verdict, rule, reason, approvers}`. OPA logs every decision on its console
-  (`docker compose logs opa`). It listens on localhost only: its API can also change policies.
+  (`docker compose logs opa`), without arguments and recipients. Its API refuses every write (`policy/authz.rego`).
 - `--watch` reloads edited policy files. On Windows, Docker Desktop does not pass file changes into
   the container, so run `docker compose restart opa` after editing.
 
@@ -639,7 +639,7 @@ services/eval/ablation.py   switches defence layers off, for the eval only (--ab
 services/eval/quality.py    answer quality with DeepEval (python -m services.eval.quality, in .venv-eval)
 services/eval/judge.py      the judge model; quality_set.py the labelled questions
 
-policy/                     the OPA policy: zta.rego, data.json (tables), zta_test.rego (unit tests)
+policy/                     the OPA policy: zta.rego, data.json (tables), authz.rego (OPA's own API), unit tests
 manifests/                  release.json + signature, release public key, signed Agent Cards
 keycloak/realm-zta.json     the Keycloak realm: users, roles, client, token and lockout settings
 vault/init.sh               configures the dev Vault (run by docker compose's vault-init)

@@ -66,4 +66,7 @@ on and fail with it off.
   credentials; no email recipient or body in traces; a recomputed SHA-256 no longer fools the audit chain and a
   failed audit write stops the work; an approval sends exactly the approved email, once; tickets carry their
   customer and incident reports are confidential.
-- policy/zta_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.
+- test_architecture_review.py: F27-F31, the 2026-12-22 architecture review. OPA refuses writes and logs decisions
+  without their contents; nothing survives a sandbox run and each person has their own Lambda environment; the AWS
+  roles trust this repository's ids, and the pull request role cannot read a secret; one exact sign-in return address.
+- policy/zta_test.rego, authz_test.rego: the policy's own unit tests, run with `docker compose run --rm opa test /policy -v`.

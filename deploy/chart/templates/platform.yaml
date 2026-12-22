@@ -5,7 +5,8 @@
         "args" (list "redis-server" "--save" "" "--appendonly" "no" "--maxmemory" "128mb" "--maxmemory-policy" "allkeys-lru")
         "probe" (dict "tcpSocket" (dict "port" 6379)))
   (dict "name" "opa" "image" .Values.images.opa "port" 8181 "uid" 1000 "cpu" "50m" "mem" "128Mi" "lim" "256Mi"
-        "args" (list "run" "--server" "--addr=0.0.0.0:8181" "--log-level=error" "/policy")
+        "args" (list "run" "--server" "--addr=0.0.0.0:8181" "--authorization=basic" "--log-level=error"
+                     "--set=decision_logs.console=true" "--ignore=.*" "/policy")
         "probe" (dict "httpGet" (dict "path" "/health" "port" 8181)) "policy" true)
   (dict "name" "mailpit" "image" .Values.images.mailpit "port" 1025 "uid" 1000 "cpu" "20m" "mem" "64Mi" "lim" "128Mi"
         "args" (list "--smtp-auth-accept-any" "--smtp-auth-allow-insecure")

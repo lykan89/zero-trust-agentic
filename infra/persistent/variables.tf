@@ -32,6 +32,28 @@ variable "github_repository" {
   default     = "lykan89/zero-trust-agentic"
 }
 
+variable "github_owner_id" {
+  description = "The numeric id of the repository's owner (gh api repos/OWNER/REPO --jq .owner.id). Part of the subject in GitHub's tokens; not a secret."
+  type        = string
+  default     = "74977465"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "The owner id is a number, not a name."
+  }
+}
+
+variable "github_repository_id" {
+  description = "The numeric id of the repository (gh api repos/OWNER/REPO --jq .id). A deleted and recreated repository gets a new one."
+  type        = string
+  default     = "1504212707"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repository_id))
+    error_message = "The repository id is a number, not a name."
+  }
+}
+
 variable "ecr_repositories" {
   description = "Container image repositories. One app image: API, UI, gateway, tool servers and researcher share it (the code sandbox is a Lambda zip, not an image)."
   type        = list(string)
