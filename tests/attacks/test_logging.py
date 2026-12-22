@@ -41,7 +41,13 @@ def spans(monkeypatch):
 
     def text() -> str:
         logfire.force_flush()
-        return json.dumps(exporter.exported_spans_as_dict(include_resources=False), default=str, ensure_ascii=False)
+        exported = exporter.exported_spans_as_dict(include_resources=False)
+        for span in exported:   # random ids and clock times: any short number turns up in them sooner or later
+            for key in ("context", "parent", "start_time", "end_time"):
+                span.pop(key, None)
+            for event in span.get("events", []):
+                event.pop("timestamp", None)
+        return json.dumps(exported, default=str, ensure_ascii=False)
 
     yield text
     logfire.configure(send_to_logfire=False, console=False)
