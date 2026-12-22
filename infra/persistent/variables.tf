@@ -1,6 +1,7 @@
 variable "region" {
-  type    = string
-  default = "us-east-1"
+  description = "The account's home region (see infra/README.md, \"Region\")."
+  type        = string
+  default     = "ap-southeast-2"
 }
 
 variable "alert_email" {
@@ -85,13 +86,19 @@ variable "existing_anomaly_monitor_arn" {
 }
 
 variable "enable_guardduty" {
-  description = "GuardDuty threat detection (needs the Paid account plan). Free 30 days, then a few $/month at this size."
+  description = "GuardDuty threat detection. Off: accounts from AWS's new sign-up refuse it on every plan. Free 30 days, then a few $/month at this size."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "enable_security_hub" {
-  description = "Security Hub CSPM + AWS Config (daily recording of a short list of resource types). Free 30 days, then ~$1-3/month."
+  description = "Security Hub CSPM + AWS Config (daily recording of a short list of resource types). Off: accounts from AWS's new sign-up refuse Security Hub on every plan. Free 30 days, then ~$1-3/month."
   type        = bool
-  default     = true
+  default     = false
+}
+
+variable "enable_access_analyzer" {
+  description = "IAM Access Analyzer: flags anything shared outside the account. Off: accounts from AWS's new sign-up refuse it on every plan. Free."
+  type        = bool
+  default     = false
 }

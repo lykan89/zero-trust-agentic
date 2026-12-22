@@ -1,7 +1,7 @@
 variable "region" {
-  description = "AWS region for every stack."
+  description = "AWS region for every stack: the account's home region. Accounts from AWS's new sign-up may build in that one region only."
   type        = string
-  default     = "us-east-1"
+  default     = "ap-southeast-2"
 }
 
 variable "state_versions_kept" {

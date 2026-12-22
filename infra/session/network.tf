@@ -34,7 +34,7 @@ module "vpc" {
   public_subnets  = [cidrsubnet(var.vpc_cidr, 8, 96), cidrsubnet(var.vpc_cidr, 8, 97)] # 10.40.96.0/24, 10.40.97.0/24
 
   enable_nat_gateway      = true
-  single_nat_gateway      = true # one NAT ($0.045/h) instead of one per zone
+  single_nat_gateway      = true # one NAT instead of one per zone
   enable_dns_hostnames    = true
   enable_dns_support      = true
   map_public_ip_on_launch = false

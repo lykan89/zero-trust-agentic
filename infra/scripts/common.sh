@@ -3,8 +3,10 @@
 set -euo pipefail
 
 INFRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REGION="${AWS_REGION:-us-east-1}"
-export AWS_REGION="$REGION"
+# The account's home region (infra/README.md, "Region"). Not read from AWS_REGION, so a value left over in the window
+# can never put the state in one region and the resources in another. The release workflow has it too (aws-region).
+REGION="${ZTA_REGION:-ap-southeast-2}"
+export AWS_REGION="$REGION" TF_VAR_region="$REGION"
 export AWS_PAGER=""
 
 # The AWS CLI on Windows ends lines with \r; strip it from every value we read.

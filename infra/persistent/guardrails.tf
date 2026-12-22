@@ -107,6 +107,7 @@ resource "aws_ebs_encryption_by_default" "this" {
 
 # IAM Access Analyzer (account scope is free): flags anything shared outside the account.
 resource "aws_accessanalyzer_analyzer" "account" {
+  count         = var.enable_access_analyzer ? 1 : 0
   analyzer_name = "zta-account"
   type          = "ACCOUNT"
 }

@@ -20,7 +20,7 @@ terraform {
   # applies can never run at once (S3-native locking; no DynamoDB table needed since Terraform 1.11).
   backend "s3" {
     key          = "persistent.tfstate"
-    region       = "us-east-1"
+    region       = "ap-southeast-2"
     encrypt      = true
     use_lockfile = true
   }

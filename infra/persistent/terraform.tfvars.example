@@ -6,5 +6,7 @@ alert_email = "you@example.com"
 # daily_budget_usd   = 5
 # domain_name        = ""   # not used now (self-signed certificate on the load balancer)
 # create_cloudtrail  = true # false if the account already has a multi-region trail
-# enable_guardduty    = true # needs the AWS Paid plan
-# enable_security_hub = true # Security Hub + AWS Config; needs the AWS Paid plan
+# The next three are off: accounts from AWS's new sign-up refuse these services (infra/README.md, "Region").
+# enable_guardduty       = true
+# enable_security_hub    = true # Security Hub + AWS Config
+# enable_access_analyzer = true
