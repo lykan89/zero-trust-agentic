@@ -137,7 +137,8 @@ def run_python(code: str, runtime: ToolRuntime[SecurityContext]) -> str:
 @tool(response_format="content_and_artifact", args_schema=_schema(tool_args.ResearchArgs))
 def research(question: str, runtime: ToolRuntime[SecurityContext]) -> tuple[str, dict]:
     """Ask the web research agent one question about the public web and get a short brief with numbered sources, which
-    nobody has verified. The question leaves the organisation: plain words, no names, ids, addresses or private data.
+    nobody has verified. In your answer keep the number, like [1], after each fact you take from the brief: the person
+    sees the numbered list. The question leaves the organisation: plain words, no names, ids, addresses or private data.
     For anything about this organisation use kb_search instead."""
     policy.authorize(runtime.context, "research")
     if off := switched_off("research"):

@@ -72,7 +72,7 @@ from typing import Annotated
 
 import logfire
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
@@ -82,6 +82,7 @@ from langgraph.runtime import Runtime
 from services import audit, integrity, killswitch, observability, policy
 from services.auth.models import SecurityContext
 from services.observability import digest
+from services.web.sources import cite_only
 
 from . import approvals, cache, evidence, labels, render, supervisor, tool_errors, tools
 from .labels import data_read  # noqa: F401  (the API and tests use it from here)
@@ -134,6 +135,15 @@ def action_for_card(call: dict, decision: policy.Decision, context: dict) -> dic
     if call["name"] == "send_email":
         action["evidence"] = {"pii": evidence.scan(str(call["args"].get("body", "")))}
     return action
+
+
+def web_sources(messages: list[BaseMessage]) -> list[dict]:
+    """The web pages behind this turn's answer, one entry per search: the question that left, its numbered sources
+    and how many pages the safety checks left out. Taken from the tool's own result, never from the model's text."""
+    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    return [{"question": m.artifact["question"], "sources": m.artifact["sources"], "dropped": m.artifact["dropped"]}
+            for m in messages[start:]
+            if isinstance(m, ToolMessage) and m.name == "research" and m.status != "error" and m.artifact]
 
 
 def finish_answer(ctx: SecurityContext, message: AIMessage) -> AIMessage:
@@ -399,7 +409,11 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
     def output_renderer(state: State, runtime: Runtime[SecurityContext]):
         """The answer is made safe before anyone sees it (F7), and scanned for PII (evidence)."""
         ctx = runtime.context
-        answer = finish_answer(ctx, state["messages"][-1])
+        last = state["messages"][-1]
+        if searches := web_sources(state["messages"]):   # a cited number that none of the listed pages has goes
+            numbers = {page["n"] for search in searches for page in search["sources"]}
+            last = last.model_copy(update={"content": cite_only(str(last.content), numbers)})
+        answer = finish_answer(ctx, last)
         audit.record(ctx, "output.release", {"removed": len(answer.additional_kwargs["render"]["removed"]),
                                              "answer": digest(str(answer.content))}, thread_id=supervisor.thread_id())
         if cacheable(state):

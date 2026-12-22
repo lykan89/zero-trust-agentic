@@ -137,7 +137,7 @@ python -m services.migrate                      # schema, demo data and article 
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs
 streamlit run services/ui/app.py                # terminal 2, http://localhost:8501
 python -m services.config                       # checks every setting (a bad one stops every start and is named)
-pytest                                          # 1002 tests: see "Tests" below
+pytest                                          # 1004 tests: see "Tests" below
 docker compose run --rm opa test /policy -v     # the policy's own unit tests: 65 pass
 ```
 
@@ -203,7 +203,7 @@ The two Agent Cards carry the API's and the researcher's URLs and are signed: af
 
 ## Tests
 
-`pytest` runs 1002 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
+`pytest` runs 1004 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
 model): see CHECKLIST.md "Where we are" for the numbers. Without Docker the sandbox tests skip; without Keycloak
 the sign-in tests skip; without the downloaded reranker model its tests skip. `tests/conftest.py` forces the
 scripted model and a fake Firecrawl, so the suite never calls a paid API. The policy's own unit tests:

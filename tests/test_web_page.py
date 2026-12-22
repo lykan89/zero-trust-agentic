@@ -10,6 +10,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from services import config
+from services.agent import tools
 from tests.fake_firecrawl import page
 from tests.helpers import Steps, bearer
 
@@ -113,12 +114,12 @@ def test_the_card_says_what_is_being_approved(monkeypatch, tool, args, heading, 
 
 # ---------------------------------------------------------------- what the API says
 
-def _chat(api, token, monkeypatch, steps, user="alice", message=QUESTION):
+def _chat(api, token, monkeypatch, steps, user="alice", message=QUESTION, answer="Done."):
     from langgraph.checkpoint.memory import InMemorySaver
 
     from services.agent.graph import build_graph
     from services.api import main
-    monkeypatch.setitem(main.GRAPHS, "react", build_graph(model=Steps(steps=steps, answer="Done."),
+    monkeypatch.setitem(main.GRAPHS, "react", build_graph(model=Steps(steps=steps, answer=answer),
                                                          checkpointer=InMemorySaver()))
     monkeypatch.setattr(config, "CHECKPOINTER", "memory")
     headers = bearer(token(user))
@@ -139,6 +140,21 @@ def test_two_searches_in_one_turn_keep_their_own_lists(web, api, token, monkeypa
     assert all(s["sources"] == [{"n": 1, "title": "Redis persistence", "address": "redis.io/docs"}]
                for s in answer["web_sources"])
     assert stored["web_sources"] == answer["web_sources"]
+
+
+def test_the_answer_keeps_the_numbers_of_its_sources_and_no_others(web, api, token, monkeypatch):
+    # The list under the answer is numbered, so the assistant is told to keep the brief's numbers in its own words.
+    # A number that no page stands behind goes, as it does in the brief.
+    assert "[1]" in tools.research.description
+    web.pages = [page(url=f"https://example.org/{n}", title=f"Page {n}") for n in (1, 2)]
+    text = "Redis logs every write [1]. It rewrites the log [2, 7]. Invented [3]."
+    answer, _ = _chat(api, token, monkeypatch, [("research", {"question": QUESTION})], answer=text)
+    assert answer["answer"] == "Redis logs every write [1]. It rewrites the log [2]. Invented."
+
+
+def test_without_a_web_search_the_answer_is_left_alone(api, token, monkeypatch):
+    answer, _ = _chat(api, token, monkeypatch, [("kb_search", {"query": "refunds"})], answer="As in [7].")
+    assert answer["answer"] == "As in [7]."
 
 
 def test_a_refused_search_has_no_entry(web, api, token, monkeypatch):

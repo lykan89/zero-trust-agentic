@@ -45,8 +45,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] On the PC: in `.env` rename `A2A_KB_RESEARCHER_URL` and `_MODEL` to `A2A_WEB_RESEARCHER_*`, add
       `VAULT_SECRET_ID_WEB` and `VAULT_SECRET_ID_RESEARCHER` (.env.example); `docker compose up vault-init`;
       `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`
-- [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; three
-      errors found on that first run are fixed (B-53 to B-55)~~
+- [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; four
+      errors found on that first run are fixed (B-53 to B-56)~~
 - [ ] First run on AWS with `enable_web_research = true`
 - [ ] Ideas from the review: a poisoned web lab, an alert when one conversation collects many refusals
 

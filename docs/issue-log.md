@@ -100,6 +100,7 @@ docs/break-it-log.md (or docs/faults.md), then update this list the same way. Op
 | 2026-12-22 | B-53 | After `git switch`, OPA on Windows went on deciding by the other branch's rules: 112 tests failed on refusals that the files no longer hold, and nothing named the cause (found by: First run on the PC) | `tests/conftest.py` compares policy/ with what OPA holds before the first test and stops with `docker compose restart opa`; both READMEs name the branch switch | tests/test_policy_loaded.py |
 | 2026-12-22 | B-54 | Output sent to a file or a pipe on Windows is cp1252: a log line with a character it lacks (an arrow) was lost, 43 lines in one short run (found by: First run on the PC) | `observability.setup` lets the console replace what it cannot print, so the line stays | tests/test_observability.py |
 | 2026-12-22 | B-55 | A YouTube source was shown as `www.youtube.com/watch`: what follows the `?` is cut, and there it is the video's id (found by: First run on the PC) | The address is shown in its short form, `youtu.be/<id>`, for a well-formed id only | tests/test_web_sanitize.py |
+| 2026-12-22 | B-56 | The final answer left out the source numbers of the researcher's brief, so nobody could tell which listed page a fact came from (found by: First run on the PC) | `research`'s description tells the assistant to keep each number (signed text, re-signed); a number that no listed page has is taken out of the final answer too | tests/test_web_page.py |
 
 ## Still open
 
