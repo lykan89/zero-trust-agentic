@@ -1,4 +1,4 @@
-# The app image (cloud, infra/): one image for the API, the chat page, the tool gateway, the four tool servers and
+# The app image (cloud, infra/): one image for the API, the chat page, the tool gateway, the five tool servers and
 # the researcher agent; each pod starts it with its own command (deploy/chart). Built for arm64 (Graviton) by
 # .github/workflows/release.yml, scanned by Trivy, signed with Cosign; Kyverno admits it only with that signature.
 # Base: python:3.13-slim pinned by digest (the same digest the sandbox and CI use).

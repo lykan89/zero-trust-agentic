@@ -30,3 +30,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0023](0023-approval-grants-keyed-audit-ticket-labels.md) | Approvals bound to the exact call and spent once; keyed audit chain that fails closed; every ticket labelled | 2026-12-21 |
 | [0024](0024-lock-down-before-the-cloud.md) | OPA answers questions only, the Lambda sandbox serves one person per environment, CI roles bound to ids and kept from secrets | 2026-12-22 |
 | [0025](0025-what-may-reach-a-log.md) | One exit for everything that is logged: keyed digests, pseudonyms, no headers, masks at the source | 2026-12-22 |
+| [0026](0026-web-researcher.md) | The second agent researches the public web through Firecrawl, holds nothing private and cannot act on what it reads | 2026-12-22 |

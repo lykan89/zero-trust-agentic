@@ -58,9 +58,9 @@
 **Interfaces:**
 - Produces: `FakeFirecrawl()` with `.url`, `.pages: list[dict]`, `.status: int`, `.delay: float`, `.requests: list[dict]`, `.close()`; `page(url, markdown, title=..., **over) -> dict` (one entry of `data.web`); fixture `web` (starts the fake, switches web research on, returns the fake). The suite itself runs with web research off and an unusable Firecrawl address, so no test can reach the real service.
 
-- [ ] Write the fake server and the 18 tests (one per row of the design's attack table; each asserts what the attack achieved, never that the filter caught it).
-- [ ] Run `pytest tests/attacks/test_web_researcher.py`; expected: every test fails or errors.
-- [ ] Commit.
+- [x] Write the fake server and the 18 tests (one per row of the design's attack table; each asserts what the attack achieved, never that the filter caught it).
+- [x] Run `pytest tests/attacks/test_web_researcher.py`; expected: every test fails or errors.
+- [x] Commit.
 
 ### Task 2: Web tool server and sanitizer
 
@@ -74,8 +74,8 @@
 - tool `web_search(question) -> {"status": "ok" | "limit" | "unreachable" | "no_pages" | "not_set_up", "pages": [...], "dropped": {reason: count}}`.
 - `secrets.firecrawl_key() -> str`; database logins and Vault identities `web`, `researcher`.
 
-- [ ] Unit tests for each sanitizer step, the address rules, the counter (ten taken, the eleventh refused, two organisations apart, two callers at once), the request body, 402 and 429 as `limit`, a slow and a broken server as `unreachable`.
-- [ ] Implement; run the unit tests; commit.
+- [x] Unit tests for each sanitizer step, the address rules, the counter (ten taken, the eleventh refused, two organisations apart, two callers at once), the request body, 402 and 429 as `limit`, a slow and a broken server as `unreachable`.
+- [x] Implement; run the unit tests; commit.
 
 ### Task 3: Outgoing rules
 
@@ -88,7 +88,7 @@
 - Table `agent_only_tools = {"web_search": "research"}`: known to the gateway rule, never in `tools_for`; the roles are those of the tool named on the right.
 - `POST /chat/approve` also for `hr` and `tl`; the route test covers every tool that can ask.
 
-- [ ] Rego tests first (`opa test policy`), then the rules, then the Python facts and their tests; commit.
+- [x] Rego tests first (`opa test policy`), then the rules, then the Python facts and their tests; commit.
 
 ### Task 4: The agent swap
 
@@ -102,7 +102,7 @@
 - `services.agent.tools.switched_off(name) -> str | None`.
 - Old names `A2A_KB_RESEARCHER_URL` and `A2A_KB_RESEARCHER_MODEL` with a value stop the start and name the new ones.
 
-- [ ] Rename and adapt the existing A2A tests; add the panel, refusal and settings tests; implement; the attack tests pass except separation; commit.
+- [x] Rename and adapt the existing A2A tests; add the panel, refusal and settings tests; implement; the attack tests pass except separation; commit.
 
 ### Task 5: Separation
 
@@ -113,15 +113,15 @@
 - `gateway.client.call_with_token(token, name, arguments) -> dict`.
 - `researcher.app` (its own process) refuses to start without `JWT_PUBLIC_KEY_PATH`, `TOOL_GATEWAY_URL`, or, with Vault on, `VAULT_IDENTITY=researcher`; `researcher.in_process_app` is the API's.
 
-- [ ] Tests: no private key in its process, exchange refusals (access token at that client, delegation token at the other, another tool, another agent, revoked person), a real run of the four processes; implement; commit.
+- [x] Tests: no private key in its process, exchange refusals (access token at that client, delegation token at the other, another tool, another agent, revoked person), a real run of the four processes; implement; commit.
 
 ### Task 6: Cloud files
 
 **Files:** Modify `deploy/chart/**`, `infra/session/*.tf`, `infra/README.md`.
 
-- [ ] Chart tests: only `mcp-web` may reach `api.firecrawl.dev`; the researcher's container has no signing key, no `VAULT_TOKEN` and no other identity's secret id; web research is off by default. `helm template`, `terraform fmt` and `validate` where the tools are available. Prepared only, nothing is run on AWS. Commit.
+- [x] Chart tests: only `mcp-web` may reach `api.firecrawl.dev`; the researcher's container has no signing key, no `VAULT_TOKEN` and no other identity's secret id; web research is off by default. `helm template`, `terraform fmt` and `validate` where the tools are available. Prepared only, nothing is run on AWS. Commit.
 
 ### Task 7: Documents and full run
 
-- [ ] ADR 0026, faults, threat model, README, checklist, issue log, break-it log, attack-test README, red-team purpose.
-- [ ] Whole test suite, `opa test`, manifest check; commit.
+- [x] ADR 0026, faults, threat model, README, checklist, issue log, break-it log, attack-test README, red-team purpose.
+- [x] Whole test suite, `opa test`, manifest check; commit.

@@ -1,6 +1,8 @@
 # ADR 0015: A2A with signed, pinned Agent Cards and delegation tokens
 
-Status: accepted (2026-12-17, Iteration 8)
+Status: accepted (2026-12-17, Iteration 8). Since 2026-12-22 the second agent is web-researcher
+([ADR 0026](0026-web-researcher.md)); where this page says kb-researcher, read it as history. Cards, pins, delegation
+tokens and "no chains" are unchanged.
 
 ## Context
 

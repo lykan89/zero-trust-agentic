@@ -81,11 +81,13 @@ file is never loaded.
 Iteration 7 (code sandbox, done): F17 is closed. `run_python` runs each program in a throw-away container
 with no network, no files, no secrets, a read-only system, no root and hard limits.
 
-Iteration 8 (A2A, done): F18 is closed. The support assistant hands research to a second agent,
-kb-researcher, over A2A 1.0. Agent Cards are signed and pinned; the second agent gets its own narrow,
-short token, may only search the knowledge base and may not hand work on. The support assistant is an
-A2A server too (`POST /a2a`). Since 2026-12-17 the researcher writes its brief with a model of its own (no
-tools, pinned prompt), and the articles it read label the run, so the email rules still see them.
+Iteration 8 (A2A, done): F18 is closed. The support assistant hands web research to a second agent,
+web-researcher, over A2A 1.0. Agent Cards are signed and pinned; the second agent gets its own narrow,
+short token and may not hand work on. The support assistant is an A2A server too (`POST /a2a`).
+
+Web research (2026-12-22, [ADR 0026](docs/adr/0026-web-researcher.md), off by default): web-researcher answers one
+question from the public web through Firecrawl and holds no company data. OPA decides which question may leave,
+every page is cleaned and checked before a model reads it, and the answer lists its sources as "not verified".
 
 Not done yet, by choice: anything that needs the git repository or the cloud (CHECKLIST.md lists it).
 
@@ -100,7 +102,8 @@ chatting with an AI assistant (EU AI Act Article 50). Under each answer, a "Know
 embeddings" panel shows which tenant knowledge base kb_search used, the articles it returned (KB space,
 similarity, score) and the query's embedding. Only the admin role sees it: the API sends those details
 to admins only, and `retrieval_panel()` in services/ui/app.py checks the role too. When the assistant
-wants to send an email, an approval card shows the exact email first. Theme: `.streamlit/config.toml`
+wants to send an email, an approval card shows the exact email first. An answer that used the web lists its pages as
+plain text under "From the web, not verified". Theme: `.streamlit/config.toml`
 (dark and orange).
 
 Knowledge base search (`kb_search`) is hybrid: semantic search over vector embeddings in
@@ -134,8 +137,8 @@ python -m services.migrate                      # schema, demo data and article 
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs
 streamlit run services/ui/app.py                # terminal 2, http://localhost:8501
 python -m services.config                       # checks every setting (a bad one stops every start and is named)
-pytest                                          # 619 tests: see "Tests" below
-docker compose run --rm opa test /policy -v     # the policy's own unit tests: 43 pass
+pytest                                          # 991 tests: see "Tests" below
+docker compose run --rm opa test /policy -v     # the policy's own unit tests: 65 pass
 ```
 
 In Git Bash, put `MSYS_NO_PATHCONV=1` in front of that last command; otherwise Git Bash turns `/policy` into a Windows
@@ -186,8 +189,8 @@ setting in `.env`; nothing else hard-codes them.
 | API (FastAPI) | 8500 | `uvicorn ... --port 8500`; `API_URL` |
 | Chat page (Streamlit) | 8501 | Streamlit's default; `KEYCLOAK_REDIRECT_URI` and the realm's redirect URIs |
 | Tool gateway, when run on its own | 8510 | `TOOL_GATEWAY_URL` (empty: inside the API's process) |
-| MCP servers, when run on their own | 8511 kb-search, 8512 tickets, 8513 email, 8514 code-runner | `MCP_*_URL` (empty: inside the gateway) |
-| kb-researcher (A2A), when run on its own | 8520 | `A2A_KB_RESEARCHER_URL` (in its signed Agent Card) |
+| MCP servers, when run on their own | 8511 kb-search, 8512 tickets, 8513 email, 8514 code-runner, 8515 web | `MCP_*_URL` (empty: inside the gateway) |
+| web-researcher (A2A), when run on its own | 8520 | `A2A_WEB_RESEARCHER_URL` (in its signed Agent Card) |
 | Postgres | 5432 | docker-compose.yml; `DATABASE_URL`, `APP_DATABASE_URL`, `INGEST_DATABASE_URL` |
 | Redis | 6379 | docker-compose.yml; `REDIS_URL` |
 | Mailpit SMTP / web UI | 1025 / 9025 | docker-compose.yml; `SMTP_PORT`, `MAILPIT_URL` |
@@ -196,15 +199,15 @@ setting in `.env`; nothing else hard-codes them.
 | Vault | 8200 | docker-compose.yml; `VAULT_ADDR` |
 
 The two Agent Cards carry the API's and the researcher's URLs and are signed: after changing `API_URL` or
-`A2A_KB_RESEARCHER_URL`, run `python -m services.integrity sign` (needs the release key).
+`A2A_WEB_RESEARCHER_URL`, run `python -m services.integrity sign` (needs the release key).
 
 ## Tests
 
-`pytest` runs 642 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
+`pytest` runs 991 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
 model): see CHECKLIST.md "Where we are" for the numbers. Without Docker the sandbox tests skip; without Keycloak
 the sign-in tests skip; without the downloaded reranker model its tests skip. `tests/conftest.py` forces the
-scripted model, so the suite never calls a paid API. The policy's own unit tests:
-`docker compose run --rm opa test /policy -v` (48). Attack tests and what each proves: tests/attacks/README.md.
+scripted model and a fake Firecrawl, so the suite never calls a paid API. The policy's own unit tests:
+`docker compose run --rm opa test /policy -v` (65). Attack tests and what each proves: tests/attacks/README.md.
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
 `main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
@@ -296,7 +299,7 @@ in `policy/data.json`:
 | `POST /auth/token`, `POST /auth/refresh`, `POST /auth/logout`, `GET /.well-known/jwks.json`, `GET /health` | anyone, no token (sign-in takes Keycloak's code and the PKCE verifier, refresh and logout the refresh token, in the body) |
 | `GET /auth/me`, `POST /chat`, `GET /conversations/{conversation_id}` | every role |
 | `GET /tickets`, `POST /tickets/{ticket_id}/comments` | manager, team lead, developer, customer (own tickets, by RLS) |
-| `POST /chat/approve` | manager, developer (the roles whose tools need approval) |
+| `POST /chat/approve` | manager, HR, team lead, developer (the roles that can get an approval card; everybody answers only their own) |
 | `GET /approvals`, `POST /approvals/{approval_id}` | team lead (the second approver) |
 
 - The guard sends the route's template (`/approvals/{approval_id}`), never the raw URL, so encoded
@@ -454,7 +457,7 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   (`APPROVAL_GRANT_TTL_SECONDS`). The email server compares the email it received with that digest, then spends
   the grant in Postgres (`consume_approval()`, its own login). A changed recipient, subject or body, another
   person's grant, an expired grant or a second send with the same grant is refused. Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
-  Metadata Document (`GET /.well-known/oauth-client/support-assistant.json`), and
+  Metadata Document (`GET /.well-known/oauth-client/support-assistant.json`; web-researcher has its own), and
   `GET /.well-known/oauth-authorization-server` describes the endpoint. send_email tokens are never issued
   there: only inside an approved run.
 - **Vault (F10).** `docker compose up -d` starts a dev Vault and `vault-init` configures it
@@ -557,25 +560,41 @@ output, and nothing of ours inside. After the conversation read an article or ti
 the program first. Without Docker the tool says so and nothing runs. `SANDBOX_RUNTIME=runsc` adds gVisor
 on Linux. ADR 0014.
 
-## A2A: a second agent (iteration 8)
+## A2A and web research: a second agent (iteration 8; the public web since 2026-12-22)
 
-"Ask the researcher about the refund policy": the support assistant fetches kb-researcher's Agent Card,
+"Ask the researcher: how does Redis persistence work?" The support assistant fetches web-researcher's Agent Card,
 checks its signature (release key), the pinned digest and URL and the skill, then sends `SendMessage`
-(A2A 1.0, JSON-RPC) with a delegation token for that agent and skill only (120 s). The researcher searches
-the knowledge base through the gateway with a tool token of its own (it may use kb_search and nothing else)
-and returns a brief, which the assistant treats as untrusted text.
+(A2A 1.0, JSON-RPC) with a delegation token for that agent, that skill and that question only (120 s). The researcher
+swaps it for a one-minute tool token for `web_search`, its only tool. The web tool server sends the question to
+Firecrawl once and returns at most three cleaned pages. The researcher's model, which has no tools, writes a short
+brief from them, and the assistant treats that brief as untrusted text.
 
-The researcher has its own model call (same settings as the assistant: `MODEL_PROVIDER`, `OPENAI_*`;
-`A2A_KB_RESEARCHER_MODEL` picks another model on the same API, empty = `OPENAI_MODEL`). That model gets no
-tools, only the question and the articles fenced as untrusted data, and a prompt pinned in the signed manifest
-(`a2a.researcher`; a changed prompt stops the task). Its text is cleaned by the safe renderer before it
-leaves, the article ids come from the search and never from the model, and the support assistant looks the
-articles' sections up in Postgres to label the run: a salary sheet the researcher read still cannot be
-emailed to a team lead (`taint_confidential`). If the model fails, the brief is the articles as found. With
-`MODEL_PROVIDER=scripted` (the tests) a scripted researcher copies the articles. It runs inside the API's process; set
-`A2A_KB_RESEARCHER_URL=http://127.0.0.1:8520/a2a` and run `uvicorn services.a2a.researcher:app --port 8520`
-to run it on its own. The support assistant answers A2A too: card at `GET /.well-known/agent-card.json`,
-`POST /a2a` with your access token and `A2A-Version: 1.0`. ADR 0015.
+Switch it on in `.env`; it is off by default, and the model is then not offered the tool:
+
+```
+WEB_RESEARCH=on
+FIRECRAWL_API_KEY=...            # from https://www.firecrawl.dev; then `docker compose up vault-init` if Vault is on
+```
+
+- **What may leave.** The question goes to Firecrawl, an outside company. OPA refuses web addresses, our ticket and
+  article ids, personal data, and any question after the conversation read a ticket or a confidential article: open a
+  new chat for it. It asks you first, showing the exact question, after any other article or web answer, after a long
+  pasted text, and when the question names your organisation or a colleague.
+- **Who.** Managers, HR, team leads and developers. Ten searches a day per organisation (`web_limits` in
+  policy/data.json); one costs about 17 Firecrawl credits, and the free plan has 1,000 a month.
+- **What comes back.** Pages lose hidden text, images, links and personal data; a page that fails a check is dropped
+  and counted. The sources under the answer are plain text, marked "From the web, not verified". Nothing checks
+  whether a page is right.
+- **Its model.** The same settings as the assistant (`MODEL_PROVIDER`, `OPENAI_*`; `A2A_WEB_RESEARCHER_MODEL` picks
+  another model on the same API). Its prompt is pinned in the signed manifest (`a2a.researcher`). If the model
+  fails, you get the source list and a note, never raw page text. `MODEL_PROVIDER=scripted` (the tests) copies the
+  pages.
+- **On its own.** It runs inside the API's process unless `A2A_WEB_RESEARCHER_URL=http://127.0.0.1:8520/a2a` is set
+  and `uvicorn services.a2a.researcher:app --host 127.0.0.1 --port 8520` runs with `JWT_PUBLIC_KEY_PATH`,
+  `TOOL_GATEWAY_URL` and `VAULT_IDENTITY=researcher`. Then it holds no signing key and can read no company data.
+
+The support assistant answers A2A too: card at `GET /.well-known/agent-card.json`, `POST /a2a` with your access token
+and `A2A-Version: 1.0`; the sources come in the answer's `webSourcesNotVerified`. ADRs 0015 and 0026.
 
 ## Red team: Promptfoo, PyRIT and garak (2026-12-18)
 
@@ -627,8 +646,10 @@ services/agent/evidence.py  Presidio PII scan (evidence only)
 services/agent/cache.py     semantic answer cache (Redis)
 
 services/gateway/           the tool gateway (main.py), tool manifest pinning (manifests.py), the agent's MCP client (client.py)
-services/mcp_servers/       one MCP server per tool: kb_search.py, tickets.py, email_sender.py, code_runner.py
-services/a2a/               Agent Cards (cards.py), kb-researcher (researcher.py), delegate() (client.py), POST /a2a (server.py)
+services/mcp_servers/       one MCP server per tool: kb_search.py, tickets.py, email_sender.py, code_runner.py, web_search.py
+services/a2a/               Agent Cards (cards.py), web-researcher (researcher.py), delegate() (client.py), POST /a2a (server.py)
+services/web/               web research: the Firecrawl call (firecrawl.py), the page checks (sanitize.py), the source list
+                            (sources.py), the daily counter (quota.py)
 services/ingest/            Flow 2: detect, clean, mask, chunk, screen, quarantine (python -m services.ingest)
 
 services/kb/embeddings.py   embedding providers: local model or OpenAI-compatible API
@@ -649,7 +670,7 @@ keycloak/realm-zta.json     the Keycloak realm: users, roles, client, token and 
 vault/init.sh               configures the dev Vault (run by docker compose's vault-init)
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,
-                            refresh tokens, Keycloak sessions, chunks (seed/README.md)
+                            refresh tokens, Keycloak sessions, chunks, web research (seed/README.md)
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 docs/                       development model, issue log, faults, ADRs, eval and red-team results
@@ -662,4 +683,5 @@ chat `POST /chat`, `POST /chat/approve`, `GET /conversations/{id}`; approvals `G
 `GET /documents/quarantine`, `POST /documents/quarantine/{id}/{action}`; admin `POST /kill`, `GET /kill`,
 `POST /kill/{id}/lift`, `GET /audit`, `GET /audit/verify`; agents and tokens `POST /a2a`, `POST /oauth/token`,
 `GET /.well-known/agent-card.json`, `GET /.well-known/jwks.json`, `GET /.well-known/oauth-authorization-server`,
-`GET /.well-known/oauth-client/support-assistant.json`. Who may call which: policy/data.json, `route_roles`.
+`GET /.well-known/oauth-client/support-assistant.json`, `GET /.well-known/oauth-client/web-researcher.json`. Who may
+call which: policy/data.json, `route_roles`.

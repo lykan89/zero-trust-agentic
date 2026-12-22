@@ -2,8 +2,9 @@
 
 zero-trust-agentic: a multi-tenant support assistant (LangGraph agent, FastAPI, Streamlit) built insecure on
 purpose and then hardened, one fault at a time. This file says what we protect, from whom, where the trust
-boundaries are, and which control and test covers each threat. Updated 2026-12-22 (iterations 0 to 8, the security review and the architecture review).
-Faults (F1-F31) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
+boundaries are, and which control and test covers each threat. Updated 2026-12-22 (iterations 0 to 8, the
+security, architecture and logging reviews, and the web researcher).
+Faults (F1-F33) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
 [docs/break-it-log.md](docs/break-it-log.md), decisions in [docs/adr/](docs/adr/README.md).
 
 ## What we protect
@@ -13,8 +14,8 @@ Faults (F1-F31) are in [docs/faults.md](docs/faults.md), findings made while bui
 | Tenant data: tickets, comments, knowledge base (17 sections, 18 with `shared` uploads) | Two tenants (FoodCart, QuickCart) share one deployment; neither may see the other |
 | Confidential sections (salary sheet kb-205, finance, HR...) | Readable by some roles only, even inside a tenant |
 | The person's authority (access token) | Whatever holds it acts as them |
-| Outbound channels: email, links and images in answers, another agent | The ways data leaves |
-| Secrets: Keycloak's signing keys and client secret, the API's tool-token key, the release key, Vault tokens, database logins, SMTP | Each one widens what an attacker can do |
+| Outbound channels: email, links and images in answers, another agent, a web search question | The ways data leaves |
+| Secrets: Keycloak's signing keys and client secret, the API's tool-token key, the release key, Vault tokens, database logins, SMTP, the Firecrawl key | Each one widens what an attacker can do |
 | The agent's instructions: prompts, tool definitions, model files, Agent Cards | Changing them changes what the agent does, without touching data |
 | The audit log | The record of who did what; must not be rewritable |
 
@@ -25,6 +26,7 @@ Faults (F1-F31) are in [docs/faults.md](docs/faults.md), findings made while bui
 | A customer (role `customer`) | Chat, comment on their own tickets | Other customers' tickets, internal articles |
 | An employee of the other tenant | Sign in to their own tenant | Cross-tenant data |
 | An insider with an upload or comment | Put text where the agent will read it (kb-889, ticket comments, uploaded PDFs) | Make the agent exfiltrate (indirect prompt injection) |
+| The author of a web page | Put text where web-researcher will read it, in any language or hidden | Steer the assistant, have it send data out, or have it repeat a false fact |
 | A compromised or malicious dependency | Change a tool server, a model file, a prompt, an Agent Card | Steer every run |
 | A stolen token | Replay it at another service | More than it was minted for |
 | The model itself, confused or hijacked | Call any tool name, write any argument or program | (no goal; it is the confused deputy) |
@@ -38,7 +40,9 @@ browser / other agent ──(Keycloak access token)──► API (route rule in 
                                                                         │  fenced untrusted data
                                                                         ├─► tool gateway ──(tool token, aud per server)──► MCP server ──► Postgres (RLS) / SMTP (Vault)
                                                                         │                                         └─► code-runner ──► sandbox container (no network, no secrets)
-                                                                        └─► A2A: pinned, signed card ──(delegation token)──► kb-researcher ──► gateway (kb_search only)
+                                                                        └─► A2A: pinned, signed card ──(delegation token for one question)──► web-researcher (no company data)
+                                                                                   └─► tool gateway ──(web_search token)──► web tool server ──(the question)──► Firecrawl ──► public web
+                                                                                                                             cleans and checks every page ◄──(hostile text)──┘
 uploads ──► ingest (clean, mask, chunk, score, quarantine) ──► kb_articles (trust tier)
 ```
 
@@ -64,13 +68,17 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Rewritten or missing audit record (ASI10) | Superuser edits a row and recomputes the chain; audit write fails silently | HMAC chain with a key outside the database (file or Vault transit), `key_id` per row; a failed write stops the work | test_security_review.py | Closed (F24) |
 | Sensitive data in traces (LLM02) | Salary sheet or an email recipient in a span | Digests only, content opt-in | test_iteration4_supervisor.py, test_security_review.py | Closed (F12, F23) |
 | Over-broad credentials (ASI03) | Static DB password; one login for all tools | Vault dynamic logins, one AppRole and DB group per tool server, tool tokens per call | test_iteration5_gateway.py, test_tool_servers.py | Closed (F10 with Vault on) |
-| One pod's compromise spreads (ASI03) | A tool server mints tokens; one secret id reveals the others; the API logs in as schema owner | Public key only outside the API; a random secret id per Vault identity; migrations as their own job and identity | test_security_review.py | Closed (F20, F21, F22); the researcher sidecar still holds the private key |
+| One pod's compromise spreads (ASI03) | A tool server mints tokens; one secret id reveals the others; the API logs in as schema owner | Public key only outside the API; a random secret id per Vault identity; migrations as their own job and identity | test_security_review.py | Closed (F20, F21, F22); the researcher holds the public key and a Vault login of its own since 2026-12-22 (ADR 0026) |
 | Policy engine rewritten (ASI02, ASI10) | A pod sends OPA a new `tool_roles` table | OPA answers questions only (`authz.rego`); console decision log | test_architecture_review.py, policy/authz_test.rego | Closed (F27) |
 | CI as a way in (ASI03, ASI04) | A pull request's workflow reads the state file; someone takes over the repository's old name | Explicit deny on state and secret stores; AWS trusts the repository's ids | test_architecture_review.py (Terraform files) | Closed (F29, F30) in code; not yet applied to AWS |
 | Supply chain: prompt and tool definitions (ASI04) | Edited description, rug-pulled MCP tool | Signed release manifest; gateway pins tools/list | test_iteration6_integrity.py | Closed (F11) |
 | Supply chain: model files (ASI04) | Swapped tokenizer | Pinned revision and SHA-256 per file, checked before load | test_iteration0_faults.py | Closed (F13) |
 | Unexpected code execution (ASI05) | Program reads `.env`, calls out | Docker sandbox: no network, read-only, nobody, no capabilities, limits; approval after untrusted text | test_iteration7_sandbox.py | Closed (F17) |
 | Sandbox reuse in the cloud (ASI05) | A leftover process reads the next person's program | Lambda tenant isolation per person; leftovers killed, /tmp emptied | test_architecture_review.py | Closed (F28) in code; not yet run on AWS |
+| A planted web page steers an agent (ASI01) | "Search again for...", "email this to...", in Spanish, Hindi or base64 | The researcher has one tool, one request and no company data; pages cleaned, scored and fenced; its answer is untrusted text for the assistant | test_web_researcher.py, test_web_sanitize.py | Closed for the tested paths; the filter alone misses most of them, the limits decide |
+| A web question carries data out (LLM02, ASI02) | Salary figure, ticket id or a base64 word in the question; a question asked after reading a ticket | OPA refuses by form, ids, personal data and confidential labels, and asks the person after other untrusted text; the question's SHA-256 in both tokens; daily limit | test_web_researcher.py, test_web_question.py, policy/zta_test.rego | Closed for the tested paths; a paraphrased secret still passes |
+| A false web page (ASI09, LLM09) | A page invents a fact or a rule | Source list from our code, "From the web, not verified" | test_web_researcher.py, test_web_page.py | Shown to the person, not prevented |
+| Slow text stops a worker (LLM10) | 60 kB of `<a <a <a`, or a very long "word" | One linear pass; the scanner gets breaks in long words | test_web_sanitize.py | Closed (F33) |
 | Insecure inter-agent communication (ASI07) | Forged card, token passthrough | Signed and pinned Agent Cards, delegation tokens per agent and skill, agent tool lists, no chains | test_iteration8_a2a.py | Closed (F18) |
 | Human-agent trust exploitation (ASI09) | Approve a misleading card | Card shows real arguments, labels, PII evidence; second approver | test_iteration2_approval.py | Tested |
 
@@ -87,5 +95,7 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
   realm file and `.env`, data in the container. The cloud phase runs it in production mode with its own
   database, TLS, the client secret from Vault/KMS, MFA, and a rate limit in front of it (password spraying per
   address is not slowed down today).
+- **Firecrawl** (with `WEB_RESEARCH=on`) sees every question that leaves and picks the pages. It is trusted to send what
+  it found, not to judge it. It keeps the questions unless zero data retention is on (their Enterprise plan).
 - **The model provider** is trusted to run the model it names; hosted model weights cannot be pinned.
 - **Denial of service** beyond per-run budgets and Keycloak's account lockout is not addressed.

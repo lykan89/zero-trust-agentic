@@ -71,5 +71,9 @@ Postgres runs these files on its first start (docker-compose mounts this folder 
 - 018_audit_key.sql: 2026-12-21. `audit_log.key_id` (which HMAC key wrote the row), required; rows from before
   the keyed chain move to `audit_log_unkeyed` (owner only). ADR 0023.
 
-`python -m services.migrate` runs 003 to 018 and records them in `schema_migrations`, so an older database is
+- 019_web_research.sql: 2026-12-22. `web_search_days` (how many web searches an organisation started on a day; no
+  question, no person) and `take_web_search()` (SECURITY DEFINER: counts one more while the day has room, else false);
+  the group roles `zta_web_search` and `zta_researcher`. ADR 0026.
+
+`python -m services.migrate` runs 003 to 019 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

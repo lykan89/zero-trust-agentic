@@ -1,7 +1,7 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-20 (pre-push review: one port plan, docs brought up to date, dead code removed, issue log and
-development model added). Done items are ticked and struck out. Open items are unticked.
+Updated 2026-12-22 (architecture and logging reviews, the web researcher). Done items are ticked and struck out.
+Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
 Approach: build the insecure app, prove each fault with an attack test, add the control, extend, repeat.
@@ -23,17 +23,32 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
   docs/logging-standard.md) and the web researcher (F33, ADR 0026).
-- **NEXT STEP:** re-sign the release manifest on the PC for the new ports (`python -m services.integrity sign`,
-  then `pytest tests/attacks/test_iteration8_a2a.py tests/attacks/test_iteration8_researcher_model.py`), then the
-  cloud phase, once the git repository exists (see "Finish" below). Without the cloud: the
-  smaller backlog below.
+- **NEXT STEP:** on the PC, for the web researcher: follow "Web researcher" below (settings, Vault, migration,
+  re-sign), then the cloud phase (see "Finish" below). Without the cloud: the smaller backlog below.
 - Faults closed: all, F1 to F33 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
   THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-22, cloud container): PENDING for this branch (password spraying per
-  address), 2 skipped (one needs the release private key, one needs DeepEval's own venv). Policy unit tests
+- Last full test run (2026-12-22, cloud container, architecture and logging reviews and the web researcher together;
+  Docker services up, Vault on, Keycloak, sandbox image, real embedding model, helm, a throwaway release key): 991
+  tests: 989 passed, 1 expected failure (password spraying per address), 1 skipped (needs DeepEval's own venv). The
+  committed manifest still needs the re-sign on the PC ("Web researcher" below). Policy unit tests
   (`docker compose run --rm opa test /policy -v`): 65 passed.
+
+## Web researcher (built 2026-12-22, ADR 0026; off by default)
+
+- [x] ~~kb-researcher becomes web-researcher: one question to the public web through Firecrawl, no company data~~
+- [x] ~~OPA rules for what may leave, the question's SHA-256 in both tokens, ten searches a day per organisation~~
+- [x] ~~Page checks before a model reads anything; sources from our code, shown as "not verified"~~
+- [x] ~~Its own token exchange and Vault identity: the researcher no longer holds the signing key (open since F20)~~
+- [x] ~~Chart and Terraform, switched off; HR and team leads can answer their own approval cards (B-52); F33~~
+- [ ] On the PC: in `.env` rename `A2A_KB_RESEARCHER_URL` and `_MODEL` to `A2A_WEB_RESEARCHER_*`, add
+      `VAULT_SECRET_ID_WEB` and `VAULT_SECRET_ID_RESEARCHER` (.env.example); `docker compose up vault-init`;
+      `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`
+- [ ] A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search: so far only the fake server was asked
+- [ ] First run on AWS with `enable_web_research = true`
+- [ ] Ideas from the review: a poisoned web lab, an alert when one conversation collects many refusals
+
 ## Architecture review fixes (topics 1 to 5 done 2026-12-22)
 
 - [x] ~~F27: OPA refuses writes (`--authorization=basic`, policy/authz.rego); decision log on in the chart, contents
@@ -194,11 +209,11 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 ## Iteration 8: A2A and more agents (done 2026-12-17)
 
 - [x] ~~Support agent as an A2A server with a signed Agent Card (`POST /a2a`, `GET /.well-known/agent-card.json`)~~
-- [x] ~~Second agent (kb-researcher) it delegates to, with a delegation token per agent and skill (120 s); OPA
-      agent_tools and delegations (no chains)~~
+- [x] ~~Second agent (kb-researcher, since 2026-12-22 web-researcher) it delegates to, with a delegation token per
+      agent and skill (120 s); OPA agent_tools and delegations (no chains)~~
 - [x] ~~Agent Card pinning and ASI07 attack tests (closes F18)~~
 - [x] ~~A model-backed researcher (2026-12-17): its own model call through the provider-agnostic settings
-      (`A2A_KB_RESEARCHER_MODEL` optional), no tools, pinned prompt `a2a.researcher`, safe renderer on its text,
+      (`A2A_WEB_RESEARCHER_MODEL` optional), no tools, pinned prompt `a2a.researcher`, safe renderer on its text,
       article ids from the search; the articles it read now label the run (Postgres lookup), so write-down is
       still refused. New release key 06226ad312cbcd11 (the old private key was lost). Tests:
       tests/attacks/test_iteration8_researcher_model.py (11)~~
@@ -269,8 +284,6 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       the removed Redis limiter and services/mcp_tools/ fixed; dead and duplicate code removed; four settings
       added to the startup check; change history taken out of code comments; docs/issue-log.md and
       docs/development-model.md added; local-only files moved to `.local/`~~
-- [ ] Re-sign the release manifest on the PC for the new port plan (`python -m services.integrity sign`): the
-      two Agent Cards carry the API's and the researcher's URLs
 
 ## Finish: cloud, CI and proof (from the build guide, weeks 3 and 4)
 

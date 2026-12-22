@@ -57,7 +57,12 @@ on and fail with it off.
 - test_iteration8_a2a.py: F18 (ASI07). Impostor or forged Agent Cards, a widened skill or URL, a token used at the
   wrong agent, and delegation chains are refused.
 - test_iteration8_researcher_model.py: the researcher's own model gets no tools and a pinned prompt; a hijacked brief
-  loses images and foreign links, and the articles it read still label the run.
+  loses images, links and invented sources, and its answer labels the run as untrusted.
+- test_web_researcher.py (2026-12-22, ADR 0026): the design's attack table against a fake Firecrawl
+  (tests/fake_firecrawl.py). Data in a question never leaves; a hostile page causes no second request, no email and no
+  tool call; the researcher gets a token for nothing else and signs none; the daily limit and the kill switch stop it
+  before anything is sent. The checks themselves: tests/test_web_question.py, test_web_sanitize.py (F33).
+- test_web_researcher_chart.py: the same separation in the rendered chart and the Terraform files.
 - test_ingest_poisoning.py: Flow 2. A poisoned upload (white, tiny, off-page and camouflaged text, a visible
   instruction): no hidden text reaches a chunk, the instruction is held in quarantine, every stored chunk carries
   its trust tier, and the ingest login can write nothing else.

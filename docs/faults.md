@@ -39,6 +39,20 @@ ASI id fits.
 | F30 | The CI plan role can read every secret | A workflow on a pull request takes the read-only role and reads the session state: Vault root token, token signing key, all passwords | **Closed 2026-12-22** (Explicit deny on the session state object, KMS decrypt, Secrets Manager and SSM parameters; ADR 0024) | cloud | ASI03 |
 | F31 | Sign-in codes may go to any page of the site | The Keycloak client accepted `/*`: any path on the address could receive the code | **Closed 2026-12-22** (One exact return address, locally and in the cloud; ADR 0024) | 1 | ASI03 |
 | F32 | Logs hold secrets and personal data the code never meant to log | A marked Vault token, sign-in code, email and chat message sent through the app come back out of the traces, the consoles and OPA's decision log; standalone services log no refusals at all | **Closed 2026-12-22** (services/log_privacy.py in front of every exporter, no headers, keyed digests, pseudonyms, masks for OPA, Vault and WAF, four more audit events; docs/logging-standard.md; ADR 0025) | 9 | LLM02, ASI10 |
+| F33 | Hostile text can keep a worker busy for minutes | 60 kB of `<a <a <a` in an upload kept the hidden-text cleaner busy for 14 seconds; 8,000 characters of `[](` without a space kept Presidio busy for 7, and four times the text takes sixteen times as long | **Closed 2026-12-22** (Hidden elements are found in one pass over the text; the scanner gets a copy with breaks in words of 200 or more characters; ADR 0026) | Flow 2 | LLM10 |
+
+## Web researcher (2026-12-22)
+
+ADR 0026. Not a fault of its own: kb-researcher became web-researcher, and its attack table was written before the
+code. Tests: tests/attacks/test_web_researcher.py (58), test_web_researcher_chart.py (7), tests/test_web_question.py
+(50), test_web_sanitize.py (145), test_web_page.py, and the web rules in policy/zta_test.rego.
+
+- The filter that scores injected text missed 8 of 12 web-style attacks, so the tests let attacks through on purpose
+  and check that they achieve nothing: no second request, no email, no tool call, nothing stored.
+- The four processes (web tool server, gateway, researcher, API) also ran apart from each other, each with only the
+  settings the chart gives it. The researcher does not start with the API's powers.
+- F33 was found while measuring the cleaner on hostile pages. Uploads used the same code, so it was open there too.
+- Not tried: a real Firecrawl account, and AWS.
 
 ## Architecture review (2026-12-22)
 
@@ -345,7 +359,7 @@ Added 2026-12-15 (review against current AI trends). Every ASI risk, and where t
 
 | ASI id | Risk | Faults | Status |
 | --- | --- | --- | --- |
-| ASI01 | Agent Goal Hijacking | F6, F7 | F6 and F7 closed and tested (iteration 3: taint labels, safe renderer, plan mode) |
+| ASI01 | Agent Goal Hijacking | F6, F7 | F6 and F7 closed and tested (iteration 3: taint labels, safe renderer, plan mode); web pages since ADR 0026 |
 | ASI02 | Tool Misuse and Exploitation | F2, F5 | F2 and F5 closed and tested; since iteration 5 every tool call also passes the tool gateway (one-tool, one-minute token, OPA) |
 | ASI03 | Identity and Privilege Abuse | F1-F4, F10, F14, F15, F16, F19 | All closed and tested: F1-F4 (iteration 1), F15 (iteration 2), F16 (route rules), F10 (Vault, iteration 5; one AppRole and database group per tool server since 2026-12-17), F14 (Redis sign-in limits, 2026-12-17; Keycloak lockout since 2026-12-18), F19 (refresh token rotation and reuse detection, 2026-12-17); tool tokens are downscoped per call and per server |
 | ASI04 | Agentic Supply Chain | F11, F13 | Closed and tested (iteration 6): one signed release manifest pins prompts, tool definitions, each server's tools/list, model files and Agent Cards |
