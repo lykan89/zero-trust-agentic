@@ -46,6 +46,14 @@ test_the_decision_log_leaves_out_arguments_and_recipient if {
 	log.mask == {"/input/args", "/result/reason", "/input/context/recipient"} with input as event
 }
 
+test_the_decision_log_leaves_out_a_web_question if {
+	event := {"input": {"tool": "research", "args": {"question": "q"}, "context": {"web": {"names": ["alice"]}}}}
+	log.mask == {"/input/args", "/result/reason", "/input/context/web"} with input as event
+
+	# what the web tool server asks (zta/web_question): the question and a reason that may repeat part of it
+	log.mask == {"/input/args", "/result/reason"} with input as {"input": {"args": {"question": "q"}}}
+}
+
 test_the_decision_log_keeps_everything_else if {
 	log.mask == set() with input as {"input": {"method": "GET", "path": "/tickets", "role": "hr"}}
 }

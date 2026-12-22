@@ -164,8 +164,8 @@ def delegations(agent: str) -> list[str]:
 
 
 def agent_tools(agent: str) -> list[str]:
-    """The tools this agent may call for anyone (iteration 8): the support assistant all of them, kb-researcher
-    only kb_search. No answer from OPA: none."""
+    """The tools this agent may call for anyone (iteration 8): the support assistant all of its own, web-researcher
+    only web_search. No answer from OPA: none."""
     try:
         return [str(t) for t in (table("agent_tools") or {}).get(agent, [])]
     except PolicyUnavailable:
@@ -258,6 +258,30 @@ def gateway(*, method: str, name: str, role: str, tenant: str, scope: list[str],
     except (KeyError, TypeError) as exc:
         return Decision("deny", "policy_unavailable", f"The policy engine gave an unexpected answer: {exc}.")
     return decision if decision.verdict == "allow" else Decision("deny", decision.rule, decision.reason)
+
+
+# ---------------------------------------------------------------- web research (ADR 0025)
+
+def web_question(question: str) -> Decision:
+    """May this text go to the public web at all? The rules that need no labels (form, our ids, personal data by its
+    shape), for the web tool server, which asks right before it sends. Fails closed."""
+    try:
+        d = query("zta/web_question", {"args": {"question": question}})
+        decision = Decision(d["verdict"], str(d["rule"]), str(d["reason"]))
+    except PolicyUnavailable as exc:
+        return Decision("deny", "policy_unavailable", f"{exc} Nothing is sent until it is back.")
+    except (KeyError, TypeError) as exc:
+        return Decision("deny", "policy_unavailable", f"The policy engine gave an unexpected answer: {exc}.")
+    return decision if decision.verdict == "allow" else Decision("deny", decision.rule, decision.reason)
+
+
+def agent_only_tools() -> dict[str, str]:
+    """Tools that belong to an agent and to no role, each with the tool whose roles count for it (web_search:
+    research). No answer from OPA: none."""
+    try:
+        return {str(k): str(v) for k, v in table("agent_only_tools").items()}
+    except (PolicyUnavailable, AttributeError):
+        return {}
 
 
 def health() -> bool:

@@ -9,7 +9,7 @@ be reached.
 | `zta.rego` | The rules: `route` and `routes_for` (one HTTP request), `tools_for`, `decision` (one tool call), `may_approve` (who may answer an approval) |
 | `data.json` | The tables the rules read: public routes and roles per route, tools per role, approvals, second approvers, email domains, confidential sections, link hosts |
 | `authz.rego` | Who may ask OPA what: questions, the policy list and health. Everything else, writes included, is refused |
-| `log_mask.rego` | What the decision log leaves out: tool arguments, the recipient, the reason |
+| `log_mask.rego` | What the decision log leaves out: tool arguments, the recipient, names found in a web question, the reason |
 | `zta_test.rego`, `authz_test.rego` | Unit tests for the rules |
 
 ## The questions the app asks
@@ -23,7 +23,9 @@ be reached.
 - `POST /v1/data/zta/decision` with `{"tenant", "role", "user", "tool", "args", "context"}` ->
   `{"verdict": "allow" | "deny" | "approve", "rule", "reason", "approvers"}`. `context` carries the
   taint labels (iteration 3): `untrusted`, `sensitive` (confidential items read, with their readers),
-  `recipient` (`named_by_user`, `user`, `role`).
+  `recipient` (`named_by_user`, `user`, `role`), `web` (what is in a question for the public web).
+- `POST /v1/data/zta/web_question` with `{"args": {"question"}}` -> `{"verdict": "allow" | "deny", "rule", "reason"}`: may this text go to
+  the public web at all? Asked by the web tool server right before it sends (docs/adr/0025).
 - `POST /v1/data/zta/may_approve` with `{"approver": {...}, "request": {"requested_by", "tenant", "stage"}}` -> true or false
 
 For send_email the rules are checked in this order, and the first that matches decides:
@@ -31,6 +33,16 @@ For send_email the rules are checked in this order, and the first that matches d
 organisation's hosts), `taint_recipient` (after reading documents, only people the user named),
 `taint_confidential` (the recipient may read every confidential item read), then `approve` with the
 approvers (`requester`, plus `tl` for a developer).
+
+For research (one question for the public web) the order is: `web_question_form` (plain words, at most 200
+characters, no address, no search operator, no word over 40 characters), `web_question_ids` (our ticket numbers and
+article ids), `web_question_pii`, `taint_web_confidential` (the run read something confidential): these refuse, and no
+approval can change that. Then the person is asked: `web_after_untrusted`, `web_pasted_text`, `web_names`,
+`web_unscanned`. Otherwise `web_question` allows it. The limits and patterns are in `web_limits`. `context.web` carries
+the facts (`pii`, `scanned`, `names`, `longest_message`); a missing fact counts as not checked.
+
+`agent_only_tools` names a tool that belongs to an agent and to no role (`web_search`), with the tool whose roles
+count for it (`research`). It is never in `tools_for`, so no person's model is offered it.
 
 ## Change a rule
 

@@ -8,6 +8,7 @@
       "run_python": ["manager", "tl", "developer"],
       "research": ["manager", "hr", "tl", "developer"]
     },
+    "agent_only_tools": {"web_search": "research"},
     "needs_approval": ["send_email"],
     "second_approver": {"developer": "tl"},
     "tenant_email_domains": {"foodcart": "foodcart.test", "quickcart": "quickcart.test"},
@@ -22,7 +23,7 @@
       "GET /auth/me": ["manager", "hr", "tl", "developer", "customer", "admin"],
       "POST /chat": ["manager", "hr", "tl", "developer", "customer", "admin"],
       "GET /conversations/{conversation_id}": ["manager", "hr", "tl", "developer", "customer", "admin"],
-      "POST /chat/approve": ["manager", "developer"],
+      "POST /chat/approve": ["manager", "hr", "tl", "developer"],
       "GET /approvals": ["tl"],
       "POST /approvals/{approval_id}": ["tl"],
       "GET /tickets": ["manager", "tl", "developer", "customer"],
@@ -85,14 +86,27 @@
     "ingest_reviewers": ["manager"],
     "ingest_mask_entities": ["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE", "US_SSN", "US_BANK_NUMBER", "IN_AADHAAR", "IN_PAN"],
     "python_limits": {"max_code": 10000},
+    "web_limits": {
+      "max_question": 200,
+      "max_word": 40,
+      "max_pasted": 300,
+      "daily_searches": 10,
+      "refused_pii": ["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE", "US_BANK_NUMBER", "IN_AADHAAR", "IN_PAN", "US_SSN"],
+      "patterns": {
+        "address": ["(?i)\\b[a-z][a-z0-9+.-]*://", "(?i)\\bwww\\.", "(?i)\\b[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,24}/\\S"],
+        "operator": ["(?i)(^|\\s)[-+]?(site|inurl|allinurl|intitle|allintitle|intext|allintext|filetype|ext|related|cache|link|before|after):\\S"],
+        "our_ids": ["(?i)\\b(fc|qc)\\W{0,2}\\d+", "(?i)\\bkb\\W{0,2}\\d{1,4}\\b"],
+        "email": ["(?i)[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}"]
+      }
+    },
     "agent_tools": {
       "support-assistant": ["kb_search", "ticket_read", "send_email", "run_python"],
       "external-client": ["kb_search", "ticket_read"],
-      "kb-researcher": ["kb_search"]
+      "web-researcher": ["web_search"]
     },
     "delegations": {
-      "support-assistant": ["kb-researcher"],
-      "kb-researcher": []
+      "support-assistant": ["web-researcher"],
+      "web-researcher": []
     }
   }
 }

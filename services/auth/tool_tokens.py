@@ -95,7 +95,9 @@ def _trusted_client(client_id: str) -> None:
 def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, tool: str,
          approval: str | None = None, args_sha256: str | None = None,
          client_id: str | None = None) -> tuple[str, dict]:
-    if tool not in policy.tools_for(role):  # downscoping: never a tool the role does not have
+    # Downscoping: never a tool the role does not have. For a tool that belongs to an agent and to no role, the role
+    # must have the tool a person starts that agent with (web_search: research).
+    if policy.agent_only_tools().get(tool, tool) not in policy.tools_for(role):
         raise ExchangeRefused("invalid_scope", f"Your role ({role}) may not use {tool}.")
     if tool not in policy.agent_tools(agent_id):  # iteration 8: nor one the agent does not have
         raise ExchangeRefused("invalid_scope", f"The agent {agent_id} may not use {tool}.")

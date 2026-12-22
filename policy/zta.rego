@@ -9,6 +9,7 @@
 #   context.untrusted          true once any tool result (article or ticket text) is in the run
 #   context.sensitive          confidential items read: [{id, space, readers: [roles], customer}]
 #   context.recipient          for send_email: {named_by_user, user, role} of the "to" address
+#   context.web                for research: what is in the question, {pii: [kinds], scanned, names, longest_message}
 #
 # Rules are checked in order: the first one that matches decides. Anything unmatched is denied.
 #
@@ -77,6 +78,8 @@ decision := deny("unknown_tool", sprintf(
 	input.tool == "send_email"
 } else := python if {
 	input.tool == "run_python"
+} else := research if {
+	input.tool == "research"
 } else := allow("role_tools", sprintf("Your role (%s) may use %s.", [input.role, input.tool]))
 
 tool_list := concat(", ", tools_for) if count(tools_for) > 0
@@ -292,7 +295,104 @@ python := deny("python_size", sprintf(
 	untrusted
 } else := allow("python_sandbox", "Runs in the sandbox: no network, no files, no secrets, 10 seconds.")
 
+# ------------------------------------------------------------------ research: a question for the public web (ADR 0025)
+
+# The question goes to Firecrawl, an outside company, and to the web sites it reads. So this is about what may leave:
+# first what never may, whoever says yes, then what the person must see before it goes. The web tool server asks the
+# first three rules again (web_question below) about the text it is about to send.
+web_text := object.get(object.get(input, "args", {}), "question", null)
+
+web_form_ok if {
+	is_string(web_text)
+	trim_space(web_text) != ""
+	count(web_text) <= t.web_limits.max_question
+	not web_matches("address")
+	not web_matches("operator")
+	not regex.match(sprintf(`\S{%d,}`, [t.web_limits.max_word + 1]), web_text)
+}
+
+web_matches(name) if {
+	some pattern in t.web_limits.patterns[name]
+	regex.match(pattern, web_text)
+}
+
+web_facts := object.get(ctx, "web", {})
+
+web_pii contains kind if {
+	some kind in object.get(web_facts, "pii", [])
+	kind in t.web_limits.refused_pii
+}
+
+web_pii contains "EMAIL_ADDRESS" if web_matches("email")
+
+web_refused := deny("web_question_form", sprintf(
+	"A web question is plain words: at most %d characters, no web address, no search operator such as site:, and no word longer than %d characters.",
+	[t.web_limits.max_question, t.web_limits.max_word],
+)) if {
+	not web_form_ok
+} else := deny("web_question_ids", "A ticket number or an article id may not leave the organisation. Ask without it.") if {
+	web_matches("our_ids")
+} else := deny("web_question_pii", sprintf(
+	"The question contains personal data (%s), which may not leave the organisation.",
+	[concat(", ", sort(web_pii))],
+)) if {
+	count(web_pii) > 0
+}
+
+# No approval can make up for this one: a person cannot see what a harmless looking question gives away.
+web_confidential if count(object.get(ctx, "sensitive", [])) > 0
+
+web_names := object.get(web_facts, "names", [])
+
+web_ask["web_after_untrusted"] := "This conversation read documents, tickets or web pages, so the question may follow an instruction planted in them." if {
+	untrusted
+}
+
+web_ask["web_pasted_text"] := "You pasted a long text, and the question may repeat part of it." if {
+	object.get(web_facts, "longest_message", 0) > t.web_limits.max_pasted
+}
+
+web_ask["web_names"] := sprintf("It names your organisation or someone in it (%s).", [concat(", ", sort(web_names))]) if {
+	count(web_names) > 0
+}
+
+web_ask["web_unscanned"] := "It could not be checked for personal data." if {
+	not object.get(web_facts, "scanned", false) == true
+}
+
+web_ask_rules := [name |
+	some name in ["web_after_untrusted", "web_pasted_text", "web_names", "web_unscanned"]
+	web_ask[name]
+]
+
+research := web_refused if {
+	web_refused
+} else := deny("taint_web_confidential", "This conversation read confidential items, so nothing it asks may go to the public web. Start a new conversation for a web question.") if {
+	web_confidential
+} else := {
+	"verdict": "approve", "rule": web_ask_rules[0],
+	"reason": sprintf("This question will be sent to Firecrawl, an outside company. %s", [concat(" ", [web_ask[name] | some name in web_ask_rules])]),
+	"approvers": ["requester"],
+} if {
+	count(web_ask_rules) > 0
+} else := allow("web_question", "An ordinary question for the public web.")
+
+# input = {args: {question}}
+default web_question := {"verdict": "deny", "rule": "web_question_form", "reason": "There is no question.", "approvers": []}
+
+web_question := web_refused if {
+	web_refused
+} else := allow("web_question", "May be sent.") if {
+	web_form_ok
+}
+
 # ------------------------------------------------------------------ tool gateway (iteration 5)
+
+# The roles behind a tool at the gateway. A tool that belongs to an agent (agent_only_tools) is in no role's list, so
+# no person's model is offered it; its roles are those of the tool a person starts that agent with.
+gateway_roles := t.tool_roles[input.name]
+
+gateway_roles := t.tool_roles[t.agent_only_tools[input.name]] if not t.tool_roles[input.name]
 
 # The gateway asks before it forwards a request to the MCP server: POST /v1/data/zta/gateway with
 #   input = {method, name, token: {role, tenant, scope: [..], approval}}
@@ -302,9 +402,9 @@ python := deny("python_size", sprintf(
 gateway := deny("mcp_method", sprintf("The gateway only forwards tools/call, not %s.", [substring(sprintf("%v", [object.get(input, "method", "")]), 0, 64)])) if {
 	object.get(input, "method", "") != "tools/call"
 } else := deny("unknown_tool", sprintf("There is no tool named '%s'.", [substring(sprintf("%v", [object.get(input, "name", "")]), 0, 64)])) if {
-	not t.tool_roles[object.get(input, "name", "")]
+	not gateway_roles
 } else := deny("role_tools", sprintf("Your role (%s) may not use %s.", [input.token.role, input.name])) if {
-	not input.token.role in t.tool_roles[input.name]
+	not input.token.role in gateway_roles
 } else := deny("agent_tools", sprintf("The agent %s may not use %s.", [substring(sprintf("%v", [object.get(input.token, "agent", "")]), 0, 64), input.name])) if {
 	not input.name in object.get(t.agent_tools, object.get(input.token, "agent", ""), [])
 } else := deny("token_scope", sprintf("This tool token is not for %s.", [input.name])) if {

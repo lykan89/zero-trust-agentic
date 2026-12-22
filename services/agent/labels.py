@@ -23,6 +23,8 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 
 from services import db, policy
 
+from . import evidence
+
 # Their results are text other people wrote. run_python (iteration 7): the program may have processed such text,
 # so what it prints counts as untrusted too. research (iteration 8): another agent's answer, built from articles.
 DATA_TOOLS = frozenset({"kb_search", "ticket_read", "summarize", "run_python", "research"})
@@ -134,12 +136,35 @@ def recipient(tenant: str, to: str, trusted_text: str) -> dict:
     return {"named_by_user": named, "user": user, "role": role}
 
 
+def web_facts(tenant: str, question: str, messages: list[BaseMessage]) -> dict:
+    """What a question for the public web contains, for the policy (rules web_*): kinds of personal data, whether
+    that could be checked, names of this organisation and its people, and the person's longest message (a long one is
+    text they pasted, and the question may repeat it)."""
+    pii = evidence.scan(question)
+    text = question.lower()
+    names = [tenant] if tenant.lower() in re.sub(r"[\W_]", "", text) else []
+    for username, display_name in db.app_rows("SELECT username, display_name FROM app_users WHERE tenant = %s "
+                                              "ORDER BY username", (tenant,)):
+        if any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text)
+               for n in {username.lower(), display_name.lower(), display_name.split()[0].lower()}):
+            names.append(username)
+    return {"pii": sorted(pii["found"]), "scanned": pii["available"], "names": names,
+            "longest_message": max((len(str(m.content)) for m in messages if isinstance(m, HumanMessage)), default=0)}
+
+
+def _sensitive(messages: list[BaseMessage]) -> list[dict]:
+    return [{"id": d["id"], "space": d["space"], "readers": d["readers"], "customer": d["customer"]}
+            for d in data_read(messages) if d["sensitive"]]
+
+
 def context_for(tenant: str, call: dict, messages: list[BaseMessage]) -> dict:
     """The labels policy.decide() needs for one tool call in the tool loop (react mode): conservative,
     the whole run so far counts."""
     context: dict = {"untrusted": has_untrusted(messages)}
     if call["name"] == "send_email":
-        context["sensitive"] = [{"id": d["id"], "space": d["space"], "readers": d["readers"],
-                                 "customer": d["customer"]} for d in data_read(messages) if d["sensitive"]]
+        context["sensitive"] = _sensitive(messages)
         context["recipient"] = recipient(tenant, call["args"].get("to", ""), user_text(messages))
+    elif call["name"] == "research":
+        context["sensitive"] = _sensitive(messages)
+        context["web"] = web_facts(tenant, str(call["args"].get("question", "")), messages)
     return context
