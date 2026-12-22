@@ -50,7 +50,8 @@ count for it (`research`). It is never in `tools_for`, so no person's model is o
    `route_roles`: a route without an entry is refused to everyone), or `zta.rego` for logic.
 2. `docker compose run --rm opa test /policy -v` runs the unit tests.
 3. OPA reloads the files by itself (`--watch`). On Windows with Docker Desktop, run
-   `docker compose restart opa`, because file changes do not reach the container.
+   `docker compose restart opa`, because file changes do not reach the container. The same goes for a branch switch
+   or a pull that changes this folder; `pytest` stops and says so when OPA holds other rules than these files.
 4. `pytest` checks the app still behaves.
 
 Try a decision by hand:

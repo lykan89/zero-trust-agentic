@@ -1,7 +1,9 @@
 """Small helpers shared by test files (fixtures live in conftest.py)."""
+import json
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -9,7 +11,10 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
+from services import policy
 from services.auth.models import SecurityContext
+
+REPO = Path(__file__).resolve().parents[1]
 
 # seed/004_users.sql: one person per role in each tenant (admin: the platform admin), password "<username>-demo"
 DEMO_USERS = {  # username: (tenant, role)
@@ -60,3 +65,16 @@ class Steps(BaseChatModel):
         else:
             message = AIMessage(content=self.answer(messages) if callable(self.answer) else self.answer)
         return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def policy_differences(folder: Path = REPO / "policy") -> list[str]:
+    """Files in policy/ that the running policy engine does not hold as they are on disk. On Windows it does not notice
+    a changed file, so after a branch switch it goes on deciding by the other branch's rules."""
+    r = policy._client.get("/v1/policies")
+    r.raise_for_status()
+    loaded = {m["id"].rsplit("/", 1)[-1]: m["raw"].replace("\r\n", "\n") for m in r.json()["result"]}
+    on_disk = {p.name: p.read_text(encoding="utf-8") for p in folder.glob("*.rego")}
+    names = {n for n in loaded.keys() | on_disk.keys() if loaded.get(n) != on_disk.get(n)}
+    if policy.query("tables") != json.loads((folder / "data.json").read_text(encoding="utf-8"))["tables"]:
+        names.add("data.json")
+    return sorted(names)

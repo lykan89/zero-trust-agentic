@@ -30,8 +30,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
   THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-22, cloud container, architecture and logging reviews and the web researcher together;
-  Docker services up, Vault on, Keycloak, sandbox image, real embedding model, helm, a throwaway release key): 991
-  tests: 989 passed, 1 expected failure (password spraying per address), 1 skipped (needs DeepEval's own venv). The
+  Docker services up, Vault on, Keycloak, sandbox image, real embedding model, helm, a throwaway release key): 1002
+  tests: 1000 passed, 1 expected failure (password spraying per address), 1 skipped (needs DeepEval's own venv). The
   committed manifest still needs the re-sign on the PC ("Web researcher" below). Policy unit tests
   (`docker compose run --rm opa test /policy -v`): 65 passed.
 
@@ -45,7 +45,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] On the PC: in `.env` rename `A2A_KB_RESEARCHER_URL` and `_MODEL` to `A2A_WEB_RESEARCHER_*`, add
       `VAULT_SECRET_ID_WEB` and `VAULT_SECRET_ID_RESEARCHER` (.env.example); `docker compose up vault-init`;
       `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`
-- [ ] A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search: so far only the fake server was asked
+- [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; three
+      errors found on that first run are fixed (B-53 to B-55)~~
 - [ ] First run on AWS with `enable_web_research = true`
 - [ ] Ideas from the review: a poisoned web lab, an alert when one conversation collects many refusals
 

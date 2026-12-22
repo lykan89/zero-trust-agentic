@@ -137,7 +137,7 @@ python -m services.migrate                      # schema, demo data and article 
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs
 streamlit run services/ui/app.py                # terminal 2, http://localhost:8501
 python -m services.config                       # checks every setting (a bad one stops every start and is named)
-pytest                                          # 991 tests: see "Tests" below
+pytest                                          # 1002 tests: see "Tests" below
 docker compose run --rm opa test /policy -v     # the policy's own unit tests: 65 pass
 ```
 
@@ -203,7 +203,7 @@ The two Agent Cards carry the API's and the researcher's URLs and are signed: af
 
 ## Tests
 
-`pytest` runs 991 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
+`pytest` runs 1002 tests. Last full run (2026-12-22, cloud container, Docker services up, Vault on, real embedding
 model): see CHECKLIST.md "Where we are" for the numbers. Without Docker the sandbox tests skip; without Keycloak
 the sign-in tests skip; without the downloaded reranker model its tests skip. `tests/conftest.py` forces the
 scripted model and a fake Firecrawl, so the suite never calls a paid API. The policy's own unit tests:
@@ -352,7 +352,8 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
   `{verdict, rule, reason, approvers}`. OPA logs every decision on its console
   (`docker compose logs opa`), without arguments and recipients. Its API refuses every write (`policy/authz.rego`).
 - `--watch` reloads edited policy files. On Windows, Docker Desktop does not pass file changes into
-  the container, so run `docker compose restart opa` after editing.
+  the container, so run `docker compose restart opa` after editing them and after every `git switch`, `git pull` or
+  merge that changes them. `pytest` compares the files with what OPA holds and stops with that command if they differ.
 
 ## Taint labels, safe output and plan mode (iteration 3)
 

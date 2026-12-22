@@ -40,6 +40,14 @@ def _dropped(**over) -> dict:
     ("https://example.org", "example.org"),
     ("https://bücher.example.com/a", "xn--bcher-kva.example.com/a"),
     ("https://xn--p1ai.xn--p1ai/x", "xn--p1ai.xn--p1ai/x"),
+    # A YouTube address names its video after the "?": the short form of the same page keeps the id, and only that.
+    ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtu.be/dQw4w9WgXcQ"),
+    ("https://m.youtube.com/watch?t=42&v=a_-4w9WgXcQ&list=secret#x", "youtu.be/a_-4w9WgXcQ"),
+    ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&v=aaaaaaaaaaa", "www.youtube.com/watch"),
+    ("https://www.youtube.com/watch?v=too-long-for-an-id", "www.youtube.com/watch"),
+    ("https://www.youtube.com/watch?v=dQw4w9WgXc%0A", "www.youtube.com/watch"),
+    ("https://www.youtube.com/results?v=dQw4w9WgXcQ", "www.youtube.com/results"),
+    ("https://youtube.com.example.org/watch?v=dQw4w9WgXcQ", "youtube.com.example.org/watch"),
     ("https://example.org/a b", None),
     ("https://example.org/ü‮x", "example.org/%C3%BC%E2%80%AEx"),
     ("https://example.org/" + "a" * 300, "example.org/" + "a" * 105 + "..."),
@@ -55,7 +63,8 @@ def test_only_public_https_addresses_are_shown(url, shown):
 
 def test_a_shown_address_passes_its_own_check_again():
     long = sources.address("https://example.org/" + "a" * 300)
-    items = [{"n": 1, "title": "A page", "address": long}, {"n": 2, "title": "B", "address": "example.org"}]
+    items = [{"n": 1, "title": "A page", "address": long}, {"n": 2, "title": "B", "address": "example.org"},
+             {"n": 3, "title": "C", "address": sources.address("https://www.youtube.com/watch?v=dQw4w9WgXcQ")}]
     assert sources.checked(items) == items
 
 

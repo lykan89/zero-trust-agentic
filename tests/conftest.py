@@ -33,7 +33,7 @@ from services.agent.plan import build_plan_graph
 from services.agent.model import ScriptedChatModel
 from services.kb.index import index_articles
 from tests.fake_firecrawl import FakeFirecrawl
-from tests.helpers import DEMO_PASSWORDS, USER_FOR, Steps, security_context
+from tests.helpers import DEMO_PASSWORDS, USER_FOR, Steps, policy_differences, security_context
 
 # Tests stay offline: spans are created (so the span code runs) but never printed or sent, also when .env has a
 # LOGFIRE_TOKEN: marking setup() as done keeps an imported service from configuring Logfire again.
@@ -49,6 +49,9 @@ def database_up():
         pytest.skip("Postgres is not running: docker compose up -d")
     if not policy.health():
         pytest.skip(f"The policy engine (OPA) is not running at {config.OPA_URL}: docker compose up -d")
+    if stale := policy_differences():
+        pytest.exit(f"The policy engine (OPA) still holds other rules than policy/ ({', '.join(stale)}): "
+                    "docker compose restart opa", returncode=1)
     db.migrate()  # demo users, runtime role and row-level security
     index_articles()  # kb_search needs vectors; the first run downloads the embedding model (~67 MB)
 

@@ -31,7 +31,7 @@ the design may not depend on recognising an attack.
   address, the size, hidden text, links and images, the injection score, personal data. Presidio failing drops the
   page; the upload path carries on in that case.
 - **Sources come from our code**, never from a model: plain text without a link, without what follows a `?`, under
-  the words "From the web, not verified".
+  the words "From the web, not verified". A YouTube video, whose id stands after the `?`, is shown as `youtu.be/<id>`.
 - **Its own identity.** On its own the researcher holds the tokens' public key only and a Vault login that reads kill
   switches and adds audit rows. It swaps its token at `POST /oauth/token` (RFC 8693), which gives it `web_search`
   and nothing else. This closes the gap left open in ADR 0022.

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from services.ingest.cleaning import clean_characters
 
@@ -21,12 +21,15 @@ _HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:
 # Names that never belong to a public web site: reserved for private networks, tests and documentation.
 _NOT_PUBLIC = frozenset({"local", "localhost", "localdomain", "internal", "intranet", "private", "lan", "home", "corp",
                          "arpa", "test", "example", "invalid", "onion", "alt"})
+_YOUTUBE = frozenset({"www.youtube.com", "youtube.com", "m.youtube.com"})
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _CITATION = re.compile(r" ?\[(\d{1,20}(?:\s*[,;\u2013-]\s*\d{1,20})*)\]")
 
 
 def address(url: Any) -> str | None:
     """Host and path of a public https page, to be shown as plain text, or None. Everything after a "?" or "#" is
-    left out: that is where a link carries data. Punycode stays punycode, so a look-alike name looks different."""
+    left out: that is where a link carries data. Punycode stays punycode, so a look-alike name looks different.
+    A YouTube video is named only after the "?", so it is shown in its short form: youtu.be/<id>."""
     if not isinstance(url, str) or not 0 < len(url) <= 2048 or re.search(r"[\s\\\x00-\x20\x7f]", url):
         return None
     try:
@@ -37,6 +40,10 @@ def address(url: Any) -> str | None:
     # The whole network part must be a host name: that leaves no room for a login, a port or an IP address.
     if parts.scheme != "https" or not _HOST.fullmatch(host) or host.rsplit(".", 1)[1] in _NOT_PUBLIC:
         return None
+    if host in _YOUTUBE and parts.path == "/watch":
+        ids = parse_qs(parts.query).get("v", [])
+        if len(ids) == 1 and _VIDEO_ID.fullmatch(ids[0]):
+            return f"youtu.be/{ids[0]}"
     path = quote(parts.path, safe="/%:@!$&'()*+,;=~-._")
     shown = host + (path if path != "/" else "")
     return shown if len(shown) <= MAX_ADDRESS else shown[:MAX_ADDRESS - 3] + "..."
