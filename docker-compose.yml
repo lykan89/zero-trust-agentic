@@ -33,10 +33,11 @@ services:
     # Policy engine (iteration 2): every tool call is decided by policy/zta.rego.
     # Unit tests for the policy: docker compose run --rm opa test /policy -v
     image: openpolicyagent/opa:1.23.2-static
-    command: ["run", "--server", "--addr", "0.0.0.0:8181", "--watch",
+    # --authorization=basic: policy/authz.rego decides who may use OPA's own API. Nobody may change a rule over it.
+    command: ["run", "--server", "--addr", "0.0.0.0:8181", "--watch", "--authorization=basic",
               "--set", "decision_logs.console=true", "/policy"]   # decision log: every verdict, on stdout
     ports:
-      - "127.0.0.1:8181:8181"   # only this machine can ask (or change) the policy engine
+      - "127.0.0.1:8181:8181"   # only this machine can ask the policy engine
     volumes:
       - ./policy:/policy:ro
 

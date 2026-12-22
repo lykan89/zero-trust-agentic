@@ -33,6 +33,29 @@ ASI id fits.
 | F24 | Audit chain is unkeyed and audit failures are ignored | A superuser edits a row and recomputes the SHA-256 chain: verify says ok. With the audit write failing, tool calls still run | **Closed 2026-12-21** (HMAC with a key the database never sees, file or Vault transit; `key_id` per row; a failed write stops the work, 503; ADR 0023) | 9 | ASI10 |
 | F25 | An approval is not bound to what was approved | A send_email token with any approval id sends a changed body or recipient, and the same approval sends twice | **Closed 2026-12-21** (approval grants: arguments digest in the grant and the token, checked at the email server, spent once in Postgres; ADR 0023) | 3, 6 | ASI02, ASI09 |
 | F26 | Tickets and incident reports are not confidential | A manager reads an internal ticket and emails its summary to a customer; incident post-mortems flow anywhere | **Closed 2026-12-21** (every ticket labelled with its customer; `incidents` sensitive; `infrastructure` left out, see below; ADR 0023) | 6 | ASI01, LLM02 |
+| F27 | The policy engine accepts writes and keeps no record in the cloud | One `PATCH /v1/data/tables/tool_roles/send_email` from any pod that reaches OPA turns a refusal into an allow; the chart had no decision log | **Closed 2026-12-22** (OPA runs with `--authorization=basic` and `policy/authz.rego`: only questions, the policy list and health are answered; decision log on the console, with arguments, recipient and reason erased; ADR 0024) | 2, 9 | ASI02, ASI10 |
+| F28 | One sandbox run can read the next one | A program starts a child in its own session; Lambda reuses the environment, and the child reads the next person's files in /tmp, or the function's own AWS credentials in /proc | **Closed 2026-12-22** (Lambda tenant isolation with one id per person, every leftover process killed, /tmp emptied, /proc entries closed to the program; ADR 0024) | 7 | ASI05 |
+| F29 | The cloud trust rule names an old GitHub subject | The AWS roles trusted `repo:OWNER/REPO:...`; repositories made after 2026-07-15 send numeric ids too, so CI could not sign in, and a name alone can be taken over by someone else | **Closed 2026-12-22** (The rule names the owner's and the repository's ids; ADR 0024) | cloud | ASI03, ASI04 |
+| F30 | The CI plan role can read every secret | A workflow on a pull request takes the read-only role and reads the session state: Vault root token, token signing key, all passwords | **Closed 2026-12-22** (Explicit deny on the session state object, KMS decrypt, Secrets Manager and SSM parameters; ADR 0024) | cloud | ASI03 |
+| F31 | Sign-in codes may go to any page of the site | The Keycloak client accepted `/*`: any path on the address could receive the code | **Closed 2026-12-22** (One exact return address, locally and in the cloud; ADR 0024) | 1 | ASI03 |
+
+## Architecture review (2026-12-22)
+
+Closes F27-F31, the five findings to fix before the first cloud session. ADR 0024; tests:
+tests/attacks/test_architecture_review.py (23) and policy/authz_test.rego (5). Each fault's test failed on the old
+code first.
+
+- F27: writes, ad-hoc queries and `/v1/config` get 401; the app's questions still get 200. The rendered chart starts
+  OPA with the same switches, and a real OPA run shows a log line without the email's text or recipient.
+- F28: a child that moved to its own session is gone before the next run; a child that holds the output open no
+  longer hangs the function; the program cannot read the function's `/proc/<pid>/environ`; two people never get
+  the same Lambda tenant id, and a call without an owner is refused. Checked with the function's code on Linux,
+  **not on AWS**.
+- F29, F30: read from the Terraform files, `terraform validate` and `terraform console`. **Nothing was applied to AWS.**
+- F31: Keycloak refuses `http://localhost:8501/anything` and accepts `http://localhost:8501/`.
+- Found on the way: the cloud's OPA pod would have stopped at start (B-48), and a program could make the sandbox
+  function hang (B-49).
+- Still open: secrets are still written to the session state. Only the PC may plan or apply the session stack.
 
 ## Security review (2026-12-21)
 
@@ -207,7 +230,7 @@ and policy/zta_test.rego.
   fails closed: no OPA, no tools.
 - A developer's email needs the developer and then a team lead of the same organisation. OPA's
   `may_approve` decides who may answer which stage; the API and the graph both check it.
-- OPA's own API can change policies, so it listens on localhost only; signed bundles come with iteration 6.
+- OPA's own API could change policies, so it listened on localhost only. It refuses writes since 2026-12-22 (F27).
 
 ## Iteration 2, step 3: full knowledge base by role (2026-12-16)
 

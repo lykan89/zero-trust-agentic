@@ -20,13 +20,16 @@ Agent Sandbox (gVisor) or AWS Lambda; see docs/adr/0014-code-sandbox.md.
 
 If Docker is not available the tool says so and nothing runs: there is no fallback to the host.
 
-SANDBOX_BACKEND=lambda (the cloud deployment, infra/session/sandbox.tf) sends the program to a Lambda function
+SANDBOX_BACKEND=lambda (the cloud deployment, infra/persistent/sandbox.tf) sends the program to a Lambda function
 instead: services/sandbox_lambda/handler.py, signed with AWS Signer (Lambda refuses unsigned code), in a subnet
 with no route out and a security group that allows no outbound traffic, an execution role that may do nothing,
 and at most 2 runs at once. The same limits apply (time, output size, Python -I); memory is the function's.
+Lambda reuses environments, so every call names its owner (tenant and user, from the verified tool token) and the
+function runs in tenant isolation mode: an environment that served one person never serves another.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -101,12 +104,13 @@ def available() -> bool:
         return False
 
 
-def run(code: str) -> Result:
-    """Runs one program in a fresh sandbox. Raises SandboxUnavailable when Docker is not there."""
+def run(code: str, owner: tuple[str, str] | None = None) -> Result:
+    """Runs one program in a sandbox. owner is (tenant, user), who the program runs for; the Lambda backend needs
+    it. Raises SandboxUnavailable when nothing could run."""
     if len(code) > MAX_CODE:
         raise ValueError(f"the program is longer than {MAX_CODE} characters")
     if BACKEND == "lambda":
-        return run_lambda(code)
+        return run_lambda(code, owner)
     if not shutil.which(DOCKER):
         raise SandboxUnavailable("Docker is not installed or not on PATH")
     name = f"zta-sandbox-{uuid.uuid4().hex[:12]}"
@@ -132,10 +136,17 @@ def run(code: str) -> Result:
         return Result(exit_code, body, timed_out, seconds)
 
 
-def run_lambda(code: str, client=None) -> Result:
+def _isolation_id(owner: tuple[str, str]) -> str:
+    """Lambda's tenant id for this person: the same every time, different for anyone else, and no name in AWS's logs."""
+    return hashlib.sha256(json.dumps(list(owner)).encode()).hexdigest()
+
+
+def run_lambda(code: str, owner: tuple[str, str] | None = None, client=None) -> Result:
     """Runs one program in the signed sandbox Lambda function. Raises SandboxUnavailable if it cannot run."""
     if not LAMBDA_FUNCTION:
         raise SandboxUnavailable("SANDBOX_LAMBDA_FUNCTION is not set")
+    if not owner or not all(owner):
+        raise SandboxUnavailable("the program has no owner, so it cannot be kept apart from other people's")
     started = time.monotonic()
     with _slots, logfire.span("sandbox run", runtime="lambda", function=LAMBDA_FUNCTION) as span:
         try:
@@ -144,6 +155,7 @@ def run_lambda(code: str, client=None) -> Result:
 
                 client = cloud.client("lambda")
             reply = client.invoke(FunctionName=LAMBDA_FUNCTION, InvocationType="RequestResponse",
+                                  TenantId=_isolation_id(owner),
                                   Payload=json.dumps({"code": code, "timeout": TIMEOUT_SECONDS,
                                                       "max_output": MAX_OUTPUT}).encode())
             body = json.loads(reply["Payload"].read() or b"{}")

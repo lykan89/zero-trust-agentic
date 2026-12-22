@@ -6,10 +6,15 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
+# GitHub's subject for a repository created after 15 July 2026 carries the owner's and the repository's numeric ids:
+# repo:OWNER@OWNER-ID/REPO@REPO-ID:... A name can be given up and taken by someone else; an id cannot.
+# To see this repository's prefix: gh api repos/OWNER/REPO/actions/oidc/customization/sub (sub_claim_prefix).
 locals {
+  github_name               = split("/", var.github_repository)
+  github_subject_repository = "${local.github_name[0]}@${var.github_owner_id}/${local.github_name[1]}@${var.github_repository_id}"
   github_subjects = {
-    pull_request = "repo:${var.github_repository}:pull_request"
-    main         = "repo:${var.github_repository}:ref:refs/heads/main"
+    pull_request = "repo:${local.github_subject_repository}:pull_request"
+    main         = "repo:${local.github_subject_repository}:ref:refs/heads/main"
   }
 }
 
@@ -36,6 +41,9 @@ data "aws_iam_policy_document" "github_trust" {
 }
 
 # --- zta-github-plan: `terraform plan` on pull requests. Read-only, plus the lock file in the state bucket. ---
+# Any workflow on a pull request from this repository's own branches can take this role, so it must not reach a secret.
+# AWS's ReadOnlyAccess allows s3:Get* and ssm:Get*; the deny below wins over it. The session stack's state holds the
+# Vault root token, the token signing key and every password, so its plan runs on the PC only, never in CI.
 resource "aws_iam_role" "github_plan" {
   name                 = "zta-github-plan"
   assume_role_policy   = data.aws_iam_policy_document.github_trust["pull_request"].json
@@ -45,6 +53,36 @@ resource "aws_iam_role" "github_plan" {
 resource "aws_iam_role_policy_attachment" "github_plan_readonly" {
   role       = aws_iam_role.github_plan.name
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/ReadOnlyAccess"
+}
+
+data "aws_iam_policy_document" "github_plan_no_secrets" {
+  statement {
+    sid    = "NoSecretsInState"
+    effect = "Deny"
+    actions = [
+      "s3:GetObject*",
+    ]
+    resources = ["arn:${data.aws_partition.current.partition}:s3:::zta-tfstate-${local.account_id}/session.tfstate*"]
+  }
+  statement {
+    sid    = "NoSecretStores"
+    effect = "Deny"
+    actions = [
+      "kms:Decrypt",
+      "secretsmanager:GetSecretValue",
+      "ssm:GetParameter",
+      "ssm:GetParameterHistory",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_plan_no_secrets" {
+  name   = "no-secrets"
+  role   = aws_iam_role.github_plan.id
+  policy = data.aws_iam_policy_document.github_plan_no_secrets.json
 }
 
 data "aws_iam_policy_document" "github_plan_lock" {

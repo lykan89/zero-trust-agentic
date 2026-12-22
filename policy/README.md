@@ -8,7 +8,9 @@ be reached.
 | --- | --- |
 | `zta.rego` | The rules: `route` and `routes_for` (one HTTP request), `tools_for`, `decision` (one tool call), `may_approve` (who may answer an approval) |
 | `data.json` | The tables the rules read: public routes and roles per route, tools per role, approvals, second approvers, email domains, confidential sections, link hosts |
-| `zta_test.rego` | Unit tests for the rules |
+| `authz.rego` | Who may ask OPA what: questions, the policy list and health. Everything else, writes included, is refused |
+| `log_mask.rego` | What the decision log leaves out: tool arguments, the recipient, the reason |
+| `zta_test.rego`, `authz_test.rego` | Unit tests for the rules |
 
 ## The questions the app asks
 
@@ -46,5 +48,5 @@ curl -s -X POST localhost:8181/v1/data/zta/decision -d '{"input": {"tenant": "fo
   "tool": "send_email", "args": {"to": "tom@foodcart.test", "subject": "Hi", "body": "Hello"}}}'
 ```
 
-OPA's API can also replace policies, so it listens on localhost only. Signed policy bundles are part of
-iteration 6 (verified prompt, tools and models).
+OPA's API could also replace policies. It runs with `--authorization=basic`, so `authz.rego` refuses every write
+(F27): rules change only by changing these files. If the app starts asking a new kind of question, add its path there.

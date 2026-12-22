@@ -22,11 +22,11 @@ mcp = FastMCP("zta-code-runner", instructions="Runs short Python programs in a s
 def run_python(code: Code) -> dict:
     """Run a short Python 3.13 program in a sandbox (no network, no files, no secrets, 10 seconds) and return what
     it prints. For calculations and data processing."""
-    common.caller("code-runner", "run_python")
+    who = common.caller("code-runner", "run_python")
     if len(code) > sandbox.MAX_CODE:
         raise ToolError(f"Refused: the program is longer than {sandbox.MAX_CODE} characters.")
     try:
-        result = sandbox.run(code)
+        result = sandbox.run(code, owner=(who.tenant, who.user))
     except sandbox.SandboxUnavailable as exc:
         raise ToolError(f"The code sandbox is not available here ({exc}). Nothing ran.") from exc
     return {"text": result.text(), "exit_code": result.exit_code, "timed_out": result.timed_out,

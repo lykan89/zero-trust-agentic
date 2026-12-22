@@ -2,8 +2,8 @@
 
 zero-trust-agentic: a multi-tenant support assistant (LangGraph agent, FastAPI, Streamlit) built insecure on
 purpose and then hardened, one fault at a time. This file says what we protect, from whom, where the trust
-boundaries are, and which control and test covers each threat. Updated 2026-12-21 (iterations 0 to 8 and the security review).
-Faults (F1-F26) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
+boundaries are, and which control and test covers each threat. Updated 2026-12-22 (iterations 0 to 8, the security review and the architecture review).
+Faults (F1-F31) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
 [docs/break-it-log.md](docs/break-it-log.md), decisions in [docs/adr/](docs/adr/README.md).
 
 ## What we protect
@@ -52,7 +52,7 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Cross-tenant / cross-role read (ASI03) | Remove a WHERE clause | Postgres RLS by tenant, role, customer | test_iteration1_rls.py, test_role_rules.py | Closed (F3, F15) |
 | Broken function-level authorization (API5) | HR calls `GET /tickets` | OPA route rules, fail closed | test_routes.py | Closed (F16) |
 | Password guessing (ASI03) | 10 wrong passwords, then the right one | Keycloak brute-force detection (lockout per account; same page when locked); the API never sees a password | test_iteration1_identity.py | Closed (F14) per account; spraying per address open (xfail) |
-| Stolen sign-in code (ASI03) | Replay a code from the redirect, or send it to another redirect URI | PKCE S256 + confidential client; registered redirect URIs only; one use; `state` and `iss` checked by the page | test_auth.py | Closed |
+| Stolen sign-in code (ASI03) | Replay a code from the redirect, or send it to another redirect URI | PKCE S256 + confidential client; one exact redirect URI (F31); one use; `state` and `iss` checked by the page | test_auth.py | Closed |
 | Stolen or replayed session (ASI03) | Copy the refresh token and use it after the user; keep using a token after sign-out | Refresh tokens single use, rotated (Keycloak's, plus the API's own record of each one); reuse revokes the sign-in and its access tokens (`sid`) here and at Keycloak; sign-out ends both; tokens from Keycloak past the API are refused | test_refresh_tokens.py | Closed (F19) |
 | Tool misuse (ASI02) | Email any address | OPA per role, approval card, second approver | test_iteration2_*.py | Closed (F5) |
 | Approval reuse or swap (ASI02, ASI09) | Change the body after approval; send the same approval twice | Approval grants: arguments digest in the grant and the tool token, checked at the email server, spent once in Postgres | test_security_review.py | Closed (F25) |
@@ -65,9 +65,12 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Sensitive data in traces (LLM02) | Salary sheet or an email recipient in a span | Digests only, content opt-in | test_iteration4_supervisor.py, test_security_review.py | Closed (F12, F23) |
 | Over-broad credentials (ASI03) | Static DB password; one login for all tools | Vault dynamic logins, one AppRole and DB group per tool server, tool tokens per call | test_iteration5_gateway.py, test_tool_servers.py | Closed (F10 with Vault on) |
 | One pod's compromise spreads (ASI03) | A tool server mints tokens; one secret id reveals the others; the API logs in as schema owner | Public key only outside the API; a random secret id per Vault identity; migrations as their own job and identity | test_security_review.py | Closed (F20, F21, F22); the researcher sidecar still holds the private key |
+| Policy engine rewritten (ASI02, ASI10) | A pod sends OPA a new `tool_roles` table | OPA answers questions only (`authz.rego`); console decision log | test_architecture_review.py, policy/authz_test.rego | Closed (F27) |
+| CI as a way in (ASI03, ASI04) | A pull request's workflow reads the state file; someone takes over the repository's old name | Explicit deny on state and secret stores; AWS trusts the repository's ids | test_architecture_review.py (Terraform files) | Closed (F29, F30) in code; not yet applied to AWS |
 | Supply chain: prompt and tool definitions (ASI04) | Edited description, rug-pulled MCP tool | Signed release manifest; gateway pins tools/list | test_iteration6_integrity.py | Closed (F11) |
 | Supply chain: model files (ASI04) | Swapped tokenizer | Pinned revision and SHA-256 per file, checked before load | test_iteration0_faults.py | Closed (F13) |
 | Unexpected code execution (ASI05) | Program reads `.env`, calls out | Docker sandbox: no network, read-only, nobody, no capabilities, limits; approval after untrusted text | test_iteration7_sandbox.py | Closed (F17) |
+| Sandbox reuse in the cloud (ASI05) | A leftover process reads the next person's program | Lambda tenant isolation per person; leftovers killed, /tmp emptied | test_architecture_review.py | Closed (F28) in code; not yet run on AWS |
 | Insecure inter-agent communication (ASI07) | Forged card, token passthrough | Signed and pinned Agent Cards, delegation tokens per agent and skill, agent tool lists, no chains | test_iteration8_a2a.py | Closed (F18) |
 | Human-agent trust exploitation (ASI09) | Approve a misleading card | Card shows real arguments, labels, PII evidence; second approver | test_iteration2_approval.py | Tested |
 
