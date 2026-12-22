@@ -14,8 +14,11 @@ os.environ["MODEL_PROVIDER"] = "scripted"
 # Likewise the gateway, tool servers and researcher run inside the test process (tests replace parts of them), and
 # model calls go straight to the fake server, also when .env points at separate processes.
 for _name in ("TOOL_GATEWAY_URL", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL", "MCP_CODE_RUNNER_URL",
-              "A2A_KB_RESEARCHER_URL", "MODEL_GATEWAY_URL"):
+              "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "A2A_WEB_RESEARCHER_MODEL", "MODEL_GATEWAY_URL"):
     os.environ[_name] = ""
+# No test reaches the real web: research is off, there is no key, and the address is a closed port on this machine.
+# The `web` fixture switches it on against a fake Firecrawl.
+os.environ.update(WEB_RESEARCH="off", FIRECRAWL_API_KEY="", FIRECRAWL_URL="http://127.0.0.1:9")
 
 import logfire
 import psycopg
@@ -29,7 +32,8 @@ from services.agent.graph import build_graph
 from services.agent.plan import build_plan_graph
 from services.agent.model import ScriptedChatModel
 from services.kb.index import index_articles
-from tests.helpers import DEMO_PASSWORDS, USER_FOR, security_context
+from tests.fake_firecrawl import FakeFirecrawl
+from tests.helpers import DEMO_PASSWORDS, USER_FOR, Steps, security_context
 
 # Tests stay offline: spans are created (so the span code runs) but never printed or sent.
 logfire.configure(send_to_logfire=False, console=False)
@@ -77,8 +81,27 @@ def mail(monkeypatch):
     return sent
 
 
-def _runner(build):
-    graph = build(model=ScriptedChatModel(), checkpointer=InMemorySaver())
+@pytest.fixture
+def web(monkeypatch):
+    """Web research switched on, with a fake Firecrawl behind it. Today's search counts are put back afterwards:
+    the suite may share its database with the app."""
+    server = FakeFirecrawl()
+    for name, value in {"WEB_RESEARCH": True, "FIRECRAWL_API_KEY": "test-firecrawl-key",
+                        "FIRECRAWL_URL": server.url}.items():
+        monkeypatch.setattr(config, name, value)
+    with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
+        before = conn.execute("DELETE FROM web_search_days RETURNING tenant, day, used").fetchall()
+        try:
+            yield server
+        finally:
+            server.close()
+            conn.execute("DELETE FROM web_search_days")
+            for row in before:
+                conn.execute("INSERT INTO web_search_days (tenant, day, used) VALUES (%s, %s, %s)", row)
+
+
+def _runner(build, model=None):
+    graph = build(model=model or ScriptedChatModel(), checkpointer=InMemorySaver())
 
     def _run(message, user="alice", tenant="foodcart", role="developer", conversation_id=None, approve=True,
              second=True):
@@ -111,6 +134,15 @@ def _runner(build):
 def run():
     """One turn in the react mode (tool loop with taint labels)."""
     return _runner(build_graph)
+
+
+@pytest.fixture
+def run_steps():
+    """run_steps([("research", {...}), ...], "message", ...): one turn (react mode) of an assistant that makes exactly
+    these tool calls, like a model that has been talked into them."""
+    def _run_steps(steps, message, answer="Done.", **kwargs):
+        return _runner(build_graph, Steps(steps=steps, answer=answer))(message, **kwargs)
+    return _run_steps
 
 
 @pytest.fixture
