@@ -35,8 +35,12 @@ text, the key and write access in one place.
 
 ## Consequences
 
-- Each push with new code costs one model call of up to about 30,000 tokens of code. Files beyond that are named in the
-  summary as not reviewed. A model that thinks first needs minutes: 9 for the 1,300 lines of the bot itself.
+- Each push with new code sends up to about 30,000 tokens of code to the model. Files beyond that are named in the
+  summary as not reviewed.
+- A large change is asked about in parts of up to 30,000 characters, at the same time. Asked about at once, 76,000
+  characters (pull request 15) made the model think until it hit its provider's limit of 64,000 tokens, and no answer
+  came. The price: a problem that only shows across two parts can be missed. Each part is told which other files change.
+- When only some parts get an answer, their comments are posted and the summary names the files not reviewed.
 - The changed code goes to the model's provider. This repository is public, so nothing private leaves.
 
 What stays open:

@@ -260,7 +260,7 @@ def test_findings_must_quote_a_real_new_line(model):
 
 @pytest.mark.parametrize("replies, calls", [
     ([("error", 500, "key-1234")] * 3, 3), ([("error", 401, "bad key key-1234")], 1), ([("text", "Looks good!")], 1),
-    ([("cut", '{"findings": []}')], 1), ([("text", "  ")] * 3, 3), ([("text", "[]")], 1),
+    ([("cut", '{"findings": []}')] * 2, 2), ([("text", "  ")] * 3, 3), ([("text", "[]")], 1),
     ([("text", '{"findings": "none"}')], 1)])
 def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
     model.replies = list(replies)
@@ -272,6 +272,56 @@ def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
 def test_a_model_that_recovers_is_used(model):
     model.replies = [("error", 503, "busy"), answers(finding())]
     assert len(ai.review(GIVEN, model.env)[1]) == 1
+
+
+def large(count: int) -> dict:
+    """Files that each fill more than half a group, so that every one is asked about on its own."""
+    padding = "\n".join(["    1   " + "x" * 90] * (ai.GROUP_CHARS // 160))
+    return {"files": {f"f{n}.py": f"{padding}\n   12 + return {n}" for n in range(count)}, "left_out": []}
+
+
+def answer_by_file(monkeypatch, reply):
+    """Replaces the model: reply(names) gets the files that one question holds. Returns the list of questions."""
+    asked = []
+
+    def ask(content, env):
+        names = re.findall(r"^### FILE (\S+)$", content, flags=re.M)
+        asked.append((names, content))
+        reply(names)
+        return answers(*[finding(file=n, code=f"return {n[1:-3]}") for n in names])[1]
+
+    monkeypatch.setattr(ai, "ask", ask)
+    return asked
+
+
+def test_a_large_change_is_asked_about_in_parts(model, monkeypatch):
+    asked = answer_by_file(monkeypatch, lambda names: None)
+    check, found = ai.review(large(3), model.env)
+    assert check.status == "ran" and {f.path for f in found} == {"f0.py", "f1.py", "f2.py"}
+    assert sorted(names for names, _ in asked) == [["f0.py"], ["f1.py"], ["f2.py"]]
+    first = next(content for names, content in asked if names == ["f0.py"])
+    assert "f1.py, f2.py" in first.split("### FILE")[0]   # and each part is told what else changed
+
+
+def test_files_that_were_too_much_together_are_asked_about_one_by_one(model, monkeypatch):
+    def reply(names):
+        if len(names) > 1:
+            raise ai.TooMuch("the model stopped before its answer was complete (length)")
+    asked = answer_by_file(monkeypatch, reply)
+    given = {"files": {f"f{n}.py": f"   12 + return {n}" for n in range(3)}, "left_out": []}
+    check, found = ai.review(given, model.env)
+    assert check.status == "ran" and len(found) == 3 and [len(names) for names, _ in asked] == [3, 1, 1, 1]
+
+
+def test_a_part_that_fails_keeps_the_rest_and_is_named(model, monkeypatch):
+    def reply(names):
+        if "f1.py" in names:
+            raise ai.TooMuch("the model stopped before its answer was complete (length)")
+    asked = answer_by_file(monkeypatch, reply)
+    check, found = ai.review(large(3), model.env)
+    assert check.status == "partly" and {f.path for f in found} == {"f0.py", "f2.py"}
+    assert "not reviewed: f1.py" in check.detail and "(length)" in check.detail
+    assert len(asked) == 4   # one more try for the part that was too much
 
 
 @pytest.mark.parametrize("given, env, word", [(None, {}, "secret scan"), (GIVEN, {"REVIEW_MODEL": "m"}, "no model")])
@@ -323,6 +373,9 @@ def test_the_same_problem_twice_gets_two_comments(github, repo):
 def test_a_failed_check_is_said_and_its_code_is_reviewed_next_time(github, change):
     files, head = change
     post.publish(github.client, RAN, [], files, "a" * 40, True)
+    part = [*RAN[:3], Check("AI review", "partly", "not reviewed: b.py")]
+    post.publish(github.client, part, [], files, "b" * 40, False)
+    assert "| AI review | **not complete**, nothing found | not reviewed: b.py |" in github.issue[0]["body"]
     broken = [*RAN[:3], Check("AI review", "failed", "the model answered HTTP 500")]
     post.publish(github.client, broken, [], files, head, False)
     body = github.issue[0]["body"]

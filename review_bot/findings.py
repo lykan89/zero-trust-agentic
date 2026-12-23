@@ -33,7 +33,7 @@ class Finding:
 class Check:
     """How one check went. A check that did not run must never look like a clean one."""
     name: str
-    status: str  # "ran", "failed" or "off"
+    status: str  # "ran", "partly", "failed" or "off"
     detail: str = ""
 
 

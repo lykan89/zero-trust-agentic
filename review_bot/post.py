@@ -49,8 +49,8 @@ def summary(checks: list[Check], findings: list[Finding], unplaced: list[Finding
     rows = []
     for check in checks:
         count = sum(f.source == SOURCES[check.name] for f in findings)
-        result = {"ran": f"{count} found" if count else "nothing found", "failed": "**did not run**",
-                  "off": "**did not run**"}[check.status]
+        found = f"{count} found" if count else "nothing found"
+        result = {"ran": found, "partly": f"**not complete**, {found}"}.get(check.status, "**did not run**")
         rows.append(f"| {check.name} | {result} | {plain(check.detail, 300)} |")
     parts = [SUMMARY, "## Automated review", f"Commit {head[:7]}. New comments: {new}.",
              "\n".join(["| Check | Result | Note |", "| --- | --- | --- |", *rows])]
