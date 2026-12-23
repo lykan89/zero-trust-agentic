@@ -1,0 +1,107 @@
+# One collector per node. It runs as root because only root may read the pods' log files, and with nothing else that
+# root usually has: no capabilities, a read-only disk, no Kubernetes account, one read-only folder of the node.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: log-shipper
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: log-shipper
+data:
+  fluent-bit.yaml: |-
+    {{- .Files.Get "files/fluent-bit.yaml" | nindent 4 }}
+  select.lua: |-
+    {{- .Files.Get "files/select.lua" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: log-shipper
+  labels: {app.kubernetes.io/name: log-shipper}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: log-shipper}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: log-shipper}
+      annotations:
+        # A changed configuration starts new pods.
+        checksum/config: {{ print (.Files.Get "files/fluent-bit.yaml") (.Files.Get "files/select.lua") | sha256sum }}
+    spec:
+      serviceAccountName: log-shipper
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # The Azure secret, read from SSM with the pod's own AWS identity into a memory-only volume.
+        - name: secret
+          image: {{ required "keyImage" .Values.keyImage }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, runAsUser: 10001, capabilities: {drop: [ALL]}}
+          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/sentinel/secret','w').write(v)"]
+          env:
+            - {name: AWS_REGION, value: {{ .Values.region | quote }}}
+            - {name: PARAM, value: {{ .Values.secretParameter | quote }}}
+          volumeMounts:
+            - {name: secret, mountPath: /run/zta/sentinel}
+      containers:
+        - name: fluent-bit
+          image: {{ .Values.image }}
+          args: ["-c", "/etc/zta/fluent-bit.yaml"]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsUser: 0, capabilities: {drop: [ALL]}}
+          env:
+            - {name: SESSION, value: {{ required "session" .Values.session | quote }}}
+            - {name: TENANT_ID, value: {{ required "azure.tenantId" .Values.azure.tenantId | quote }}}
+            - {name: CLIENT_ID, value: {{ required "azure.clientId" .Values.azure.clientId | quote }}}
+            - {name: ENDPOINT, value: {{ required "azure.endpoint" .Values.azure.endpoint | quote }}}
+            - {name: RULE_ID, value: {{ required "azure.ruleId" .Values.azure.ruleId | quote }}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 192Mi}
+          volumeMounts:
+            - {name: pods, mountPath: /var/log/pods, readOnly: true}
+            - {name: config, mountPath: /etc/zta, readOnly: true}
+            - {name: secret, mountPath: /run/zta/sentinel, readOnly: true}
+            - {name: state, mountPath: /state}
+      volumes:
+        - {name: pods, hostPath: {path: /var/log/pods, type: Directory}}
+        - {name: config, configMap: {name: log-shipper}}
+        - {name: secret, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - {name: state, emptyDir: {sizeLimit: 64Mi}}
+---
+# Nobody may call it, and it may call three places: SSM for its secret, Microsoft's sign-in, and our own collection rule.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: log-shipper
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: log-shipper}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: ANY}
+          rules:
+            dns:
+              - matchPattern: "*"
+    # The pod's AWS credentials, from the EKS Pod Identity agent on its node (B-61).
+    - toEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "80", protocol: TCP}
+    - toFQDNs:
+        - matchName: {{ printf "ssm.%s.amazonaws.com" .Values.region | quote }}
+        - matchName: login.microsoftonline.com
+        - matchName: {{ regexReplaceAll "^https?://([^/:]+).*$" .Values.azure.endpoint "${1}" | quote }}
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}

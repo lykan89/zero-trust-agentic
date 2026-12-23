@@ -43,4 +43,4 @@ past that:
 - Old digests (`sha256`) and new ones (`hmac`) cannot be compared. Changing `LOG_KEY` breaks the match again.
 - The pattern list knows formats, not meaning: it is the net under the first rule, which is to pass no text at all.
 - Audit rows still name people, by design. Anyone who gets a copy of the audit log gets the names.
-- Not decided here: where the cloud keeps its logs, for how long, and who is alerted (docs/logging-standard.md, "Open").
+- Decided later: where the cloud keeps its logs, for how long, and who is alerted (ADR 0031).

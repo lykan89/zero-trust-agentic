@@ -1,0 +1,57 @@
+# Fluent Bit: reads the pods' consoles on this node, keeps the lines select.lua allows, sends them to two tables of the
+# Log Analytics workspace. ${...} come from the DaemonSet; the secret from a file in memory.
+env:
+  - name: CLIENT_SECRET
+    uri: file:///run/zta/sentinel/secret
+
+service:
+  flush: 5
+  log_level: warn
+
+pipeline:
+  inputs:
+    - name: tail
+      tag: pods
+      path: /var/log/pods/zta_*/*/*.log,/var/log/pods/falco_*/*/*.log
+      path_key: path
+      multiline.parser: cri
+      read_from_head: true      # a pod that started first is read from its first line
+      refresh_interval: 5
+      db: /state/position.db    # where it was, if this container restarts
+      mem_buf_limit: 32MB       # stops reading, and loses nothing, while Azure can't be reached
+
+  filters:
+    - name: lua
+      match: pods
+      script: /etc/zta/select.lua
+      call: choose
+    - name: rewrite_tag
+      match: pods
+      rule: $Source ^audit$ audit false
+      emitter_name: audit_rows
+
+  outputs:
+    - name: azure_logs_ingestion
+      match: audit
+      table_name: ZTAAudit_CL
+      tenant_id: ${TENANT_ID}
+      client_id: ${CLIENT_ID}
+      client_secret: ${CLIENT_SECRET}
+      dce_url: ${ENDPOINT}
+      dcr_id: ${RULE_ID}
+      time_generated: true
+      time_key: TimeGenerated
+      compress: true
+      retry_limit: no_limits
+    - name: azure_logs_ingestion
+      match: pods
+      table_name: ZTAEvents_CL
+      tenant_id: ${TENANT_ID}
+      client_id: ${CLIENT_ID}
+      client_secret: ${CLIENT_SECRET}
+      dce_url: ${ENDPOINT}
+      dcr_id: ${RULE_ID}
+      time_generated: true
+      time_key: TimeGenerated
+      compress: true
+      retry_limit: no_limits

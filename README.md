@@ -26,6 +26,8 @@ address, an xfail test). Every issue met on the way and how it was fixed: [docs/
 | [docs/red-team-results.md](docs/red-team-results.md) | Promptfoo, PyRIT and garak runs and their fixes |
 | [docs/burp-suite-test.md](docs/burp-suite-test.md) | A manual test between two organisations with Burp Suite |
 | [docs/kill-switch.md](docs/kill-switch.md) | What to stop, how, and how to check it, when something goes wrong |
+| [docs/alerts.md](docs/alerts.md) | Alarms from Microsoft Sentinel: setup, cost, what each one means |
+| [docs/code-scanning.md](docs/code-scanning.md) | SonarQube Cloud, and the Semgrep rules and attack gate to write by hand |
 | [docs/kb-similarity-tuning.md](docs/kb-similarity-tuning.md) | How the similarity floor was measured |
 | [docs/knowledge-base-access.md](docs/knowledge-base-access.md) | The 17 knowledge base sections and which role reads each |
 | [docs/logging-standard.md](docs/logging-standard.md) | What may reach a log, and every place that logs |

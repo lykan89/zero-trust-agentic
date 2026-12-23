@@ -4,6 +4,7 @@ Closes F8 (see test_iteration0_faults.py), F9 and F12; adds the ASI10 (rogue age
 Kill switch tests use QuickCart's people (liam, murray, omar) and always lift what they press, then wait a
 second: a token issued in the same second as a kill counts as issued before it.
 """
+import json
 import time
 import uuid
 
@@ -178,6 +179,22 @@ def test_audit_log_is_append_only():
     with _owner() as conn:  # the owner too: the trigger refuses
         with pytest.raises(psycopg.errors.RaiseException):
             conn.execute("DELETE FROM audit_log WHERE event = 'test.append_only'")
+
+
+def test_the_log_collector_gets_every_stored_row_and_no_other(monkeypatch, capsys):
+    scope = killswitch.Scope("quickcart", "admin", "omar")
+    audit.record(scope, "test.quiet", {"n": 1})
+    monkeypatch.setattr(config, "AUDIT_STDOUT", True)
+    seq = audit.record(scope, "test.printed", {"text": "two\nlines"}, thread_id="t1")
+    monkeypatch.setattr(audit, "db", None)   # the database is away: nothing is stored, so nothing is printed
+    assert audit.record(scope, "test.lost", {"n": 2}, required=False) is None
+    monkeypatch.undo()
+    lines = capsys.readouterr().out.splitlines()
+    printed = [json.loads(line) for line in lines if line.startswith('{"log":"audit",')]
+    stored = next(r for r in audit.tail(scope, limit=5) if r["seq"] == seq)
+    assert [r["event"] for r in printed] == ["test.printed"]
+    assert (printed[0]["seq"], printed[0]["hash"]) == (seq, stored["hash"])
+    assert printed[0]["detail"] == {"text": "two\nlines"}
 
 
 def test_a_tampered_audit_row_breaks_the_chain():

@@ -1,0 +1,4 @@
+ZTAEvents_CL
+| where TimeGenerated > ago(15m)
+| where Source == "falco" and tostring(Data.priority) in~ ("Emergency", "Alert", "Critical", "Error", "Warning")
+| summarize Times = count(), First = min(TimeGenerated), Last = max(TimeGenerated), Output = take_any(tostring(Data.output)) by Session, Rule = tostring(Data.rule), Priority = tostring(Data.priority), InPod = tostring(Data.output_fields["k8s.pod.name"])

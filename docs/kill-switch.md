@@ -19,6 +19,8 @@ lifts the switch on the same page.
 
 ## Which step for what
 
+In the cloud an e-mail tells you about most of these: [alerts.md](alerts.md).
+
 | What you see | Step |
 | --- | --- |
 | The assistant repeats itself or does something odd in one chat | 1 |

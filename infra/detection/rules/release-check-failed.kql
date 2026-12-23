@@ -1,0 +1,4 @@
+ZTAAudit_CL
+| where TimeGenerated > ago(15m)
+| where Event startswith "integrity."
+| summarize take_any(TimeGenerated, Detail) by Session, Tenant, Seq, Actor, Event

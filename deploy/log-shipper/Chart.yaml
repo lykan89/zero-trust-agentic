@@ -1,0 +1,5 @@
+apiVersion: v2
+name: zta-log-shipper
+description: Sends the audit trail and the security events of the pods to Microsoft Sentinel
+type: application
+version: 0.1.0

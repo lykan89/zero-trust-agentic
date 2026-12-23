@@ -18,8 +18,9 @@ a row and recompute every hash after it; now that needs the audit key too, which
                       itself never leaves Vault (the cloud: only the API's and the gateway's Vault policies may)
 
 key_id (stored in each row) names the key that wrote it: a row written with another key is reported as such, never
-as fine. What a key cannot show is rows cut off the end of a chain; anchoring the latest hash somewhere the
-database cannot reach (S3 Object Lock in the cloud stage) closes that last gap.
+as fine. What a key cannot show is rows cut off the end of a chain. With AUDIT_STDOUT=on (the cloud) every stored row
+is also printed as one line of JSON, and the log collector sends it to the central store (deploy/log-shipper). The
+database cannot reach that copy, so a row missing here is still there.
 
 Fail closed: record() raises AuditUnavailable when the row cannot be written, and the caller stops (no tool call,
 no answer, no sign-in that went unrecorded). Only events that record a refusal or a stop pass required=False, so a
@@ -141,17 +142,22 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
             at = datetime.now(timezone.utc)
             fields = _fields(scope.tenant, seq, at, actor or scope.user, getattr(scope, "agent_id", None), thread_id,
                              event, detail, key.key_id)
+            mac = key.macs([_message(prev, fields)])[0]
             conn.execute("INSERT INTO audit_log (tenant, seq, at, actor, agent_id, thread_id, event, detail, "
                          "prev_hash, hash, key_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)",
                          (scope.tenant, seq, at, fields["actor"], fields["agent_id"], thread_id, event,
-                          json.dumps(detail), prev, key.macs([_message(prev, fields)])[0], key.key_id))
-            return seq
+                          json.dumps(detail), prev, mac, key.key_id))
     except Exception as exc:  # noqa: BLE001 - any failure to record is the same failure
         logfire.error("audit: could not record {event}: {error}", event=event, error=log_privacy.safe_error(exc), tenant=scope.tenant,
                       required=required)
         if required:
             raise AuditUnavailable(f"The audit log could not record {event}; nothing more was done.") from exc
         return None
+    if config.AUDIT_STDOUT:   # only what is stored: the transaction has ended
+        line = json.dumps({"log": "audit", **fields, "prev_hash": prev, "hash": mac}, separators=(",", ":"))
+        sys.stdout.write(line + "\n")   # one write, so that two threads never mix their lines
+        sys.stdout.flush()
+    return seq
 
 
 _COLUMNS = "tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash, key_id"

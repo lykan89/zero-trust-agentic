@@ -1,0 +1,51 @@
+# The way of a security event to an alarm (ADR 0031): the log collector and the alarm rules, tested with the real programs.
+# Not part of ci.yml, because the query engine is a 5 GB image; it runs when one of these files changes.
+name: detection
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/detection.yml
+      - deploy/log-shipper/**
+      - infra/detection/**
+      - services/audit.py
+      - tests/test_detection.py
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: detection-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Log collector and alarm rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # Microsoft's query engine for local tests: https://learn.microsoft.com/azure/data-explorer/kusto-emulator-overview
+      KUSTO: mcr.microsoft.com/azuredataexplorer/kustainer-linux@sha256:92c91211f7309e4b9846d273b51854717e9da06290beeb4bbb104861d41ba5e1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the query engine, fetch the collector
+        run: |
+          docker run -d --name kusto -e ACCEPT_EULA=Y -m 4g -p 127.0.0.1:8099:8080 "$KUSTO"
+          docker pull "$(sed -n 's/^image: //p' deploy/log-shipper/values.yaml)"
+          for _ in $(seq 60); do
+            curl -sf -H 'Content-Type: application/json' -d '{"csl":".show cluster"}' http://127.0.0.1:8099/v1/rest/mgmt >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs kusto; exit 1
+      - name: Test
+        run: |
+          set -o pipefail
+          python3 -m venv .venv
+          grep -iE '^(pytest|httpx|pyyaml)==' requirements.txt > three.txt
+          .venv/bin/pip install --quiet -r three.txt
+          .venv/bin/python -m pytest -v --noconftest tests/test_detection.py | tee result.txt
+          if grep -q SKIPPED result.txt; then echo "::error::an image is missing"; exit 1; fi

@@ -1,0 +1,6 @@
+// Many wrong passwords from one address: against one account, or one try each against many (password spraying).
+ZTAEvents_CL
+| where TimeGenerated > ago(15m)
+| where Source == "keycloak" and tostring(Data.type) == "LOGIN_ERROR"
+| summarize Failures = count(), Accounts = dcount(tostring(Data.username)), Names = make_set(tostring(Data.username), 20), First = min(TimeGenerated), Last = max(TimeGenerated) by Session, Address = tostring(Data.ipAddress)
+| where Failures >= 10 or Accounts >= 5

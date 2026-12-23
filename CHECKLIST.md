@@ -57,7 +57,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; four
       errors found on that first run are fixed (B-53 to B-56)~~
 - [x] ~~First run on AWS with `enable_web_research = true` (2026-12-23): one search with sources, one refusal after a ticket~~
-- [ ] Ideas from the review: a poisoned web lab, an alert when one conversation collects many refusals
+- [ ] Idea from the review: a poisoned web lab (the alert on many refusals in one conversation is built, ADR 0031)
 
 ## Architecture review fixes (topics 1 to 5 done 2026-12-22)
 
@@ -86,11 +86,11 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       no headers, no query strings, no SQL values~~
 - [x] ~~Masks for OPA's decision log and AWS WAF, Vault's audit device, the access log without query strings~~
 - [x] ~~Audit events for refused requests, refused tokens, reading the audit log and the quarantine~~
-- [ ] Central log store in the cloud with an end date per kind of log (180 days for CERT-In, 1 year for DPDP; today
-      7 days in CloudWatch, pod consoles not kept)
-- [ ] Alerts: many refusals, a reused refresh token, a broken audit chain, a kill switch
-- [ ] Failed sign-ins from Keycloak into the central store (kept 7 days in Keycloak today)
-- [ ] A second Vault audit device; a copy of the audit chain's last hash outside the database
+- [x] ~~Central log store in the cloud with an end date (180 days; 2026-12-23, ADR 0031). WAF, EKS and Lambda logs still
+      end after 7 days in CloudWatch~~
+- [x] ~~Alerts: many refusals, a reused refresh token, a broken audit chain, a kill switch (2026-12-23, ADR 0031)~~
+- [x] ~~Failed sign-ins from Keycloak into the central store, with an alarm (2026-12-23, ADR 0031)~~
+- [ ] A second Vault audit device (a copy of every audit row outside the database exists since 2026-12-23, ADR 0031)
 
 ## Security review fixes (done 2026-12-21)
 
@@ -313,7 +313,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       - [x] ~~Review bot (2026-12-23, ADR 0028): an AI review as comments on each pull request~~
       - [x] ~~Pre-commit hook (2026-12-23, ADR 0028): secrets, syntax and style of the new lines, before the commit~~
       - [x] ~~Branch protection: main takes pull requests only, and four checks must pass (2026-12-20)~~
-      - [ ] Semgrep rules and the attack-gate script (hand-written), SonarQube Cloud
+      - [ ] SonarQube Cloud: settings and steps written 2026-12-23 (docs/code-scanning.md). Open: the sign-up
+      - [ ] Semgrep rules and the attack-gate script, written by hand (what to write: docs/code-scanning.md)
 - [x] ~~Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
       (2026-12-22, .github/workflows/release.yml, Kyverno in the cluster)~~
 - [ ] Model supply chain with ModelScan (added 2026-12-20): prompt-injection classifier
@@ -323,7 +324,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~AWS foundation and deploy of the same system (sessions of 2026-12-22 and 2026-12-23, infra/README.md)~~
 - [x] ~~Network and runtime: Cilium policies, Falco rules, kill-switch runbook (docs/kill-switch.md, 2026-12-23)~~
 - [x] ~~Lambda sandbox per tenant (Flow 3): written and tested locally, one environment per person (2026-12-22, ADR 0024)~~
-- [ ] OpenTelemetry Collector to the detection stack; cloud detections (Splunk / Microsoft Sentinel rules)
+- [ ] Microsoft Sentinel: collector, log store and nine tested rules written 2026-12-23 (ADR 0031, docs/alerts.md). Open: the
+      Azure account, and a first run on a real session
 - [x] ~~Red team on the local app: Promptfoo, PyRIT and garak (redteam/, docs/red-team-results.md, 2026-12-18); fixes B-30 to B-32~~
 - [ ] Red team as a nightly CI job: written 2026-12-23 (.github/workflows/red-team.yml). Open: the `red-team` environment
       with its key, and a first run (redteam/README.md, "Nightly in CI")
@@ -331,6 +333,6 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] Burp Suite pass with two tenant sessions against every object endpoint: guide and request script written 2026-12-23
       (docs/burp-suite-test.md); the pass itself is a person's work
 - [x] ~~Threat model and README limits (THREAT_MODEL.md, 2026-12-17)~~
-- [ ] Two write-ups
+- [ ] Two write-ups: drafts written 2026-12-23. Open: edit and publish them
 - [x] ~~End-to-end test in the cloud: 2026-12-22 and 2026-12-23~~
 - [ ] Full teardown of what stays between sessions, leaving only the GitHub repo
