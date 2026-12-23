@@ -1,5 +1,6 @@
-"""The pull request review bot (review_bot/, docs/adr/0028), against real git repositories, a fake GitHub and a fake
-model. Needs none of the app's services. The scans need gitleaks, ruff and shellcheck on the PATH and skip without."""
+"""The checks before a commit (.pre-commit-config.yaml, hooks/) and the pull request review bot (review_bot/), against
+real git repositories, a fake GitHub and a fake model (docs/adr/0028). Needs none of the app's services. Tests that need
+gitleaks, ruff or shellcheck on the PATH skip without."""
 import ast
 import json
 import re
@@ -13,12 +14,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from review_bot import ai, diff, post, scan
-from review_bot.findings import Check, Finding
+from hooks import lint
+from review_bot import ai, diff, post, prepare
+from review_bot.findings import Finding, Review
 from review_bot.github import BOT, GitHub, ai_seen_mark
 from tests.fake_openai import FakeOpenAI
 
 ROOT = Path(__file__).resolve().parents[1]
+HOOKS = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github/workflows/pr-review.yml").read_text(encoding="utf-8")
 # Put together here, so that no scanner takes this file for a leak.
 SECRET = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
@@ -39,6 +42,11 @@ class Repo:
                               capture_output=True, text=True, check=True).stdout.strip()
 
     def commit(self, **files: str | None) -> str:
+        self.stage(**files)
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def stage(self, **files: str | None) -> None:
         """Names use __ for a dot and ___ for a slash; None deletes the file."""
         for name, text in files.items():
             path = self.folder / name.replace("___", "/").replace("__", ".")
@@ -48,8 +56,6 @@ class Repo:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8", newline="\n")
         self.git("add", "-A")
-        self.git("commit", "-q", "-m", "x")
-        return self.git("rev-parse", "HEAD")
 
 
 @pytest.fixture
@@ -146,81 +152,88 @@ def test_a_commit_that_is_gone_counts_as_not_reviewed(repo):
     assert diff.is_ancestor(head, head) and not diff.is_ancestor("0" * 40, head)
 
 
+# ------------------------------------------------------------------ before a commit
+
+@needs("ruff")
+def test_the_hook_stops_new_style_problems_and_any_syntax_error(repo, capsys):
+    repo.commit(a__py="def f(x=[]):\n    return x\n", b__py="def f():\n    x = 1\n    return x\n")
+    repo.stage(a__py="def f(x=[]):\n    return x\n\n\ndef g(y=[]):\n    return y\n", b__py="def f(:\n    x = 1\n")
+    assert lint.main(["a.py", "b.py"]) == 1
+    printed = capsys.readouterr().out
+    assert "a.py:5: B006" in printed and "a.py:1:" not in printed   # line 1 was there before
+    assert "b.py:1: invalid-syntax" in printed
+
+
+@needs("shellcheck")
+def test_the_hook_checks_shell_scripts(repo, capsys):
+    repo.commit(a__sh="#!/bin/bash\ncd $1\n")
+    repo.stage(a__sh="#!/bin/bash\ncd $1\ncd /tmp/$2\n")
+    assert lint.main(["a.sh"]) == 1
+    assert re.findall(r"^a\.sh:(\d+)", capsys.readouterr().out, flags=re.M) == ["3"]
+
+
+@needs("ruff", "shellcheck")
+def test_the_hook_lets_a_clean_commit_through(repo):
+    repo.commit(a__py="def f(x=[]):\n    return x\n")
+    repo.stage(a__py="def f(x=[]):\n    return x\n\n\nY = 1\n", b__sh="#!/bin/bash\necho hi\n")
+    assert lint.main(["a.py", "b.sh"]) == 0
+
+
+def test_a_tool_that_breaks_stops_the_commit(repo, monkeypatch):
+    repo.stage(a__py="x = 1\n")
+    failed = subprocess.CompletedProcess([], 2, stdout="", stderr="bad settings")
+    monkeypatch.setattr(lint.subprocess, "run", lambda *a, **k: failed)
+    monkeypatch.setattr(lint.diff, "staged", dict)
+    with pytest.raises(SystemExit, match="bad settings"):
+        lint.main(["a.py"])
+
+
+def test_the_hook_and_ci_run_the_same_gitleaks():
+    hook = next(r for r in yaml.safe_load(HOOKS)["repos"] if "gitleaks" in r["repo"])
+    assert re.fullmatch(r"[0-9a-f]{40}", hook["rev"])
+    version = re.search(rf"{hook['rev']}\s+# frozen: (v[\d.]+)", HOOKS)[1]
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert f"zricethezav/gitleaks:{version}@" in ci and f"/download/{version}/" in WORKFLOW
+
+
 # ------------------------------------------------------------------ job 1
-
-@needs("gitleaks")
-def test_secrets_in_the_files_and_in_the_history(repo):
-    base = repo.commit(a__py="x = 1\n")
-    leaked = repo.commit(old__py=f'key = "{SECRET}"\n')
-    repo.commit(old__py=None, a__py=f'x = 1\ny = 2\nkey = "{SECRET}"\n')
-    head = repo.commit(a__py=f'x = 1\ny = 2\n\nkey = "{SECRET}"\n')   # moved: still one finding, on its line now
-    now, before = scan.secrets(base, head, diff.changed(base, head))
-    assert (now.path, now.line, now.commit) == ("a.py", 4, "")
-    assert (before.path, before.commit) == ("old.py", leaked)
-    assert SECRET not in f"{now}{before}"
-
 
 @needs("gitleaks")
 def test_no_secret_reaches_the_model(repo):
     old = repo.commit(a__py=f'x = 1\nkey = "{SECRET}"\nz = 3\n')
     new = repo.commit(a__py="x = 1\nkey = load()\nz = 4\n")
-    given = scan.ai_input(old, new, "")
+    given = prepare.changed_code(old, new, "")
     assert SECRET not in json.dumps(given) and "looks like a secret" in given["files"]["a.py"]
     assert ai.new_lines(given["files"]["a.py"]) == {2: "key = load()", 3: "z = 4"}
 
 
-@needs("ruff")
-def test_style_on_added_lines_and_syntax_errors_anywhere(repo):
-    base = repo.commit(a__py="import os\n\n\ndef f(x=[]):\n    return x\n", b__py="def f():\n    x = 1\n    return x\n")
-    head = repo.commit(a__py="import os\n\n\ndef f(x=[]):\n    return x\n\n\ndef g(y=[]):\n    return y\n",
-                       b__py="def f(:\n    x = 1\n    return x\n")
-    found = scan.python(diff.changed(base, head))
-    assert ("a.py", "B006", 8) in [(f.path, f.rule, f.line) for f in found]
-    assert all(f.line >= 8 for f in found if f.path == "a.py")
-    assert any(f.rule == "syntax-error" and f.severity == "high" for f in found if f.path == "b.py")
-
-
-@needs("ruff")
-def test_the_change_cannot_bring_its_own_rules(repo):
-    base = repo.commit(a__txt="x\n")
-    head = repo.commit(sub___ruff__toml='[lint]\nselect = ["W605"]\n', sub___a__py="def g(y=[]):\n    return y\n")
-    assert [f.rule for f in scan.python(diff.changed(base, head))] == ["B006"]
-
-
-@needs("shellcheck")
-def test_shell_scripts(repo):
-    base = repo.commit(a__sh="#!/bin/bash\ncd $1\n")
-    head = repo.commit(a__sh="#!/bin/bash\ncd $1\ncd /tmp/$2\n")
-    assert {f.line for f in scan.shell(diff.changed(base, head))} == {3}
-
-
-def test_a_missing_tool_is_reported_and_no_code_leaves(repo, monkeypatch):
+def test_when_secrets_cannot_be_taken_out_no_code_leaves(repo, monkeypatch):
     base, head = repo.commit(a__py="x = 1\n"), repo.commit(a__py="x = 2\n")
-    monkeypatch.setattr(scan, "run", lambda *a, **k: (_ for _ in ()).throw(scan.ToolFailed("gitleaks: gone")))
-    monkeypatch.setattr("sys.argv", ["scan", "--base", base, "--head", head, "--out", "out"])
-    scan.main()
-    checks = json.loads(Path("out/scan.json").read_text())["checks"]
-    assert [c["status"] for c in checks] == ["failed", "failed", "ran"]   # no shell script changed: nothing to run
-    assert not Path("out/ai_input.json").exists()
+    broken = [sys.executable, "-c", "exit(1)"]
+    monkeypatch.setattr(prepare, "secret_lines", lambda folder: subprocess.run(broken, check=True))
+    monkeypatch.setattr("sys.argv", ["prepare", "--base", base, "--head", head, "--out", "code.json"])
+    with pytest.raises(subprocess.CalledProcessError):
+        prepare.main()
+    assert not Path("code.json").exists()
 
 
 def test_only_code_that_is_new_since_the_last_review_is_asked_about(repo, monkeypatch):
-    monkeypatch.setattr(scan, "gitleaks", lambda *a: [])
+    monkeypatch.setattr(prepare, "secret_lines", lambda folder: [])
     base = repo.commit(a__py="x = 1\n", b__py="x = 1\n")
     seen = repo.commit(a__py="x = 1\ny = 2\n", b__py="x = 1\ny = 2\n", notes__md="text\n")
     head = repo.commit(a__py="x = 1\ny = 2\nz = 3\n")
-    given = scan.ai_input(base, head, seen)["files"]
+    given = prepare.changed_code(base, head, seen)["files"]
     assert set(given) == {"a.py"} and ai.new_lines(given["a.py"]) == {3: "z = 3"}
     assert "= y = 2" in given["a.py"]
-    assert set(scan.ai_input(base, head, "")["files"]) == {"a.py", "b.py"}      # first review: all of it
-    assert set(scan.ai_input(base, head, "0" * 40)["files"]) == {"a.py", "b.py"}  # after a force push too
+    assert set(prepare.changed_code(base, head, "")["files"]) == {"a.py", "b.py"}      # first review: all of it
+    assert set(prepare.changed_code(base, head, "0" * 40)["files"]) == {"a.py", "b.py"}  # after a force push too
 
 
 def test_a_file_too_large_for_the_model_is_named(repo, monkeypatch):
-    monkeypatch.setattr(scan, "gitleaks", lambda *a: [])
-    monkeypatch.setattr(scan, "AI_MAX_CHARS", 200)
+    monkeypatch.setattr(prepare, "secret_lines", lambda folder: [])
+    monkeypatch.setattr(prepare, "MAX_CHARS", 200)
     base = repo.commit(a__py="x = 1\n")
-    given = scan.ai_input(base, repo.commit(a__py="x = 2\n", b__py="y = 1\n" * 100, c__py="z = 1\n"), "")
+    given = prepare.changed_code(base, repo.commit(a__py="x = 2\n", b__py="y = 1\n" * 100, c__py="z = 1\n"), "")
     assert set(given["files"]) == {"a.py", "c.py"} and given["left_out"] == ["b.py"]   # the small one after it stays
 
 
@@ -241,8 +254,8 @@ def answers(*items) -> tuple:
 
 def test_the_model_gets_the_change_and_no_tools(model):
     model.replies = [answers(finding(), finding(line=11, code="total = sum(rows)", severity="low"))]
-    check, found = ai.review(GIVEN, model.env)
-    assert check.status == "ran" and [(f.line, f.severity) for f in found] == [(12, "high"), (11, "low")]
+    result = ai.review(GIVEN, model.env)
+    assert result.status == "ran" and [(f.line, f.severity) for f in result.findings] == [(12, "high"), (11, "low")]
     request = model.requests[0]
     assert "tools" not in request and "### FILE a.py" in request["messages"][1]["content"]
 
@@ -254,8 +267,8 @@ def test_findings_must_quote_a_real_new_line(model):
         finding(file="b.py"), finding(file=None),       # invented file
         finding(line=13, code="x = 1"),                 # not new
         finding(severity="urgent"), finding(problem=""), finding(code=""), "text")]
-    check, found = ai.review(GIVEN, model.env)
-    assert [f.line for f in found] == [12] and "8 dropped" in check.detail
+    result = ai.review(GIVEN, model.env)
+    assert [f.line for f in result.findings] == [12] and "8 dropped" in result.detail
 
 
 @pytest.mark.parametrize("replies, calls", [
@@ -264,19 +277,19 @@ def test_findings_must_quote_a_real_new_line(model):
     ([("text", '{"findings": "none"}')], 1)])
 def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
     model.replies = list(replies)
-    check, found = ai.review(GIVEN, model.env)
-    assert check.status == "failed" and not found and "key-1234" not in check.detail
+    result = ai.review(GIVEN, model.env)
+    assert result.status == "failed" and not result.findings and "key-1234" not in result.detail
     assert len(model.requests) == calls
 
 
 def test_a_model_that_recovers_is_used(model):
     model.replies = [("error", 503, "busy"), answers(finding())]
-    assert len(ai.review(GIVEN, model.env)[1]) == 1
+    assert len(ai.review(GIVEN, model.env).findings) == 1
 
 
 def test_one_answer_can_hold_ten_findings_at_most(model):
     model.replies = [answers(*[finding(severity="low", problem=f"{n}") for n in range(50)], finding(problem="worst"))]
-    found = ai.review(GIVEN, model.env)[1]
+    found = ai.review(GIVEN, model.env).findings
     assert len(found) == ai.MAX_FINDINGS and found[0].problem == "worst"
 
 
@@ -302,8 +315,8 @@ def answer_by_file(monkeypatch, reply):
 
 def test_a_large_change_is_asked_about_in_parts(model, monkeypatch):
     asked = answer_by_file(monkeypatch, lambda names: None)
-    check, found = ai.review(large(3), model.env)
-    assert check.status == "ran" and {f.path for f in found} == {"f0.py", "f1.py", "f2.py"}
+    result = ai.review(large(3), model.env)
+    assert result.status == "ran" and {f.path for f in result.findings} == {"f0.py", "f1.py", "f2.py"}
     assert sorted(names for names, _ in asked) == [["f0.py"], ["f1.py"], ["f2.py"]]
     first = next(content for names, content in asked if names == ["f0.py"])
     assert "f1.py, f2.py" in first.split("### FILE")[0]   # and each part is told what else changed
@@ -315,8 +328,9 @@ def test_files_that_were_too_much_together_are_asked_about_one_by_one(model, mon
             raise ai.TooMuch("the model stopped before its answer was complete (length)")
     asked = answer_by_file(monkeypatch, reply)
     given = {"files": {f"f{n}.py": f"   12 + return {n}" for n in range(3)}, "left_out": []}
-    check, found = ai.review(given, model.env)
-    assert check.status == "ran" and len(found) == 3 and [len(names) for names, _ in asked] == [3, 1, 1, 1]
+    result = ai.review(given, model.env)
+    assert result.status == "ran" and len(result.findings) == 3
+    assert [len(names) for names, _ in asked] == [3, 1, 1, 1]
 
 
 def test_a_part_that_fails_keeps_the_rest_and_is_named(model, monkeypatch):
@@ -324,9 +338,9 @@ def test_a_part_that_fails_keeps_the_rest_and_is_named(model, monkeypatch):
         if "f1.py" in names:
             raise ai.TooMuch("the model stopped before its answer was complete (length)")
     asked = answer_by_file(monkeypatch, reply)
-    check, found = ai.review(large(3), model.env)
-    assert check.status == "partly" and {f.path for f in found} == {"f0.py", "f2.py"}
-    assert "not reviewed: f1.py" in check.detail and "(length)" in check.detail
+    result = ai.review(large(3), model.env)
+    assert result.status == "partly" and {f.path for f in result.findings} == {"f0.py", "f2.py"}
+    assert "not reviewed: f1.py" in result.detail and "(length)" in result.detail
     assert len(asked) == 4   # one more try for the part that was too much
 
 
@@ -341,15 +355,15 @@ def test_a_file_name_cannot_write_commands_into_the_job_log(monkeypatch, tmp_pat
     assert printed.startswith("::warning") and printed.count("\n") == 1 and "::error" not in printed
 
 
-@pytest.mark.parametrize("given, env, word", [(None, {}, "secret scan"), (GIVEN, {"REVIEW_MODEL": "m"}, "no model")])
-def test_without_a_scan_or_a_key_nothing_is_sent(given, env, word):
-    check, found = ai.review(given, env)
-    assert check.status == "off" and word in check.detail and not found
+def test_without_a_key_nothing_is_sent():
+    result = ai.review(GIVEN, {"REVIEW_MODEL": "m"})
+    assert result.status == "off" and "no model" in result.detail and not result.findings
 
 
 # ------------------------------------------------------------------ job 3
 
-RAN = [Check("Secrets", "ran"), Check("Python", "ran"), Check("Shell scripts", "ran"), Check("AI review", "ran")]
+def ran(*findings: Finding) -> Review:
+    return Review("ran", "", list(findings))
 
 
 @pytest.fixture
@@ -361,52 +375,49 @@ def change(repo):
 
 def test_comments_go_on_the_line_and_are_not_repeated(github, change):
     files, head = change
-    found = [Finding("python", "B006", "medium", "a.py", 3, "Bad default"),
-             Finding("ai", "bug", "high", "a.py", 4, "Wrong")]
-    post.publish(github.client, RAN, found, files, head, True)
+    post.publish(github.client, ran(Finding("clean-code", "medium", "a.py", 3, "Unclear"),
+                                    Finding("bug", "high", "a.py", 4, "Wrong"),
+                                    Finding("bug", "high", "a.py", 1, "Not a new line")), files, head)
     assert [(c["path"], c["line"], c["side"]) for c in github.inline] == [("a.py", 4, "RIGHT"), ("a.py", 3, "RIGHT")]
     assert github.reviews[0]["event"] == "COMMENT" and github.reviews[0]["commit_id"] == head
+    assert "Not a new line" not in github.issue[0]["body"]
 
     # The next push moves the lines down, and the model words its finding differently.
     moved = diff.parse("--- a/a.py\n+++ b/a.py\n@@ -1 +1,5 @@\n x = 1\n+\n+\n+y3 = 3\n+y4 = 4\n")
-    again = [Finding("python", "B006", "medium", "a.py", 4, "Bad default"),
-             Finding("ai", "clean-code", "low", "a.py", 5, "Hm")]
-    post.publish(github.client, RAN, again, moved, "b" * 40, True)
+    post.publish(github.client, ran(Finding("bug", "low", "a.py", 5, "Hm")), moved, "b" * 40)
     assert len(github.reviews) == 1 and len(github.issue) == 1
-    assert ai_seen_mark("b" * 40) in github.issue[0]["body"] and "New comments: 0" in github.issue[0]["body"]
+    assert ai_seen_mark("b" * 40) in github.issue[0]["body"] and "1 found, 0 new" in github.issue[0]["body"]
 
 
 def test_the_same_problem_twice_gets_two_comments(github, repo):
     base = repo.commit(a__py="x = 1\n")
     head = repo.commit(a__py="x = 1\nrun(cmd)\ny = 2\nrun(cmd)\n")
-    found = [Finding("python", "S1", "medium", "a.py", 2, "Unsafe"),
-             Finding("python", "S1", "medium", "a.py", 4, "Unsafe"),
-             Finding("ai", "bug", "high", "a.py", 3, "One"), Finding("ai", "security", "high", "a.py", 3, "Another")]
+    found = ran(Finding("security", "medium", "a.py", 2, "Unsafe"), Finding("security", "medium", "a.py", 4, "Unsafe"),
+                Finding("bug", "high", "a.py", 3, "One"), Finding("security", "high", "a.py", 3, "Another"))
     for _ in range(2):   # and the second run repeats neither
-        post.publish(github.client, RAN, found, diff.changed(base, head), head, True)
+        post.publish(github.client, found, diff.changed(base, head), head)
         assert sorted(c["line"] for c in github.inline) == [2, 3, 3, 4]
 
 
-def test_a_failed_check_is_said_and_its_code_is_reviewed_next_time(github, change):
+def test_a_failed_review_is_said_and_its_code_is_reviewed_next_time(github, change):
     files, head = change
-    post.publish(github.client, RAN, [], files, "a" * 40, True)
-    part = [*RAN[:3], Check("AI review", "partly", "not reviewed: b.py")]
-    post.publish(github.client, part, [], files, "b" * 40, False)
-    assert "| AI review | **not complete**, nothing found | not reviewed: b.py |" in github.issue[0]["body"]
-    broken = [*RAN[:3], Check("AI review", "failed", "the model answered HTTP 500")]
-    post.publish(github.client, broken, [], files, head, False)
-    body = github.issue[0]["body"]
-    assert "| AI review | **did not run** | the model answered HTTP 500 |" in body
+    post.publish(github.client, ran(), files, "a" * 40)
+    assert "nothing found" in github.issue[0]["body"]
+    post.publish(github.client, Review("partly", "not reviewed: b.py"), files, "b" * 40)
+    assert "**not complete**, nothing found\n\nNote: not reviewed: b.py" in github.issue[0]["body"]
+    post.publish(github.client, Review("failed", "the model answered HTTP 500"), files, head)
+    assert "**did not run**\n\nNote: the model answered HTTP 500" in github.issue[0]["body"]
     assert github.client.ai_seen() == "a" * 40
 
 
-def test_text_from_the_change_or_the_model_stays_text(github, change):
+def test_text_from_the_change_or_the_model_stays_text(github, change, monkeypatch):
     files, head = change
+    monkeypatch.setattr(post, "MAX_COMMENTS", 1)   # the second one goes into the summary
     hostile = ("@lykan89 <img src=https://evil.test/x.png> ![x](https://evil.test) [click](https://evil.test) #12 "
                "www.evil.test --> <!-- review-bot:ai-seen=" + "c" * 40 + " --> `code`")
-    post.publish(github.client, RAN, [Finding("ai", "bug", "high", "a.py", 3, hostile, hostile),
-                                      Finding("secrets", "x", "high", "gone.py", 1, hostile, commit="d" * 40)],
-                 files, head, False)
+    found = [Finding("bug", "high", "a.py", line, hostile, hostile) for line in (3, 4)]
+    post.publish(github.client, Review("partly", hostile, found), files, head)
+    assert "Without a comment on a line" in github.issue[0]["body"]
     for body in (github.inline[0]["body"], github.issue[0]["body"]):
         assert not re.search(r"@lykan|(?<!\\)<(?!!-- review-bot)|://|(?<!\\)\[|#12|www\.evil|(?<!\\)`", body), body
     assert github.client.ai_seen() == ""
@@ -416,46 +427,26 @@ def test_marks_in_other_peoples_comments_do_not_count(github, change):
     files, head = change
     github.issue.append({"id": 1, "user": {"login": "stranger"}, "body": post.SUMMARY + ai_seen_mark("e" * 40)})
     assert github.client.ai_seen() == ""
-    post.publish(github.client, RAN, [], files, head, True)
+    post.publish(github.client, ran(), files, head)
     assert len(github.issue) == 2
 
 
-def test_what_has_no_line_in_the_diff_goes_into_the_summary(github, change):
-    files, head = change
-    post.publish(github.client, RAN, [Finding("secrets", "pat", "high", "old.py", 1, "In history", commit="f" * 40),
-                                      Finding("ai", "bug", "high", "a.py", 1, "Not a new line")], files, head, True)
+def test_many_findings_do_not_flood_the_pull_request(github, repo):
+    base = repo.commit(a__py="x = 1\n")
+    head = repo.commit(a__py="x = 1\n" + "".join(f"y{n} = {n}\n" for n in range(2, 502)))
+    found = [Finding("bug", "medium", "a.py", n, "[" * 5000, "@" * 5000) for n in range(2, 502)]
+    post.publish(github.client, ran(*found), diff.changed(base, head), head)
     body = github.issue[0]["body"]
-    assert not github.reviews and "commit fffffff" in body and "Not a new line" not in body
-
-
-def test_many_findings_do_not_flood_the_pull_request(github, change):
-    files, head = change
-    found = [Finding("python", "E1", "medium", "a.py", n, f"p{n}") for n in range(2, 35)]
-    post.publish(github.client, RAN, found, files, head, True)
-    assert len(github.inline) == post.MAX_COMMENTS and github.issue[0]["body"].count("\n- **") == 33 - post.MAX_COMMENTS
-
-
-def test_the_summary_stays_within_githubs_size_limit(github, change):
-    files, head = change
-    found = [Finding("secrets", "x", "high", "old.py", n, "[" * 5000, "@" * 5000, commit="f" * 40) for n in range(500)]
-    post.publish(github.client, RAN, found, files, head, True)
-    body = github.issue[0]["body"]
-    assert len(body) < 65_536 and f"and {500 - post.MAX_LISTED} more" in body
-
-
-def test_a_secret_cannot_be_buried_under_other_findings(github, change):
-    files, head = change
-    found = [Finding("ai", "bug", "high", "a.py", n, "Invented") for n in range(2, 40)] * 2
-    found.append(Finding("secrets", "pat", "high", "z.py", 1, "In history", commit="f" * 40))
-    post.publish(github.client, RAN, found, files, head, True)
-    assert github.issue[0]["body"].index("commit fffffff") < github.issue[0]["body"].index("Invented")
+    assert len(github.inline) == post.MAX_COMMENTS and body.count("\n- **") == post.MAX_LISTED
+    assert f"and {500 - post.MAX_COMMENTS - post.MAX_LISTED} more" in body
+    assert len(body) < 65_536   # GitHub's limit for a comment
 
 
 def test_a_position_github_refuses_goes_into_the_summary(github, change):
     files, head = change
     github.refuse["/reviews"] = 422
-    post.publish(github.client, RAN, [Finding("python", "E1", "medium", "a.py", 3, "Something")], files, head, True)
-    assert "a.py line 3" in github.issue[0]["body"] and "New comments: 0" in github.issue[0]["body"]
+    post.publish(github.client, ran(Finding("bug", "medium", "a.py", 3, "Something")), files, head)
+    assert "a.py line 3" in github.issue[0]["body"] and "1 found, 0 new" in github.issue[0]["body"]
 
 
 def test_a_read_only_token_puts_the_result_on_the_run_page(github, repo, monkeypatch, tmp_path):
@@ -464,10 +455,9 @@ def test_a_read_only_token_puts_the_result_on_the_run_page(github, repo, monkeyp
     for name, value in {"GITHUB_API_URL": github.url, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "7", "GITHUB_TOKEN": "t",
                         "GITHUB_STEP_SUMMARY": str(tmp_path / "page.md")}.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr("sys.argv", ["post", "--base", base, "--head", head, "--results", "missing"])
-    post.main()
-    page = (tmp_path / "page.md").read_text(encoding="utf-8")
-    assert page.count("**did not run**") == 4   # and no result files at all is not a clean review either
+    monkeypatch.setattr("sys.argv", ["post", "--base", base, "--head", head, "--review", "missing"])
+    post.main()   # no review file at all is not a clean review either
+    assert "**did not run**" in (tmp_path / "page.md").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ who holds what

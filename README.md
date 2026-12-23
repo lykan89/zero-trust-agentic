@@ -224,8 +224,30 @@ scripted model and a fake Firecrawl, so the suite never calls a paid API. The po
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
 `main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
-A review bot also comments on each pull request (secrets, syntax, style, and an AI review once a model key is set):
-[review_bot/README.md](review_bot/README.md).
+A review bot also has an AI review each pull request and comments on it: [review_bot/README.md](review_bot/README.md).
+
+### Before each commit
+
+A pre-commit hook looks at what you are about to commit: leaked secrets (gitleaks), and syntax and style of the lines you
+add in Python (Ruff) and shell scripts (ShellCheck). It stops the commit when it finds something and never changes a file.
+Set it up once per copy of the repository, in the project's Python environment:
+
+```
+pip install pre-commit==4.7.0
+pre-commit install --install-hooks --allow-missing-config
+```
+
+This downloads the pinned tools and can take a few minutes (gitleaks is built from its source; a missing Go compiler is
+downloaded for it). After that a commit takes about a second longer. On a branch from before the hook, which has no
+`.pre-commit-config.yaml`, commits go through unchecked, with a message that says so.
+
+- `pre-commit run` checks what is staged, without committing.
+- A false alarm: `# noqa: <rule>` on the line for Ruff, `# shellcheck disable=<rule>` above it for ShellCheck, an entry in
+  `.gitleaks.toml` for a value that is not a secret.
+- `SKIP=lint git commit ...` leaves out syntax and style, and still checks for secrets.
+
+The hook only works where it is installed. CI scans the whole history for secrets again on every pull request; nothing
+repeats the style check.
 
 ## Sign in and tokens (iteration 1; Keycloak since 2026-12-18)
 

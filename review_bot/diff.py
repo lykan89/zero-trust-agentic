@@ -1,4 +1,4 @@
-"""What a pull request changes, read from git: which lines it adds, and the text around them."""
+"""What a change holds, read from git: which lines it adds, and the text around them."""
 from __future__ import annotations
 
 import re
@@ -42,8 +42,17 @@ def is_ancestor(commit: str, head: str) -> bool:
 
 def changed(old: str, new: str, context: int = 0) -> dict[str, FileDiff]:
     """The text files that differ between two commits. Deleted and binary files are left out."""
+    return _diff(f"--unified={context}", old, new)
+
+
+def staged() -> dict[str, FileDiff]:
+    """What the next commit changes."""
+    return _diff("--unified=0", "--cached")
+
+
+def _diff(*what: str) -> dict[str, FileDiff]:
     return parse(git("diff", "--no-color", "--no-ext-diff", "--find-renames", "--diff-filter=d",
-                     "--src-prefix=a/", "--dst-prefix=b/", f"--unified={context}", old, new))
+                     "--src-prefix=a/", "--dst-prefix=b/", *what))
 
 
 def _name(written: str) -> str:

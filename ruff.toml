@@ -1,5 +1,5 @@
-# Rules for the review bot's Python check (review_bot/). Run them yourself with: ruff check
-# It reports only the lines a pull request adds, so older findings are not a to-do list.
+# Rules for the Python check before each commit (hooks/lint.py). It looks only at the lines a commit adds, so what
+# `ruff check` finds in older code is not a to-do list.
 target-version = "py313"
 line-length = 120
 
