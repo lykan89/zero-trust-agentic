@@ -175,7 +175,7 @@ def review(given: dict | None, env: dict) -> tuple[Check, list[Finding]]:
         return Check(NAME, "failed", reasons), []
     notes = [f"not reviewed: {', '.join(failed)} ({reasons})" if failed else "",
              f"too large, not reviewed: {', '.join(given['left_out'])}" if given["left_out"] else "",
-             f"{dropped} dropped because they matched no new line" if dropped else ""]
+             f"{dropped} dropped because they pointed at no new line" if dropped else ""]
     status = "partly" if failed or given["left_out"] else "ran"
     return Check(NAME, status, "; ".join(filter(None, notes))), found
 
@@ -188,7 +188,8 @@ def main() -> None:
     given = json.loads(args.input.read_text(encoding="utf-8")) if args.input.exists() else None
     check, found = review(given, dict(os.environ))
     if check.status in ("failed", "partly"):
-        print(f"::warning title=Review bot::{NAME} is not complete: {check.detail}")
+        # Without the reason: it can hold file names, and a line break in one would start a command of its own here.
+        print(f"::warning title=Review bot::{NAME} is not complete, the summary comment says why")
     # A file that was not reviewed must come back on the next push, so the change then does not count as reviewed.
     save(args.out, [check], found, complete=check.status == "ran")
 

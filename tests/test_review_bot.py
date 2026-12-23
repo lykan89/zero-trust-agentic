@@ -330,6 +330,17 @@ def test_a_part_that_fails_keeps_the_rest_and_is_named(model, monkeypatch):
     assert len(asked) == 4   # one more try for the part that was too much
 
 
+def test_a_file_name_cannot_write_commands_into_the_job_log(monkeypatch, tmp_path, capsys):
+    given = {"files": {}, "left_out": ["a\n::error::b.py"]}
+    (tmp_path / "in.json").write_text(json.dumps(given), encoding="utf-8")
+    for name in ("REVIEW_MODEL_API_KEY", "REVIEW_MODEL_BASE_URL", "REVIEW_MODEL"):
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setattr("sys.argv", ["ai", "--input", str(tmp_path / "in.json"), "--out", str(tmp_path / "ai.json")])
+    ai.main()
+    printed = capsys.readouterr().out
+    assert printed.startswith("::warning") and printed.count("\n") == 1 and "::error" not in printed
+
+
 @pytest.mark.parametrize("given, env, word", [(None, {}, "secret scan"), (GIVEN, {"REVIEW_MODEL": "m"}, "no model")])
 def test_without_a_scan_or_a_key_nothing_is_sent(given, env, word):
     check, found = ai.review(given, env)
