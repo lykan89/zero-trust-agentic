@@ -129,10 +129,11 @@ def ai_input(base: str, head: str, last_seen: str) -> dict:
             for line in hunk:
                 kind = "=" if line.kind == "+" and line.number not in fresh else line.kind
                 rows.append(f"{line.number or '':>5} {kind} {line.text}")
-        size += sum(len(row) + 1 for row in rows)
-        if size > AI_MAX_CHARS:
+        length = sum(len(row) + 1 for row in rows)
+        if size + length > AI_MAX_CHARS:
             left_out.append(path)
         else:
+            size += length
             blocks[path] = without_secrets(rows)
     return {"files": blocks, "left_out": left_out}
 

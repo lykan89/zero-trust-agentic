@@ -20,7 +20,7 @@ from review_bot.findings import SEVERITIES, Check, Finding, save
 NAME = "AI review"
 MAX_FINDINGS = 10
 RETRY_SECONDS = (5, 20)
-TIMEOUT_SECONDS = 600  # a model that thinks before it answers can take minutes
+TIMEOUT_SECONDS = 900  # a model that thinks before it answers can take minutes
 
 INSTRUCTIONS = """You review a pull request. The user message holds the changed files. Each row is: line number, a mark,
 the code. "+" is a new line to review. "=" was added earlier and already reviewed, "-" was removed, no mark means

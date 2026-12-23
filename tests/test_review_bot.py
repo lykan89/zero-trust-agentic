@@ -220,8 +220,8 @@ def test_a_file_too_large_for_the_model_is_named(repo, monkeypatch):
     monkeypatch.setattr(scan, "gitleaks", lambda *a: [])
     monkeypatch.setattr(scan, "AI_MAX_CHARS", 200)
     base = repo.commit(a__py="x = 1\n")
-    given = scan.ai_input(base, repo.commit(a__py="x = 2\n", b__py="y = 1\n" * 100), "")
-    assert set(given["files"]) == {"a.py"} and given["left_out"] == ["b.py"]
+    given = scan.ai_input(base, repo.commit(a__py="x = 2\n", b__py="y = 1\n" * 100, c__py="z = 1\n"), "")
+    assert set(given["files"]) == {"a.py", "c.py"} and given["left_out"] == ["b.py"]   # the small one after it stays
 
 
 # ------------------------------------------------------------------ job 2
@@ -260,7 +260,8 @@ def test_findings_must_quote_a_real_new_line(model):
 
 @pytest.mark.parametrize("replies, calls", [
     ([("error", 500, "key-1234")] * 3, 3), ([("error", 401, "bad key key-1234")], 1), ([("text", "Looks good!")], 1),
-    ([("cut", '{"findings": []}')], 1), ([("text", "  ")] * 3, 3), ([("text", "[]")], 1), ([("text", '{"findings": "none"}')], 1)])
+    ([("cut", '{"findings": []}')], 1), ([("text", "  ")] * 3, 3), ([("text", "[]")], 1),
+    ([("text", '{"findings": "none"}')], 1)])
 def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
     model.replies = list(replies)
     check, found = ai.review(GIVEN, model.env)
@@ -308,6 +309,17 @@ def test_comments_go_on_the_line_and_are_not_repeated(github, change):
     assert ai_seen_mark("b" * 40) in github.issue[0]["body"] and "New comments: 0" in github.issue[0]["body"]
 
 
+def test_the_same_problem_twice_gets_two_comments(github, repo):
+    base = repo.commit(a__py="x = 1\n")
+    head = repo.commit(a__py="x = 1\nrun(cmd)\ny = 2\nrun(cmd)\n")
+    found = [Finding("python", "S1", "medium", "a.py", 2, "Unsafe"),
+             Finding("python", "S1", "medium", "a.py", 4, "Unsafe"),
+             Finding("ai", "bug", "high", "a.py", 3, "One"), Finding("ai", "security", "high", "a.py", 3, "Another")]
+    for _ in range(2):   # and the second run repeats neither
+        post.publish(github.client, RAN, found, diff.changed(base, head), head, True)
+        assert sorted(c["line"] for c in github.inline) == [2, 3, 3, 4]
+
+
 def test_a_failed_check_is_said_and_its_code_is_reviewed_next_time(github, change):
     files, head = change
     post.publish(github.client, RAN, [], files, "a" * 40, True)
@@ -351,6 +363,14 @@ def test_many_findings_do_not_flood_the_pull_request(github, change):
     found = [Finding("python", "E1", "medium", "a.py", n, f"p{n}") for n in range(2, 35)]
     post.publish(github.client, RAN, found, files, head, True)
     assert len(github.inline) == post.MAX_COMMENTS and github.issue[0]["body"].count("\n- **") == 33 - post.MAX_COMMENTS
+
+
+def test_the_summary_stays_within_githubs_size_limit(github, change):
+    files, head = change
+    found = [Finding("secrets", "x", "high", "old.py", n, "[" * 5000, "@" * 5000, commit="f" * 40) for n in range(500)]
+    post.publish(github.client, RAN, found, files, head, True)
+    body = github.issue[0]["body"]
+    assert len(body) < 65_536 and f"and {500 - post.MAX_LISTED} more" in body
 
 
 def test_a_position_github_refuses_goes_into_the_summary(github, change):

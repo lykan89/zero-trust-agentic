@@ -36,14 +36,16 @@ text, the key and write access in one place.
 ## Consequences
 
 - Each push with new code costs one model call of up to about 30,000 tokens of code. Files beyond that are named in the
-  summary as not reviewed.
+  summary as not reviewed. A model that thinks first needs minutes: 9 for the 1,300 lines of the bot itself.
 - The changed code goes to the model's provider. This repository is public, so nothing private leaves.
 
 What stays open:
 
 - Text in a change can talk the model out of a finding. The AI review is a second pair of eyes, not a control.
-- With `pull_request`, the workflow and the bot come from the pull request itself, so someone who may push a branch here
-  can change them and reach the key. That is why the key should be one of its own, with a spending limit.
+- With `pull_request`, the workflow, the bot and its settings (`.gitleaks.toml`, `ruff.toml`, `guide.md`) come from the
+  pull request itself, so someone who may push a branch here can change them, hide a finding or reach the key. Reading
+  them from `main` would not close this, because the workflow file could be changed as well. That is why the key should
+  be one of its own, with a spending limit, and why a change to these files deserves a look.
 - A function that becomes too complex is reported on its `def` line, so only when that line is new.
 
 ## Where

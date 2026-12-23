@@ -10,6 +10,7 @@ import argparse
 import os
 import re
 import urllib.error
+from collections import Counter
 from pathlib import Path
 
 from review_bot import diff
@@ -17,6 +18,7 @@ from review_bot.findings import SEVERITIES, Check, Finding, load
 from review_bot.github import SUMMARY, GitHub, ai_seen_mark, finding_mark
 
 MAX_COMMENTS = 20
+MAX_LISTED = 20   # in the summary; GitHub refuses a comment over 65,536 characters
 LABELS = {"secrets": "Secret", "python": "Python", "shell": "Shell", "ai": "AI review"}
 SOURCES = {"Secrets": "secrets", "Python": "python", "Shell scripts": "shell", "AI review": "ai"}
 
@@ -53,9 +55,12 @@ def summary(checks: list[Check], findings: list[Finding], unplaced: list[Finding
     parts = [SUMMARY, "## Automated review", f"Commit {head[:7]}. New comments: {new}.",
              "\n".join(["| Check | Result | Note |", "| --- | --- | --- |", *rows])]
     if unplaced:
-        parts.append("Without a comment on a line:\n\n" + "\n".join(
-            f"- **{LABELS[f.source]}, {f.severity}** {where(f)}: {plain(f.problem)} {plain(f.suggestion)}".rstrip()
-            for f in unplaced))
+        listed = [f"- **{LABELS[f.source]}, {f.severity}** {where(f)}: "
+                  f"{plain(f.problem, 300)} {plain(f.suggestion, 300)}".rstrip()
+                  for f in unplaced[:MAX_LISTED]]
+        if len(unplaced) > MAX_LISTED:
+            listed.append(f"- and {len(unplaced) - MAX_LISTED} more")
+        parts.append("Without a comment on a line:\n\n" + "\n".join(listed))
     parts.append("Only lines this pull request adds are checked, and the AI review covers only code that is new since "
                  "its last run. AI comments can be wrong. Nothing here changes code or blocks the merge.")
     if seen:
@@ -66,8 +71,8 @@ def summary(checks: list[Check], findings: list[Finding], unplaced: list[Finding
 def publish(github: GitHub, checks: list[Check], findings: list[Finding], files: dict[str, diff.FileDiff],
             head: str, ai_complete: bool) -> str:
     """Posts what is new and returns the summary."""
-    findings = sorted(findings, key=lambda f: SEVERITIES.index(f.severity))
-    done = github.commented()
+    findings = sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), f.path, f.line))
+    done, seen = github.commented(), Counter()
     comments, placed, unplaced = [], [], []
     for finding in findings:
         text = files[finding.path].added.get(finding.line) if finding.path in files and not finding.commit else None
@@ -75,13 +80,14 @@ def publish(github: GitHub, checks: list[Check], findings: list[Finding], files:
             if finding.source != "ai":  # an AI finding that points nowhere is a mistake
                 unplaced.append(finding)
             continue
-        fingerprint = finding.fingerprint(text)
+        same = finding.fingerprint(text)
+        fingerprint = finding.fingerprint(text, seen[same])
+        seen[same] += 1
         if fingerprint in done:
             continue
         if len(comments) == MAX_COMMENTS:
             unplaced.append(finding)
             continue
-        done.add(fingerprint)
         placed.append(finding)
         comments.append({"path": finding.path, "line": finding.line, "side": "RIGHT",
                          "body": comment(finding, fingerprint)})

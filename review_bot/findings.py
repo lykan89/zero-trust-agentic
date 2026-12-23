@@ -20,11 +20,12 @@ class Finding:
     suggestion: str = ""
     commit: str = ""  # only for a secret that is in the branch's history and no longer in its files
 
-    def fingerprint(self, line_text: str) -> str:
+    def fingerprint(self, line_text: str, nth: int = 0) -> str:
         """The same for as long as the problem and its line stay the same, wherever the line moves. A model words
-        and names the same problem differently each time, so for "ai" the line alone counts."""
+        and names the same problem differently each time, so for "ai" the line alone counts. `nth` tells apart findings
+        of one run that are the same otherwise: two equal lines, or two AI comments on one line."""
         rule = "" if self.source == "ai" else self.rule
-        parts = [self.source, rule, self.path, self.commit, " ".join(line_text.split())]
+        parts = [self.source, rule, self.path, self.commit, " ".join(line_text.split()), *([str(nth)] if nth else [])]
         return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
 
