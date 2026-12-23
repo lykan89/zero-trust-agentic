@@ -69,7 +69,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] Keep secrets out of the session state (today: encrypted, and readable from the PC only)
 - [x] ~~F28 and F29 on AWS (2026-12-22): a leftover process of one sandbox run was gone in the next, and the release job
       signs in with the repository's ids~~
-- [ ] Put the script that collects pod states and logs (`.local/diag.sh`) into infra/scripts (B-79)
+- [x] ~~The script that collects pod states and logs is in the repository: infra/scripts/diag.sh (B-79)~~
 - [ ] F30 on AWS: the deny is applied; try to read the state with the plan role
 - [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
 - [ ] Topics 6 to 14 of the review (token service, approvals, RLS, TLS inside the cluster, labels before the model...)

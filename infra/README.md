@@ -181,6 +181,9 @@ Every later session is just `infra/scripts/up.sh` ... work ... `infra/scripts/do
 signed image; to pin another: `APP_IMAGE_DIGEST=sha256:... infra/scripts/up.sh`.
 To change a running session, run `up.sh` again with the switch, e.g. `infra/scripts/up.sh -var=enable_web_research=true`.
 The plan it prints is long; share only the lines from `Plan:` down.
+If a start fails or a pod is not ready, run `infra/scripts/diag.sh`. It saves pod states, events and logs in
+`.local/diag` (git-ignored, secrets replaced by `***`); start with `pods.txt` and `events.txt`. Run it before `down.sh`
+too if you want to keep the logs.
 Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer from now.
 
 ## Switches (session stack variables)

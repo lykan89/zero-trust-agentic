@@ -3,7 +3,10 @@ screen. No AWS account is needed: the AWS clients are replaced by small fakes, a
 as plain Python. Locally none of these paths is used (every cloud setting is empty)."""
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -297,3 +300,47 @@ def test_the_vault_setup_keeps_a_token_that_is_right():
     keep, replace = script.split('if [ "$policies" = ')[1].split("\nelse\n")
     assert "token renew" in keep and "token revoke" not in keep
     assert script.count("vault token revoke") == 1 and "vault token revoke" in replace
+
+
+# ------------------------------------------------------------------ infra/scripts/diag.sh
+_FAKE_KUBECTL = """#!/usr/bin/env bash
+case "$*" in
+  *"get pods -o name"*) printf 'pod/api-1\\r\\npod/ui-1\\r\\n' ;;
+  *"logs pod/ui-1"*--previous*) echo 'Error from server (BadRequest): previous terminated container "ui" in pod "ui-1" not found' >&2; exit 1 ;;
+  *"logs pod/api-1"*--previous*) echo 'the api stopped: no credentials' ;;
+  *"logs pod/api-1"*) cat "$FAKE_LOG" ;;
+  *) echo "ran: $*" ;;
+esac
+"""
+
+
+@needs_linux
+def test_diag_script_saves_states_and_logs_without_secrets(tmp_path):
+    """The saved files get shared to find a fault, so nothing in them may open anything (B-79)."""
+    scripts = tmp_path / "infra" / "scripts"
+    shutil.copytree(Path("infra/scripts"), scripts)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, text in (("kubectl", _FAKE_KUBECTL), ("aws", "#!/bin/sh\necho 123456789012\n")):
+        (bin_dir / name).write_text(text)
+        (bin_dir / name).chmod(0o755)
+    marked = [f"MARKED{n}xxxxxxxxxxxxxxxxxxxx" for n in range(8)]
+    log = tmp_path / "log"
+    log.write_text("\n".join([
+        "a normal line about ticket FC-4521",
+        f"Root Token: {marked[0]}",
+        json.dumps({"password": marked[1], "user": "tom"}, separators=(",", ":")),
+        f"Authorization: Bearer {marked[2]}",
+        f"connecting to postgresql://zta_app:{marked[3]}@postgres:5432/zta",
+        "jwt " + ".".join(["eyJ" + marked[4], "eyJ" + marked[5], "sig"]),
+        "login with hvs" + "." + marked[6],
+        "key " + "sk" + "-" + marked[7],
+    ]) + "\n")
+    run = subprocess.run(["bash", str(scripts / "diag.sh")], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log)})
+    assert run.returncode == 0, run.stderr
+    saved = {f.name: f.read_text() for f in (tmp_path / ".local" / "diag").iterdir()}
+    assert {"pods.txt", "events.txt", "describe.txt", "log-api-1.txt", "log-ui-1.txt", "prev-api-1.txt"} <= set(saved)
+    assert "prev-ui-1.txt" not in saved, "a pod that never restarted has no earlier log"
+    assert "a normal line about ticket FC-4521" in saved["log-api-1.txt"]
+    assert "MARKED" not in "".join(saved.values())
