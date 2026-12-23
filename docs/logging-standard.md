@@ -99,7 +99,7 @@ In the last column: *word* is one of our own fixed words, *id* an identifier we 
 | `similarity`, `score`, `rerank_score` | How well the articles matched | number |
 | `found`, `findings` | Personal data found, counted per kind; for a ticket, whether it exists | number |
 | `args`, `result`, `zta.plan` | Tool arguments, tool result, the model's plan | digest |
-| `model`, `embedding_model`, `image`, `runtime` | Model, container image, sandbox type | word |
+| `model`, `gen_ai.response.model`, `embedding_model`, `image`, `runtime` | Model (the second one: the model that answered, which may be the fallback), container image, sandbox type | word |
 | `identity`, `policies`, `username` | Which service read which secret from Vault; `username` is the short-lived database login Vault made, not a person | word, id |
 | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `zta.usage_estimated` | Tokens used | number |
 | `gen_ai.response.finish_reasons`, `zta.status`, `zta.tool_calls`, `zta.tools_called`, `zta.tools_offered`, `zta.plan_tools`, `zta.invalid_tool_call` | How a turn or call ended, tool names | word |

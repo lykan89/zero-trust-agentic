@@ -3,7 +3,10 @@ screen. No AWS account is needed: the AWS clients are replaced by small fakes, a
 as plain Python. Locally none of these paths is used (every cloud setting is empty)."""
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -251,3 +254,93 @@ def test_the_cloud_app_knows_what_the_model_costs():
     for container in api["spec"]["template"]["spec"]["containers"]:   # the api and the researcher both call the model
         env = {e["name"]: e.get("value") for e in container["env"]}
         assert float(env["MODEL_PRICE_INPUT_PER_MTOK"]) > 0 and float(env["MODEL_PRICE_OUTPUT_PER_MTOK"]) > 0
+
+
+def test_a_plan_shows_no_session_secret():
+    """B-66: when the app release changes, `terraform plan` prints the old release's `values` in clear text. The Helm
+    provider leaves out only what is in set_sensitive."""
+    app = Path("infra/session/app.tf").read_text(encoding="utf-8").split('resource "helm_release" "app"')[1]
+    values = app.split("  values = [yamlencode({")[1].split("\n  })]")[0]
+    assert not re.search(r"random_password|tls_private_key|local\.realm\b|secrets", values)
+    hidden = app.split("  set_sensitive = [{")[1].split("\n  }]")[0]
+    chart = "".join(f.read_text(encoding="utf-8") for f in Path("deploy/chart/templates").glob("*.yaml"))
+    used = set(re.findall(r"\.Values\.secrets\.(\w+)", chart))
+    assert used and used == set(re.findall(r"^      (\w+) +=", hidden, flags=re.M))
+
+
+def test_every_reason_to_hold_an_upload_has_plain_words():
+    """B-67: the page showed "It bedrock_prompt_attack." for a chunk the AWS filter caught."""
+    source = Path("services/ui/app.py").read_text(encoding="utf-8")
+    space: dict = {}
+    exec("SIGNAL_NAMES = {" + source.split("SIGNAL_NAMES = {")[1].split("\n}")[0] + "\n}", space)   # noqa: S102
+    reasons = {name for name, _, _ in screening.SIGNALS} | {"bedrock_prompt_attack", "bedrock_unavailable"}
+    assert reasons <= set(space["SIGNAL_NAMES"])
+
+
+@pytest.mark.parametrize("answered, warned", [("deepseek-flash", 0), ("backup-model:0", 1), ("two words", 0), (None, 0)])
+def test_the_trace_names_the_model_that_answered(monkeypatch, answered, warned):
+    """B-68: with the main model down, every trace still named the main model."""
+    from langchain_core.messages import AIMessage
+
+    from services import observability
+
+    said, seen = [], {}
+    monkeypatch.setattr(config, "MODEL_FALLBACK_MODEL", "backup-model:0")
+    monkeypatch.setattr(observability.logfire, "warn", lambda text, **fields: said.append(fields))
+    span = type("Span", (), {"set_attribute": staticmethod(seen.__setitem__)})
+    reply = AIMessage(content="ok", response_metadata={"model_name": answered} if answered else {})
+    observability.record_chat(span, [], reply, {"input_tokens": 1, "output_tokens": 1})
+    assert seen.get("gen_ai.response.model") == (answered if answered and " " not in answered else None)
+    assert len(said) == warned
+
+
+def test_the_vault_setup_keeps_a_token_that_is_right():
+    """B-69: it runs again on every update of a session, and revoking the API's token drops the API's database login."""
+    script = Path("vault/init.sh").read_text(encoding="utf-8")
+    keep, replace = script.split('if [ "$policies" = ')[1].split("\nelse\n")
+    assert "token renew" in keep and "token revoke" not in keep
+    assert script.count("vault token revoke") == 1 and "vault token revoke" in replace
+
+
+# ------------------------------------------------------------------ infra/scripts/diag.sh
+_FAKE_KUBECTL = """#!/usr/bin/env bash
+case "$*" in
+  *"get pods -o name"*) printf 'pod/api-1\\r\\npod/ui-1\\r\\n' ;;
+  *"logs pod/ui-1"*--previous*) echo 'Error from server (BadRequest): previous terminated container "ui" in pod "ui-1" not found' >&2; exit 1 ;;
+  *"logs pod/api-1"*--previous*) echo 'the api stopped: no credentials' ;;
+  *"logs pod/api-1"*) cat "$FAKE_LOG" ;;
+  *) echo "ran: $*" ;;
+esac
+"""
+
+
+@needs_linux
+def test_diag_script_saves_states_and_logs_without_secrets(tmp_path):
+    """The saved files get shared to find a fault, so nothing in them may open anything (B-79)."""
+    scripts = tmp_path / "infra" / "scripts"
+    shutil.copytree(Path("infra/scripts"), scripts)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, text in (("kubectl", _FAKE_KUBECTL), ("aws", "#!/bin/sh\necho 123456789012\n")):
+        (bin_dir / name).write_text(text)
+        (bin_dir / name).chmod(0o755)
+    marked = [f"MARKED{n}xxxxxxxxxxxxxxxxxxxx" for n in range(8)]
+    log = tmp_path / "log"
+    log.write_text("\n".join([
+        "a normal line about ticket FC-4521",
+        f"Root Token: {marked[0]}",
+        json.dumps({"password": marked[1], "user": "tom"}, separators=(",", ":")),
+        f"Authorization: Bearer {marked[2]}",
+        f"connecting to postgresql://zta_app:{marked[3]}@postgres:5432/zta",
+        "jwt " + ".".join(["eyJ" + marked[4], "eyJ" + marked[5], "sig"]),
+        "login with hvs" + "." + marked[6],
+        "key " + "sk" + "-" + marked[7],
+    ]) + "\n")
+    run = subprocess.run(["bash", str(scripts / "diag.sh")], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log)})
+    assert run.returncode == 0, run.stderr
+    saved = {f.name: f.read_text() for f in (tmp_path / ".local" / "diag").iterdir()}
+    assert {"pods.txt", "events.txt", "describe.txt", "log-api-1.txt", "log-ui-1.txt", "prev-api-1.txt"} <= set(saved)
+    assert "prev-ui-1.txt" not in saved, "a pod that never restarted has no earlier log"
+    assert "a normal line about ticket FC-4521" in saved["log-api-1.txt"]
+    assert "MARKED" not in "".join(saved.values())

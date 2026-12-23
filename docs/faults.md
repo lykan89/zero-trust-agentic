@@ -63,7 +63,7 @@ code. Tests: tests/attacks/test_web_researcher.py (58), test_web_researcher_char
 - The four processes (web tool server, gateway, researcher, API) also ran apart from each other, each with only the
   settings the chart gives it. The researcher does not start with the API's powers.
 - F33 was found while measuring the cleaner on hostile pages. Uploads used the same code, so it was open there too.
-- Not tried: a real Firecrawl account, and AWS.
+- Not tried in that run: a real Firecrawl account, and AWS. Both worked later (the PC on 2026-12-22, AWS on 2026-12-23).
 
 ## Architecture review (2026-12-22)
 

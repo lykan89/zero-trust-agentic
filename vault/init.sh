@@ -134,6 +134,13 @@ for name in kb-search tickets email ingest sandbox gateway migrate web researche
   vault write "auth/approle/role/zta-$name/custom-secret-id" secret_id="$secret_id" >/dev/null
 done
 
-vault token revoke "$API_TOKEN_ID" >/dev/null 2>&1 || true
-vault token create -id="$API_TOKEN_ID" -policy=zta-api -period=24h -orphan >/dev/null
+# Keep a token that is already right: revoking it also drops every database login it has handed out, and a running API
+# would go on using one of those (B-69).
+policies="$(vault token lookup -format=json "$API_TOKEN_ID" 2>/dev/null | tr -d ' \n' | sed -n 's/.*"policies":\[\([^]]*\)\].*/\1/p')"
+if [ "$policies" = '"default","zta-api"' ]; then
+  vault token renew "$API_TOKEN_ID" >/dev/null
+else
+  vault token revoke "$API_TOKEN_ID" >/dev/null 2>&1 || true
+  vault token create -id="$API_TOKEN_ID" -policy=zta-api -period=24h -orphan >/dev/null
+fi
 echo "vault-init: done (database roles zta-runtime, zta-migrate, zta-kb-search, zta-tickets, zta-ingest, zta-email, zta-gateway, zta-web, zta-researcher; secret/zta/smtp, secret/zta/firecrawl; transit key zta-audit; token $( [ "$API_TOKEN_ID" = zta-api-dev-token ] && echo zta-api-dev-token || echo '(from the secret)'); AppRoles zta-kb-search, zta-tickets, zta-email, zta-ingest, zta-sandbox, zta-gateway, zta-migrate, zta-web, zta-researcher)"

@@ -203,7 +203,19 @@ resource "helm_release" "app" {
       keycloak = aws_lb_target_group.keycloak.arn
     }
     albSourceCidrs = module.vpc.public_subnets_cidr_blocks
-    secrets = {
+    files = {
+      seed      = { for f in fileset("${path.module}/../../seed", "*.sql") : f => file("${path.module}/../../seed/${f}") }
+      policy    = { for f in fileset("${path.module}/../../policy", "*.{rego,json}") : f => file("${path.module}/../../policy/${f}") if !endswith(f, "_test.rego") }
+      vaultInit = file("${path.module}/../../vault/init.sh")
+    }
+  })]
+
+  # The chart's `secrets`. Not in `values`: when the release changes, the plan prints the old release's values in clear
+  # text, and only what is set here is left out (B-66). type = "literal": the value is read as YAML, and JSON is YAML.
+  set_sensitive = [{
+    name = "secrets"
+    type = "literal"
+    value = jsonencode({
       postgresPassword      = random_password.app["postgres"].result
       keycloakDbPassword    = random_password.app["keycloak-db"].result
       keycloakAdminPassword = random_password.app["keycloak-admin"].result
@@ -215,13 +227,8 @@ resource "helm_release" "app" {
       jwtPrivateKeyPem      = tls_private_key.jwt.private_key_pem
       jwtPublicKeyPem       = tls_private_key.jwt.public_key_pem
       realmJson             = jsonencode(local.realm)
-    }
-    files = {
-      seed      = { for f in fileset("${path.module}/../../seed", "*.sql") : f => file("${path.module}/../../seed/${f}") }
-      policy    = { for f in fileset("${path.module}/../../policy", "*.{rego,json}") : f => file("${path.module}/../../policy/${f}") if !endswith(f, "_test.rego") }
-      vaultInit = file("${path.module}/../../vault/init.sh")
-    }
-  })]
+    })
+  }]
 
   depends_on = [
     helm_release.policies, # admission rules first, so no pod is ever admitted without them

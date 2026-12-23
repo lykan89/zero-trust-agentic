@@ -30,6 +30,7 @@ Import this module BEFORE anything that imports langchain or langgraph: LangChai
 OpenTelemetry tracing if the LANGSMITH_* variables are set when it is first imported.
 """
 import os
+import re
 import sys
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -157,7 +158,21 @@ def chat_span(ctx, purpose: str = "agent") -> Iterator[Any]:
         yield span
 
 
+_MODEL_NAME = re.compile(r"[\w.:/@-]{1,100}")
+
+
+def _answering_model(response) -> str:
+    """The model the provider says answered; "" if it says nothing usable. Not always the one we asked for: the model
+    gateway may have switched to the fallback (services/agent/model_gateway.py)."""
+    name = (getattr(response, "response_metadata", None) or {}).get("model_name")
+    return name if isinstance(name, str) and _MODEL_NAME.fullmatch(name) else ""
+
+
 def record_chat(span, messages_in: list, response, usage: dict[str, int]) -> None:
+    if model := _answering_model(response):
+        span.set_attribute("gen_ai.response.model", model)
+        if model == config.MODEL_FALLBACK_MODEL:   # a line of its own: the primary model is failing
+            logfire.warn("the fallback model answered: {model}", model=model)
     span.set_attribute("gen_ai.usage.input_tokens", usage.get("input_tokens", 0))
     span.set_attribute("gen_ai.usage.output_tokens", usage.get("output_tokens", 0))
     span.set_attribute("zta.usage_estimated", bool(usage.get("estimated")))

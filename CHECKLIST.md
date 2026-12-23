@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-22 (architecture, logging and outside reviews, the web researcher). Done items are ticked and struck out.
+Updated 2026-12-23 (second cloud session). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -23,9 +23,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027).
-- **NEXT STEP:** a second cloud session that starts with one run of `infra/scripts/up.sh` (infra/README.md). The first, on
-  2026-12-22, needed three runs; the app then worked for about two hours and was shut down cleanly. Without the cloud:
-  the smaller backlog below.
+- **NEXT STEP:** topics 7 and 8 of the architecture review, before any real data: an approval can be saved with no
+  approver, and the ticket server's database login can switch organisation. The cloud is ready: the first session
+  (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F34 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
@@ -55,7 +55,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`~~
 - [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; four
       errors found on that first run are fixed (B-53 to B-56)~~
-- [ ] First run on AWS with `enable_web_research = true`
+- [x] ~~First run on AWS with `enable_web_research = true` (2026-12-23): one search with sources, one refusal after a ticket~~
 - [ ] Ideas from the review: a poisoned web lab, an alert when one conversation collects many refusals
 
 ## Architecture review fixes (topics 1 to 5 done 2026-12-22)
@@ -69,6 +69,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] Keep secrets out of the session state (today: encrypted, and readable from the PC only)
 - [x] ~~F28 and F29 on AWS (2026-12-22): a leftover process of one sandbox run was gone in the next, and the release job
       signs in with the repository's ids~~
+- [x] ~~The script that collects pod states and logs is in the repository: infra/scripts/diag.sh (B-79)~~
 - [ ] F30 on AWS: the deny is applied; try to read the state with the plan role
 - [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
 - [ ] Topics 6 to 14 of the review (token service, approvals, RLS, TLS inside the cluster, labels before the model...)
