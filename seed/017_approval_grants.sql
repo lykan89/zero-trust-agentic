@@ -109,9 +109,10 @@ BEGIN
     SELECT * INTO g FROM approval_grants WHERE approval_id = p_id FOR UPDATE;
     IF NOT FOUND THEN
         RETURN 'unknown';
-    ELSIF g.tenant <> p_tenant OR g.username <> p_user OR g.tool <> p_tool THEN
+    -- IS DISTINCT FROM, not <>: a missing (NULL) value must be refused, and <> would let it through.
+    ELSIF (g.tenant, g.username, g.tool) IS DISTINCT FROM (p_tenant, p_user, p_tool) THEN
         RETURN 'other_request';
-    ELSIF g.args_sha256 <> p_args_sha256 THEN
+    ELSIF g.args_sha256 IS DISTINCT FROM p_args_sha256 THEN
         RETURN 'changed';
     ELSIF g.used_at IS NOT NULL THEN
         RETURN 'used';

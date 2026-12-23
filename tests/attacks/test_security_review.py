@@ -322,6 +322,19 @@ def test_an_expired_approval_is_refused():
                                    args=EMAIL) == "expired"
 
 
+@pytest.mark.parametrize("missing", ["tenant", "user", "tool", "arguments"])
+def test_a_missing_value_never_fits_an_approval(missing):
+    # In SQL a comparison with NULL is neither true nor false, so "refuse when different" would let it through.
+    grant = _grant()
+    request = {"tenant": "foodcart", "user": "tom", "tool": "send_email",
+               "arguments": approval_grants.args_digest("send_email", EMAIL)}
+    with db.scoped_connection(security_context(*TOM)) as conn:
+        answer = conn.execute("SELECT consume_approval(%s::uuid, %s, %s, %s, %s)",
+                              (grant, *(request | {missing: None}).values())).fetchone()[0]
+    assert answer == ("changed" if missing == "arguments" else "other_request")
+    assert approval_grants.consume(security_context(*TOM), approval_id=grant, tool="send_email", args=EMAIL) == "ok"
+
+
 def test_the_runtime_role_cannot_rewrite_or_reset_a_grant():
     grant = _grant()
     with db.scoped_connection(security_context(*TOM)) as conn:
@@ -341,7 +354,7 @@ def test_nobody_creates_a_grant_in_someone_elses_name():
                      (str(uuid.uuid4()), "0" * 64, json.dumps([{"by": "tom", "stage": "requester"}])))
 
 
-# An approval nobody gave (F35): until 2026-12-23 the list of approvers was written down and never looked at.
+# An approval nobody gave (F35): a grant names everyone who must approve it, and spending it checks them again.
 
 ALICE = ("alice", "foodcart", "developer")
 OWN_YES = {"by": "alice", "stage": "requester"}
