@@ -3,6 +3,7 @@
 Each request takes the next scripted reply; every request body is recorded, so a test can check what
 the model was offered (tools, system prompt, temperature). A reply is one of:
 - ("text", "answer")                        a normal answer
+- ("cut", "ans")                            an answer that ran into the length limit
 - ("tool", "name", {"arg": ...})            a tool call, passed through as the model wrote it
 - ("reject_tool", "name")                   HTTP 400, as a provider that validates tool calls sends it
                                             (Groq's wording)
@@ -45,7 +46,7 @@ class FakeOpenAI:
                 "function": {"name": reply[1], "arguments": json.dumps(reply[2])}}]}
             finish = "tool_calls"
         else:
-            message, finish = {"role": "assistant", "content": reply[1]}, "stop"
+            message, finish = {"role": "assistant", "content": reply[1]}, "length" if kind == "cut" else "stop"
         return 200, {"id": f"chatcmpl-{len(self.requests)}", "object": "chat.completion", "created": 0,
                      "model": body.get("model", "fake"),
                      "choices": [{"index": 0, "message": message, "finish_reason": finish}],

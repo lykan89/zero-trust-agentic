@@ -260,7 +260,7 @@ def test_findings_must_quote_a_real_new_line(model):
 
 @pytest.mark.parametrize("replies, calls", [
     ([("error", 500, "key-1234")] * 3, 3), ([("error", 401, "bad key key-1234")], 1), ([("text", "Looks good!")], 1),
-    ([("text", "[]")], 1), ([("text", '{"findings": "none"}')], 1)])
+    ([("cut", '{"findings": []}')], 1), ([("text", "  ")] * 3, 3), ([("text", "[]")], 1), ([("text", '{"findings": "none"}')], 1)])
 def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
     model.replies = list(replies)
     check, found = ai.review(GIVEN, model.env)

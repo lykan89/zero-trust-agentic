@@ -23,7 +23,7 @@ Settings > Secrets and variables > Actions.
 | Tab | Name | Value |
 | --- | --- | --- |
 | Secrets | `REVIEW_MODEL_API_KEY` | an API key made for this alone, with a small spending limit |
-| Variables | `REVIEW_MODEL_BASE_URL` | any OpenAI-compatible API, for example `https://api.deepseek.com` |
+| Variables | `REVIEW_MODEL_BASE_URL` | any OpenAI-compatible API, for example `https://api.deepseek.com`|
 | Variables | `REVIEW_MODEL` | for example `deepseek-flash` |
 | Variables | `REVIEW_MODEL_EXTRA_BODY` | optional JSON with provider-specific fields |
 

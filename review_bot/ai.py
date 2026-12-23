@@ -20,6 +20,7 @@ from review_bot.findings import SEVERITIES, Check, Finding, save
 NAME = "AI review"
 MAX_FINDINGS = 10
 RETRY_SECONDS = (5, 20)
+TIMEOUT_SECONDS = 600  # a model that thinks before it answers can take minutes
 
 INSTRUCTIONS = """You review a pull request. The user message holds the changed files. Each row is: line number, a mark,
 the code. "+" is a new line to review. "=" was added earlier and already reviewed, "-" was removed, no mark means
@@ -43,7 +44,8 @@ class ModelFailed(Exception):
 
 def ask(content: str, env: dict) -> str:
     """The model's answer. Errors name a status only: a provider's error text may repeat what was sent."""
-    body = {"model": env["REVIEW_MODEL"], "max_tokens": 16_000, "response_format": {"type": "json_object"},
+    # No limit on the answer's length: thinking counts towards it, so a limit of ours can leave no room for the answer.
+    body = {"model": env["REVIEW_MODEL"], "response_format": {"type": "json_object"},
             "messages": [{"role": "system",
                           "content": INSTRUCTIONS + (Path(__file__).parent / "guide.md").read_text(encoding="utf-8")},
                          {"role": "user", "content": content}],
@@ -55,10 +57,17 @@ def ask(content: str, env: dict) -> str:
     waits = iter(RETRY_SECONDS)
     while True:
         try:
-            with urllib.request.urlopen(request, timeout=300) as response:
-                return json.loads(response.read())["choices"][0]["message"]["content"] or ""
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+                choice = json.loads(response.read())["choices"][0]
+            if (choice.get("finish_reason") or "stop") != "stop":
+                raise ModelFailed(f"the model stopped before its answer was complete ({choice['finish_reason']})")
+            if answer := (choice["message"]["content"] or "").strip():
+                return answer
+            reason, retry = "the model's answer was empty", True
         except urllib.error.HTTPError as error:
             reason, retry = f"the model answered HTTP {error.code}", error.code == 429 or error.code >= 500
+        except TimeoutError:
+            reason, retry = f"the model took longer than {TIMEOUT_SECONDS // 60} minutes", False
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
             reason, retry = f"no usable answer from the model ({type(error).__name__})", True
         wait = next(waits, None) if retry else None
