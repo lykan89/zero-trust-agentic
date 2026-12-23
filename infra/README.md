@@ -106,6 +106,7 @@ Then, in Git Bash (new window so PATH is fresh):
 terraform version          # 1.11 or newer
 aws --version              # aws-cli/2.x
 aws login                  # sign in with your console user; short-lived keys, nothing stored long-term
+                           # "already configured with Access Key credentials": you are signed in, go on
 aws sts get-caller-identity   # shows your account id: you are signed in
 ```
 
@@ -147,13 +148,13 @@ for s in bootstrap persistent session; do
 done
 
 # 4. The model key, typed once, never in Terraform, Kubernetes Secrets or git:
-#    "read -rs" keeps the key off the screen and out of the shell history. The two MSYS settings stop Git Bash and
-#    MSYS2 from turning the name /zta/... into a Windows path.
+#    Run the "read" line on its own and paste the key when it asks (B-78). It keeps the key off the screen and out
+#    of the shell history. The two MSYS settings stop Git Bash and MSYS2 from turning /zta/... into a Windows path.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
-read -rs KEY       # paste the key, press Enter
+read -rsp 'Paste the DeepSeek key and press Enter: ' KEY; echo
 aws ssm put-parameter --name /zta/deepseek-api-key --type SecureString --value "$KEY"
 #    Only if you want web research (off by default): the Firecrawl key, the same way.
-read -rs KEY
+read -rsp 'Paste the Firecrawl key and press Enter: ' KEY; echo
 aws ssm put-parameter --name /zta/firecrawl-api-key --type SecureString --value "$KEY"
 unset KEY MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 
@@ -178,6 +179,11 @@ infra/scripts/status.sh        # must say "clean"
 
 Every later session is just `infra/scripts/up.sh` ... work ... `infra/scripts/down.sh`. `up.sh` runs the newest
 signed image; to pin another: `APP_IMAGE_DIGEST=sha256:... infra/scripts/up.sh`.
+To change a running session, run `up.sh` again with the switch, e.g. `infra/scripts/up.sh -var=enable_web_research=true`.
+The plan it prints is long; share only the lines from `Plan:` down.
+If a start fails or a pod is not ready, run `infra/scripts/diag.sh`. It saves pod states, events and logs in
+`.local/diag` (git-ignored, secrets replaced by `***`); start with `pods.txt` and `events.txt`. Run it before `down.sh`
+too if you want to keep the logs.
 Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer from now.
 
 ## Switches (session stack variables)
@@ -215,15 +221,18 @@ up the rest. The daily $5 budget mails you the same day either way.
 
 ## Known limits
 
+What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-log.md](../docs/issue-log.md), B-57 to B-79.
+
 * The site uses a self-signed certificate (no domain): the browser warns once per session.
 * Vault runs in dev mode with a random root token (in memory, one session). The KMS unseal key exists for a later
   production mode.
 * Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
   untested read-only). Everything else is read-only.
 * The web researcher runs in its own container with its own keys, but still in the API's pod: it shares the pod's
-  network rules and AWS identity (ADR 0026). Web research has not been tried on AWS.
+  network rules and AWS identity (ADR 0026).
 * Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.
+* The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
 * Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
   nightly red team in CI.

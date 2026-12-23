@@ -1,6 +1,6 @@
-# Bedrock Guardrails: a second, managed screen on what goes into and comes out of the model, next to the app's own
-# checks (OPA, taint rules, the ingest classifier). The API calls ApplyGuardrail on each prompt and answer
-# (GUARDRAIL_PROVIDER=bedrock), whichever model answers (DeepSeek or gpt-oss on Bedrock). Pay per use only.
+# Bedrock Guardrails: a second, managed screen on uploaded documents, next to the app's own rules. The API calls
+# ApplyGuardrail on each chunk before it is indexed (GUARDRAIL_PROVIDER=bedrock, services/ingest/screening.py); prompts
+# and answers are not sent to it. Only the prompt-attack filter's verdict is used. Pay per use only.
 resource "aws_bedrock_guardrail" "app" {
   name                      = "zta-app"
   description               = "Prompt-attack, harmful-content and secret/PII screen for the support assistant"

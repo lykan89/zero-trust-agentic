@@ -9,7 +9,11 @@ echo "Kubernetes API will be reachable from ${CIDR} only"
 echo "App image: zta/app@${DIGEST}"
 tf_init session
 # shellcheck disable=SC2046
-terraform -chdir="$INFRA_DIR/session" apply -input=false $(session_vars "$DIGEST") "$@"
+terraform -chdir="$INFRA_DIR/session" apply -input=false $(session_vars "$DIGEST") "$@" || {
+  echo "Stopped before the end. If the app did not start: infra/scripts/diag.sh saves what shows the reason." >&2
+  echo "What was created keeps running: run up.sh again to go on, or infra/scripts/down.sh to end." >&2
+  exit 1
+}
 
 aws eks update-kubeconfig --region "$REGION" --name zta >/dev/null
 S="$INFRA_DIR/session"

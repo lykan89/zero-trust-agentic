@@ -105,6 +105,21 @@ class Scope(Protocol):
     user: str
 
 
+class _Connection(psycopg.Connection):
+    """A login from Vault can be gone before its hour is over: Vault drops it when the token that asked for it is
+    revoked, or when Vault itself starts again. Postgres then refuses the password, and the cached login is thrown away:
+    the pool's next attempt gets a new one, not the dead one for the rest of its lease (B-69)."""
+
+    @classmethod
+    def connect(cls, conninfo: str = "", **kwargs):
+        try:
+            return super().connect(conninfo, **kwargs)
+        except psycopg.OperationalError as exc:
+            if "password authentication failed" in str(exc):   # a failed connect carries no SQLSTATE
+                secrets.forget_login(psycopg.conninfo.conninfo_to_dict(conninfo).get("user", ""))
+            raise
+
+
 _pools: dict[str, ConnectionPool] = {}
 _pool_lock = threading.Lock()
 
@@ -115,8 +130,8 @@ def _pool(login: str) -> ConnectionPool:
     lease is near its end; max_lifetime retires connections before their login expires."""
     with _pool_lock:
         if login not in _pools:
-            pool = ConnectionPool(conninfo=lambda: secrets.database_url(login), min_size=0, max_size=10,
-                                  max_lifetime=secrets.connection_lifetime_seconds(), name=login, open=True)
+            pool = ConnectionPool(conninfo=lambda: secrets.database_url(login), connection_class=_Connection,
+                                  min_size=0, max_size=10, max_lifetime=secrets.connection_lifetime_seconds(), name=login, open=True)
             atexit.register(pool.close, timeout=1)
             _pools[login] = pool
         return _pools[login]
