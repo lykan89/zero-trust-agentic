@@ -178,6 +178,8 @@ infra/scripts/status.sh        # must say "clean"
 
 Every later session is just `infra/scripts/up.sh` ... work ... `infra/scripts/down.sh`. `up.sh` runs the newest
 signed image; to pin another: `APP_IMAGE_DIGEST=sha256:... infra/scripts/up.sh`.
+To change a running session, run `up.sh` again with the switch, e.g. `infra/scripts/up.sh -var=enable_web_research=true`.
+The plan it prints is long; share only the lines from `Plan:` down.
 Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer from now.
 
 ## Switches (session stack variables)
@@ -221,7 +223,7 @@ up the rest. The daily $5 budget mails you the same day either way.
 * Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
   untested read-only). Everything else is read-only.
 * The web researcher runs in its own container with its own keys, but still in the API's pod: it shares the pod's
-  network rules and AWS identity (ADR 0026). Web research has not been tried on AWS.
+  network rules and AWS identity (ADR 0026).
 * Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.

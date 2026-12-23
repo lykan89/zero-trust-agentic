@@ -99,7 +99,9 @@ data stay out of every log.
 Cloud (since 2026-12-20): CI runs on every pull request, and a push to `main` builds, scans and signs the image. The AWS
 deployment is written in Terraform ([infra/](infra/README.md)). The full app first ran on AWS on 2026-12-22, for about two
 hours, and was then shut down. Sign-in, ticket answers, the code sandbox, the separation between the organisations and
-email approval worked there. That start took three runs of `up.sh`; a clean first start is still to be shown.
+email approval worked there. That start took three runs of `up.sh`. The second session, on 2026-12-23, started in one.
+In it the Bedrock model took over while DeepSeek was cut off, the AWS filter held an uploaded attack that our own rules
+missed, and web research answered one question and was refused after a ticket had been read.
 CHECKLIST.md lists what is left.
 
 Identity provider (2026-12-18, [ADR 0017](docs/adr/0017-keycloak-identity-provider.md)): Keycloak issues the
