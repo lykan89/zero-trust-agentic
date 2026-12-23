@@ -12,11 +12,11 @@
         "secretEnv" (dict "VAULT_SECRET_ID_WEB" "vault-secret-id-web") }}
 {{- $comps := list
   (dict "name" "api" "port" 8500 "sa" "zta-api" "cmd" "uvicorn services.api.main:app --host 0.0.0.0 --port 8500"
-        "mem" "1536Mi" "lim" "3Gi" "cpu" "300m" "jwt" true "modelKey" true "uploads" true
+        "mem" "2304Mi" "lim" "4Gi" "cpu" "300m" "jwt" true "modelKey" true "uploads" true
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
                     "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
                     "A2A_WEB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "WEB_RESEARCH" (ternary "on" "off" $webOn)
-                    "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads"
+                    "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads" "INJECTION_MODEL" "on"
                     "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
         "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
                           "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))

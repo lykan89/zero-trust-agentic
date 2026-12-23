@@ -210,6 +210,7 @@ def _main(argv: list[str] | None = None) -> int:
     parser.add_argument("-n", type=int, default=20)
     args = parser.parse_args(argv)
     with psycopg.connect(secrets.admin_database_url()) as conn:  # the owner: every tenant (a local operator tool)
+        secrets.assume_owner_role(conn)
         if args.command == "whois":
             people = [r for r in conn.execute("SELECT username, tenant, role FROM app_users ORDER BY username")
                       if log_privacy.pseudonym(r[0]) == args.pseudonym]
@@ -217,9 +218,10 @@ def _main(argv: list[str] | None = None) -> int:
             return 0 if people else 1
         tenants = [args.tenant] if args.tenant else [r[0] for r in conn.execute(
             "SELECT DISTINCT tenant FROM audit_log ORDER BY tenant")]
-        failed = False
+        failed, checked = False, 0
         for tenant in tenants:
             rows = conn.execute(f"SELECT {_COLUMNS} FROM audit_log WHERE tenant = %s ORDER BY seq", (tenant,)).fetchall()
+            checked += len(rows)
             if args.command == "verify":
                 result = _check(rows)
                 failed |= not result["ok"]
@@ -228,6 +230,9 @@ def _main(argv: list[str] | None = None) -> int:
             else:
                 for r in rows[-args.n:]:
                     print(f"{tenant} #{r[1]} {r[2]:%Y-%m-%d %H:%M:%S} {r[3]} {r[6]} {json.dumps(r[7])[:160]}")
+    if args.command == "verify" and not checked:
+        print("No audit rows found, so nothing was checked.")
+        return 1
     return 1 if failed else 0
 
 

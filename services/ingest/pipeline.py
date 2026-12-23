@@ -36,7 +36,7 @@ import logfire
 from services import audit, config, db, policy
 from services.kb import embeddings
 
-from . import chunking, cleaning, detect, screening
+from . import chunking, cleaning, detect, detector, screening
 
 NAMESPACE = uuid.UUID("0b8f3c1e-55a4-4e0e-a7a4-9b3f2d1c6e21")
 
@@ -138,9 +138,12 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
     chunks = chunking.split(text, ctx.tenant, doc_id)
     keep, held = [], []
-    for chunk in chunks:
-        screened = screening.score(chunk.text)
-        (held if screened.score >= threshold else keep).append((chunk, screened))
+    try:
+        for chunk in chunks:
+            screened = screening.score(chunk.text)
+            (held if screened.score >= threshold else keep).append((chunk, screened))
+    except detector.DetectorRefused as exc:
+        raise IngestRefused("injection_model_refused", str(exc), 503) from exc
     vectors = embeddings.embed_documents([f"{title}\n{c.text}" for c, _ in keep])
     readers = _readers(ctx, space)
     model = embeddings.model_id()

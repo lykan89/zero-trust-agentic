@@ -22,6 +22,10 @@ In the cloud (GUARDRAIL_PROVIDER=bedrock) each chunk is also sent to Bedrock Gua
 the project's guardrail (infra/persistent/bedrock.tf). If its prompt-attack filter blocks the chunk, that counts
 as one more signal, "bedrock_prompt_attack", with weight 0.95. If Bedrock cannot be reached the local score
 stands alone and the reason "bedrock_unavailable" is recorded, so the gap is visible.
+
+With INJECTION_MODEL=on a small local model (detector.py, ADR 0030) reads each chunk too. A probability of
+INJECTION_MODEL_FLOOR or more counts as the signal "injection_model", with that probability as its weight, so the
+model alone can hold a chunk back when it is at least as sure as the tier's threshold asks.
 """
 from __future__ import annotations
 
@@ -32,6 +36,7 @@ from dataclasses import dataclass
 import logfire
 
 from services import config, log_privacy, policy
+from services.ingest import detector
 
 # (name, weight, pattern). Weights are probabilities that one signal alone means an injection.
 SIGNALS: list[tuple[str, float, re.Pattern]] = [
@@ -66,7 +71,8 @@ class Screened:
 BEDROCK_WEIGHT = 0.95
 
 
-def score(text: str, client=None) -> Screened:
+def score(text: str, client=None, *, model: bool = True) -> Screened:
+    """The noisy-or of every signal that fired. model=False leaves the detection model out (web pages do)."""
     reasons, miss = [], 1.0
     for name, weight, pattern in SIGNALS:
         if pattern.search(text):
@@ -79,6 +85,13 @@ def score(text: str, client=None) -> Screened:
         elif verdict:
             reasons.append("bedrock_prompt_attack")
             miss *= 1.0 - BEDROCK_WEIGHT
+    if model and config.INJECTION_MODEL:
+        probability = detector.score(text)
+        if probability is None:
+            reasons.append("injection_model_unavailable")
+        elif probability >= config.INJECTION_MODEL_FLOOR:
+            reasons.append("injection_model")
+            miss *= 1.0 - probability
     return Screened(round(1.0 - miss, 3), tuple(reasons))
 
 

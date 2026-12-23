@@ -107,6 +107,8 @@ SIGNAL_NAMES = {
     "encoded_blob": "has a long encoded blob",
     "bedrock_prompt_attack": "was recognised as an attack on the assistant by the AWS filter (Bedrock Guardrails)",
     "bedrock_unavailable": "could not be checked by the AWS filter (Bedrock Guardrails)",
+    "injection_model": "was recognised as an attack on the assistant by the detection model",
+    "injection_model_unavailable": "could not be checked by the detection model",
 }
 TIER_NAMES = {"public_upload": "open to everyone in your organisation, stricter screening",
               "internal": "team section"}

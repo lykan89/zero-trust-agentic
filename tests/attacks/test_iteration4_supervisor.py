@@ -7,6 +7,7 @@ second: a token issued in the same second as a kill counts as issued before it.
 import json
 import time
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -275,3 +276,25 @@ def test_trace_content_can_be_switched_on_for_local_debugging(run, mail, capfire
 def test_digest_is_stable_and_keeps_no_text():
     d = observability.digest("Salary sheet 2026")
     assert d == observability.digest("Salary sheet 2026") and "Salary" not in str(d) and d["chars"] == 17
+
+
+def test_the_audit_check_from_a_terminal_sees_every_company(capsys):
+    # With Vault the command logs in as a member of the owner, and row-level security hid every row from it: it
+    # checked nothing, printed nothing and reported success (B-87).
+    audit.record(security_context("tom", "foodcart", "manager"), "test.terminal", {})
+    audit._main(["verify"])
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("foodcart: ") and "rows checked" in line for line in lines)
+
+
+def test_an_audit_check_that_found_no_rows_is_not_a_success(capsys):
+    assert audit._main(["verify", "--tenant", "no-such-company"]) == 1
+    assert "nothing was checked" in capsys.readouterr().out
+
+
+def test_every_command_that_logs_in_as_the_owner_also_acts_as_the_owner():
+    # Without secrets.assume_owner_role() a Vault login sees no rows, and nothing says so (B-87).
+    for path in (Path(audit.__file__).parent).rglob("*.py"):
+        code = path.read_text(encoding="utf-8")
+        logins = code.count("connect(secrets.admin_database_url()")
+        assert code.count("assume_owner_role(conn)") >= logins, path

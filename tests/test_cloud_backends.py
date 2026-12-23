@@ -274,7 +274,8 @@ def test_every_reason_to_hold_an_upload_has_plain_words():
     source = Path("services/ui/app.py").read_text(encoding="utf-8")
     space: dict = {}
     exec("SIGNAL_NAMES = {" + source.split("SIGNAL_NAMES = {")[1].split("\n}")[0] + "\n}", space)   # noqa: S102
-    reasons = {name for name, _, _ in screening.SIGNALS} | {"bedrock_prompt_attack", "bedrock_unavailable"}
+    reasons = {name for name, _, _ in screening.SIGNALS} | {
+        "bedrock_prompt_attack", "bedrock_unavailable", "injection_model", "injection_model_unavailable"}
     assert reasons <= set(space["SIGNAL_NAMES"])
 
 

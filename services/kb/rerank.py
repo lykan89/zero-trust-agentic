@@ -160,6 +160,7 @@ def compare(candidates: int | None = None) -> dict:
     candidates = candidates or config.KB_RERANK_CANDIDATES
     rows_out = []
     with psycopg.connect(secrets.admin_database_url()) as conn:
+        secrets.assume_owner_role(conn)
         for tenant, question, relevant in QUESTIONS:
             vector = embeddings.to_pgvector(embeddings.embed_query(question))
             found = conn.execute(HYBRID_SQL, {"vector": vector, "tenant": tenant, "model": embeddings.model_id(),

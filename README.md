@@ -589,6 +589,14 @@ zero-width, bidi and tag characters), masks personal data, splits into chunks an
 chunks over the tier's threshold are held for a manager (`GET /documents/quarantine`, then restore or
 discard). `GET /documents` lists, `DELETE /documents/{id}` removes. ADR 0012.
 
+The score comes from word patterns and, with `INJECTION_MODEL=on`, from a small local model that also knows other wordings
+and languages (ADR 0030, with its measured hit rate and false alarms). It is always on in the cloud. On your PC:
+
+```bash
+python -m services.ingest.detector download    # 650 MB, once
+python -m services.eval.injection              # with INJECTION_MODEL=on: the measurement again
+```
+
 ## Signed release manifest (iteration 6)
 
 `manifests/release.json`, signed with the release key (`manifests/release.json.sig`, public key
@@ -709,6 +717,7 @@ services/kb/tune.py         measures KB_MIN_SIMILARITY on tuning_set.py (python 
 
 services/eval/compare.py    scores both modes on tasks and attacks (python -m services.eval.compare)
 services/eval/ablation.py   switches defence layers off, for the eval only (--ablate, --ablation)
+services/eval/injection.py  what the upload screening holds back (python -m services.eval.injection)
 services/eval/quality.py    answer quality with DeepEval (python -m services.eval.quality, in .venv-eval)
 services/eval/judge.py      the judge model; quality_set.py the labelled questions
 

@@ -313,14 +313,13 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       - [x] ~~Review bot (2026-12-23, ADR 0028): an AI review as comments on each pull request~~
       - [x] ~~Pre-commit hook (2026-12-23, ADR 0028): secrets, syntax and style of the new lines, before the commit~~
       - [x] ~~Branch protection: main takes pull requests only, and four checks must pass (2026-12-20)~~
-      - [ ] SonarQube Cloud: settings and steps written 2026-12-23 (docs/code-scanning.md). Open: the sign-up
+      - [x] ~~SonarQube Cloud: checks every pull request since 2026-12-23 (docs/code-scanning.md)~~
       - [ ] Semgrep rules and the attack-gate script, written by hand (what to write: docs/code-scanning.md)
 - [x] ~~Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
       (2026-12-22, .github/workflows/release.yml, Kyverno in the cluster)~~
-- [ ] Model supply chain with ModelScan (added 2026-12-20): prompt-injection classifier
-      protectai/deberta-v3-base-prompt-injection-v2 as a second score in ingest screening; ModelScan scans the pinned
-      Hugging Face snapshot in CI (its own Python 3.12 environment; fails on any finding), the app loads only the
-      ONNX file, and every file's SHA-256 goes into the signed release manifest (plan: cloud plan doc, Phase 2)
+- [x] ~~Model supply chain with ModelScan (added 2026-12-20, done 2026-12-23, ADR 0030): a detection model as a second score
+      in ingest screening. Horizon-Labs/prompt-injection-guard-base, because the planned protectai model is archived. Its
+      files are pinned in the signed manifest, the app loads only ONNX and JSON, and ModelScan runs in CI~~
 - [x] ~~AWS foundation and deploy of the same system (sessions of 2026-12-22 and 2026-12-23, infra/README.md)~~
 - [x] ~~Network and runtime: Cilium policies, Falco rules, kill-switch runbook (docs/kill-switch.md, 2026-12-23)~~
 - [x] ~~Lambda sandbox per tenant (Flow 3): written and tested locally, one environment per person (2026-12-22, ADR 0024)~~
