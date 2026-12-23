@@ -38,7 +38,7 @@ MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql
               "008_ticket_comments.sql", "009_run_supervisor.sql", "011_ingest.sql", "012_tool_roles.sql",
               "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql",
               "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql",
-              "019_web_research.sql"]
+              "019_web_research.sql", "020_scope_proof.sql"]
 # Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
 STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)
@@ -99,7 +99,8 @@ def wait_for_schema(timeout: float) -> None:
 
 
 class Scope(Protocol):
-    """Who is asking: a SecurityContext (services/auth/models.py) has these fields."""
+    """Who is asking: a SecurityContext (services/auth/models.py) has these fields. In a tool server it is a ToolCaller
+    (services/mcp_servers/common.py), which also has scope_proof: the API's signed word for these three."""
     tenant: str
     role: str
     user: str
@@ -161,8 +162,17 @@ def scoped_connection(scope: Scope, login: str = "runtime") -> Iterator[psycopg.
     with runtime_connection(login) as conn:  # commits (and so forgets the scope) on exit
         # The third argument, true, keeps each setting to this transaction only.
         conn.execute("SELECT set_config('app.tenant_id', %s, true), set_config('app.role', %s, true), "
-                     "set_config('app.user_id', %s, true)", (scope.tenant, scope.role, scope.user))
+                     "set_config('app.user_id', %s, true), set_config('app.scope_proof', %s, true)",
+                     (scope.tenant, scope.role, scope.user, getattr(scope, "scope_proof", "")))
         yield conn
+
+
+def scope_proof(scope: Scope, server: str, seconds: int) -> str:
+    """Postgres's signed note that `scope` is who the tool server `server` works for, for this many seconds
+    (seed/020_scope_proof.sql). Only the API's login may ask for one: call it for a person whose sign-in was checked."""
+    with runtime_connection() as conn:
+        return conn.execute("SELECT scope_proof(%s, %s, %s, %s, %s)",
+                            (scope.tenant, scope.role, scope.user, server, seconds)).fetchone()[0]
 
 
 def scoped_rows(scope: Scope, sql: str, params: tuple | dict = (), login: str = "runtime") -> list[tuple]:

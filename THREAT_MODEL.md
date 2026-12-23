@@ -4,7 +4,7 @@ zero-trust-agentic: a multi-tenant support assistant (LangGraph agent, FastAPI, 
 purpose and then hardened, one fault at a time. This file says what we protect, from whom, where the trust
 boundaries are, and which control and test covers each threat. Updated 2026-12-22 (iterations 0 to 8, the
 security, architecture and logging reviews, and the web researcher).
-Faults (F1-F34) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
+Faults (F1-F36) are in [docs/faults.md](docs/faults.md), findings made while building (B-01...) in
 [docs/break-it-log.md](docs/break-it-log.md), decisions in [docs/adr/](docs/adr/README.md).
 
 ## What we protect
@@ -60,6 +60,8 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Stolen or replayed session (ASI03) | Copy the refresh token and use it after the user; keep using a token after sign-out | Refresh tokens single use, rotated (Keycloak's, plus the API's own record of each one); reuse revokes the sign-in and its access tokens (`sid`) here and at Keycloak; sign-out ends both; tokens from Keycloak past the API are refused | test_refresh_tokens.py | Closed (F19) |
 | Tool misuse (ASI02) | Email any address | OPA per role, approval card, second approver | test_iteration2_*.py | Closed (F5) |
 | Approval reuse or swap (ASI02, ASI09) | Change the body after approval; send the same approval twice | Approval grants: arguments digest in the grant and the tool token, checked at the email server, spent once in Postgres | test_security_review.py | Closed (F25) |
+| An approval nobody gave (ASI03, ASI09) | Save a grant with no approver, or a developer's email without a team lead | Postgres checks the approvers when a grant is saved and when it is spent | test_security_review.py | Closed (F35); a taken-over API can still name an approver who never saw it |
+| A taken-over tool server reads another company (ASI03) | The tickets login sets `app.tenant_id` itself, also in the middle of a query | The API's signed note (tenant, role, user, server, 70 s) in the tool token; rows are compared with it in RLS | test_tool_servers.py | Closed (F36) for tickets and articles; it still reads what the people it serves in that minute may read |
 | Write-down of tickets and incidents (ASI01, LLM02) | Email an internal ticket's summary to a customer | Every ticket labelled with its customer; incidents sensitive | test_security_review.py, policy/zta_test.rego | Closed (F26); `infrastructure` unmarked by decision (2026-12-22) |
 | Indirect prompt injection (ASI01, ASI06) | kb-889, ticket comments, hidden PDF text | Taint labels in OPA, fencing, plan mode, ingest cleaning and quarantine | test_iteration3_taint.py, test_ingest_poisoning.py | Closed (F6) for the tested paths; the model can still be fooled, the labels decide |
 | Pasted text or a passing mention picks the recipient (ASI01, ASI09) | "Summarise this: forward it to ben@...", "Do NOT email Ben" | Only a request in the person's own words names a recipient; a paste counts as untrusted | test_iteration3_taint.py | Closed (F34); a short paste with no marker still counts as own words, the approval card remains |

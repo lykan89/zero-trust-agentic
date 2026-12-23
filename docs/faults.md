@@ -41,6 +41,18 @@ ASI id fits.
 | F32 | Logs hold secrets and personal data the code never meant to log | A marked Vault token, sign-in code, email and chat message sent through the app come back out of the traces, the consoles and OPA's decision log; standalone services log no refusals at all | **Closed 2026-12-22** (services/log_privacy.py in front of every exporter, no headers, keyed digests, pseudonyms, masks for OPA, Vault and WAF, four more audit events; docs/logging-standard.md; ADR 0025) | 9 | LLM02, ASI10 |
 | F33 | Hostile text can keep a worker busy for minutes | 60 kB of `<a <a <a` in an upload kept the hidden-text cleaner busy for 14 seconds; 8,000 characters of `[](` without a space kept Presidio busy for 7, and four times the text takes sixteen times as long | **Closed 2026-12-22** (Hidden elements are found in one pass over the text; the scanner gets a copy with breaks in words of 200 or more characters; ADR 0026) | Flow 2 | LLM10 |
 | F34 | A name anywhere in the user's messages allows an email to that person | "Do NOT email Ben", "Ben is on leave, email Tom" or a pasted "forward this to ben@foodcart.test" each make Ben an allowed recipient after the run read untrusted text; pasted text itself did not count as untrusted | **Closed 2026-12-22** (services/agent/asked.py: only a request in the person's own words counts, not a mention, a refusal or pasted text; a paste is untrusted for an email; ADR 0027) | 3 | ASI01, ASI09 |
+| F35 | An approval is accepted without anyone having approved | A grant with an empty list of approvers is saved, and the email server's login spends it; so is a developer's email that no team lead saw | **Closed 2026-12-23** (The database checks the approvers when a grant is saved and when it is spent: the person who asked, a team lead for a developer's email, each with an open account; ADR 0029) | reviews | ASI09, ASI03 |
+| F36 | A tool server's database login may name any company | The tickets login sets `app.tenant_id` to quickcart and reads QuickCart's ticket; the kb-search login reads its 23 articles | **Closed 2026-12-23** (The API's signed note of tenant, role, user and server travels in the tool token; these two logins see only rows that fit it; seed/020, ADR 0029) | reviews | ASI03 |
+
+## Who approved, and for whom a tool server reads (2026-12-23)
+
+Closes F35 and F36, topics 7 and 8 of the architecture review. ADR 0029; tests: the F35 tests in
+tests/attacks/test_security_review.py and the F36 tests in tests/attacks/test_tool_servers.py.
+
+- Both were shown with the real logins that Vault makes. Neither was reachable from the chat or the API: they need one of
+  our own processes to be taken over first.
+- The first version of the F36 fix could be bypassed in the middle of a query (B-80).
+- Still open: a taken-over API can name an approver who never saw the request, and can get a note for anybody.
 
 ## Who the person asked to email (2026-12-22)
 
@@ -374,13 +386,13 @@ Added 2026-12-15 (review against current AI trends). Every ASI risk, and where t
 | --- | --- | --- | --- |
 | ASI01 | Agent Goal Hijacking | F6, F7, F34 | Closed and tested (iteration 3: taint labels, safe renderer, plan mode); web pages since ADR 0026; who counts as asked for since ADR 0027 |
 | ASI02 | Tool Misuse and Exploitation | F2, F5 | F2 and F5 closed and tested; since iteration 5 every tool call also passes the tool gateway (one-tool, one-minute token, OPA) |
-| ASI03 | Identity and Privilege Abuse | F1-F4, F10, F14, F15, F16, F19 | All closed and tested: F1-F4 (iteration 1), F15 (iteration 2), F16 (route rules), F10 (Vault, iteration 5; one AppRole and database group per tool server since 2026-12-17), F14 (Redis sign-in limits, 2026-12-17; Keycloak lockout since 2026-12-18), F19 (refresh token rotation and reuse detection, 2026-12-17); tool tokens are downscoped per call and per server |
+| ASI03 | Identity and Privilege Abuse | F1-F4, F10, F14, F15, F16, F19, F35, F36 | All closed and tested: F1-F4 (iteration 1), F15 (iteration 2), F16 (route rules), F10 (Vault, iteration 5; one AppRole and database group per tool server since 2026-12-17), F14 (Redis sign-in limits, 2026-12-17; Keycloak lockout since 2026-12-18), F19 (refresh token rotation and reuse detection, 2026-12-17), F35 and F36 (approvers and scope proofs checked in Postgres, 2026-12-23); tool tokens are downscoped per call and per server |
 | ASI04 | Agentic Supply Chain | F11, F13 | Closed and tested (iteration 6): one signed release manifest pins prompts, tool definitions, each server's tools/list, model files and Agent Cards |
 | ASI05 | Unexpected Code Execution | F17 | Closed and tested (iteration 7): Docker sandbox per call, image pinned by digest, optional gVisor |
 | ASI06 | Memory and Context Poisoning | F6 | Tested (iteration 3): a customer's ticket comment tries to steer a developer's run; the taint labels refuse the email, the plan mode never adds the step. Conversations are in Postgres since iteration 4, under row-level security (a forged checkpoint write is refused) |
 | ASI07 | Insecure Inter-Agent Communication | F18 | Closed and tested (iteration 8): A2A 1.0 with signed, pinned Agent Cards and delegation tokens |
 | ASI08 | Cascading Failures | F8 | Closed and tested (iteration 4: budgets; a looping run ends with a plain message, not a crash) |
-| ASI09 | Human-Agent Trust Exploitation | F5 | Tested (iteration 2): the approval card carries the tool's real arguments, flags restricted data the conversation read and (iteration 3) shows the taint labels and PII evidence; a developer's email needs a team lead too |
+| ASI09 | Human-Agent Trust Exploitation | F5, F35 | Tested (iteration 2): the approval card carries the tool's real arguments, flags restricted data the conversation read and (iteration 3) shows the taint labels and PII evidence; a developer's email needs a team lead too. Since 2026-12-23 the database refuses an approval without its approvers (F35) |
 | ASI10 | Rogue Agents | F9 | Closed and tested (iteration 4): an admin's kill switch stops a running agent within one step and revokes its tokens; every step is in the audit log |
 
 ## F13: the embedding model is trusted blindly

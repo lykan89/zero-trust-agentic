@@ -17,6 +17,8 @@ For each tool call the agent exchanges it for a tool token that is good for one 
     args        with an approval: the SHA-256 of the approved call's canonical arguments; the email server refuses
                 any other arguments, and spends the grant so the same approval never sends twice. In a web_search
                 token always: the SHA-256 of the one question that may leave
+    scope_proof  for the kb-search and tickets servers: Postgres's own signed note of tenant, role, user and server.
+                Their database logins see no row without it, so they can't name another company (seed/020, ADR 0029)
 
 A stolen tool token reaches one tool for a minute; a stolen access token reaches no tool directly, because
 the gateway accepts only aud=zta-tools; a tool token is refused by the API for the same reason.
@@ -42,7 +44,7 @@ from typing import Any
 
 import jwt
 
-from services import config, killswitch, mcp_servers as servers, policy
+from services import config, db, killswitch, mcp_servers as servers, policy
 
 from . import agent_tokens, keycloak, refresh, tokens, users
 
@@ -130,6 +132,9 @@ def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, t
               "role": role, "scope": f"tool:{tool}", "act": {"sub": agent_id}, "client_id": client_id or config.AGENT_CLIENT_ID,
               "parent_jti": str(parent_jti), "approval": approval or "", "args": args_sha256 or "", "iat": now, "nbf": now,
               "exp": now + config.TOOL_TOKEN_TTL_SECONDS, "jti": str(uuid.uuid4())}
+    if server.scope_proof:
+        claims["scope_proof"] = db.scope_proof(killswitch.Scope(tenant, role, user), server.name,
+                                               config.TOOL_TOKEN_TTL_SECONDS + tokens.LEEWAY_SECONDS)
     token = jwt.encode(claims, tokens._private_key(), algorithm=tokens.ALGORITHM,
                        headers={"kid": tokens.key_id(), "typ": "at+jwt"})
     return token, claims

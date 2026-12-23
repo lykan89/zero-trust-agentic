@@ -333,11 +333,72 @@ def test_the_runtime_role_cannot_rewrite_or_reset_a_grant():
 
 
 def test_nobody_creates_a_grant_in_someone_elses_name():
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):  # row-level security: the run's own user only
-        with db.scoped_connection(security_context("alice", "foodcart", "developer")) as conn:
-            conn.execute("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, call_id, tool, "
-                         "args_sha256, expires_at) VALUES (%s, 'foodcart', 'tom', 't', 'c', 'send_email', %s, "
-                         "now() + interval '1 minute')", (str(uuid.uuid4()), "0" * 64))
+    with (pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"),   # the run's own user only
+          db.scoped_connection(security_context("alice", "foodcart", "developer")) as conn):
+        conn.execute("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, call_id, tool, "
+                     "args_sha256, approved_by, expires_at) VALUES (%s, 'foodcart', 'tom', 't', 'c', 'send_email', %s, "
+                     "%s, now() + interval '1 minute')",
+                     (str(uuid.uuid4()), "0" * 64, json.dumps([{"by": "tom", "stage": "requester"}])))
+
+
+# An approval nobody gave (F35): until 2026-12-23 the list of approvers was written down and never looked at.
+
+ALICE = ("alice", "foodcart", "developer")
+OWN_YES = {"by": "alice", "stage": "requester"}
+
+
+def _save(approved_by, who=ALICE) -> str:
+    ctx = security_context(*who)
+    return approval_grants.create(ctx, thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", call_id="call_1",
+                                  tool="send_email", args=EMAIL, approved_by=approved_by)
+
+
+@pytest.mark.parametrize("who, approved_by", [
+    (TOM, []),                                                                  # nobody
+    (TOM, {}), (TOM, "tom"), (TOM, [None]), (TOM, [["tom", "requester"]]),      # not a list of approvers
+    (TOM, [{"by": "alice", "stage": "requester"}]),                             # not the person who asked
+    (TOM, [{"by": "tom", "stage": "tl"}]),                                      # never said yes to their own request
+    (ALICE, [OWN_YES]),                                                         # a developer's email needs a team lead
+    (ALICE, [{"by": "ben", "stage": "tl"}]),                                    # the team lead alone
+    (ALICE, [OWN_YES, {"by": "alice", "stage": "tl"}]),                         # the same person twice
+    (ALICE, [OWN_YES, {"by": "tom", "stage": "tl"}]),                           # a colleague who is no team lead
+    (ALICE, [OWN_YES, {"by": "ben", "stage": "manager"}]),                      # not the approver the rule asks for
+    (ALICE, [OWN_YES, {"by": "raj", "stage": "tl"}]),                           # the other company's team lead
+    (ALICE, [OWN_YES, {"by": "nobody", "stage": "tl"}]),                        # an account that does not exist
+    (("mallory", "foodcart", "manager"), [{"by": "mallory", "stage": "requester"}]),
+])
+def test_an_approval_without_its_approvers_is_never_saved(who, approved_by):
+    with pytest.raises(psycopg.errors.CheckViolation, match="approver"):
+        _save(approved_by, who)
+
+
+def test_a_grant_that_lost_its_approver_is_not_spent():
+    # Rows from before the check, a row changed behind the application's back, an approver whose account was closed.
+    scope = security_context(*ALICE)
+    spend = lambda grant: approval_grants.consume(scope, approval_id=grant, tool="send_email", args=EMAIL)  # noqa: E731
+    both = [OWN_YES, {"by": "ben", "stage": "tl"}]
+    emptied, closed, fine = _save(both), _save(both), _save(both)
+    with _owner() as conn:
+        conn.execute("UPDATE approval_grants SET approved_by = '[]' WHERE approval_id = %s", (emptied,))
+        assert spend(emptied) == "no_approver"
+        conn.execute("UPDATE app_users SET disabled = true WHERE username = 'ben'")
+        try:
+            assert spend(closed) == "no_approver"
+        finally:
+            conn.execute("UPDATE app_users SET disabled = false WHERE username = 'ben'")
+        assert conn.execute("SELECT count(*) FROM approval_grants WHERE used_at IS NOT NULL AND approval_id = ANY(%s)",
+                            ([emptied, closed],)).fetchone()[0] == 0
+    assert spend(fine) == "ok"
+    assert "approver" in approval_grants.REFUSALS["no_approver"]
+
+
+def test_the_database_and_opa_ask_for_the_same_second_approver():
+    # Two copies on purpose: whoever changes only one of them must hear about it here.
+    tables = policy.query("tables")
+    with _owner() as conn:
+        rows = conn.execute("SELECT tool, role, approver_role FROM second_approvers").fetchall()
+    assert sorted(rows) == sorted((tool, role, approver) for tool in tables["needs_approval"]
+                                  for role, approver in tables["second_approver"].items())
 
 
 def test_a_token_for_one_email_cannot_send_another(mail):

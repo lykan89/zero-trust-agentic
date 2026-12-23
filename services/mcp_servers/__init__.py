@@ -32,6 +32,7 @@ class Server:
     name: str
     tools: tuple[str, ...]
     module: str
+    scope_proof: bool = False   # its database login reads one company's rows, and only with a proof (seed/020)
 
     @property
     def audience(self) -> str:
@@ -47,8 +48,8 @@ class Server:
 
 
 SERVERS: dict[str, Server] = {s.name: s for s in (
-    Server("kb-search", ("kb_search",), "services.mcp_servers.kb_search"),
-    Server("tickets", ("ticket_read",), "services.mcp_servers.tickets"),
+    Server("kb-search", ("kb_search",), "services.mcp_servers.kb_search", scope_proof=True),
+    Server("tickets", ("ticket_read",), "services.mcp_servers.tickets", scope_proof=True),
     Server("email", ("send_email",), "services.mcp_servers.email_sender"),
     Server("code-runner", ("run_python",), "services.mcp_servers.code_runner"),  # iteration 7
     Server("web", ("web_search",), "services.mcp_servers.web_search"),  # ADR 0026

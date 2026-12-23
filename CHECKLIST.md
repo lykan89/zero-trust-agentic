@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-23 (second cloud session). Done items are ticked and struck out.
+Updated 2026-12-23 (approvers and tool logins checked by Postgres). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -22,18 +22,19 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   off by default), then the pre-push review (B-39 to B-45). 2026-12-21: the security review's seven findings
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
-  docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027).
-- **NEXT STEP:** topics 7 and 8 of the architecture review, before any real data: an approval can be saved with no
-  approver, and the ticket server's database login can switch organisation. The cloud is ready: the first session
+  docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
+  cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029).
+- **NEXT STEP** (proposed, not decided): make the migrations and the knowledge base indexer work without a database
+  superuser, so that the database can move to Amazon RDS before real data goes in. The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
-- Faults closed: all, F1 to F34 (F10 when Vault is on).
+- Faults closed: all, F1 to F36 (F10 when Vault is on).
 - Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
   client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
   THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-22, cloud container, with the F34 fix; Docker services up, Vault on, Keycloak, sandbox
-  image, real embedding model): 1063 tests: 1050 passed, 1 expected failure (password spraying per address), 12 skipped
-  (10 need helm, 1 the release key, 1 DeepEval's own venv; CI runs the helm ones). Signed manifest: OK. Policy unit tests
-  (`docker compose run --rm opa test /policy -v`): 65 passed.
+- Last full test run (2026-12-23, cloud container, with the F35 and F36 fixes; Docker services up, Vault on, Keycloak,
+  sandbox image, real embedding model): 1118 tests: 1101 passed, 2 failed (both fixed and passed when run again, see
+  B-81), 1 expected failure (password spraying per address), 14 skipped (most need helm; the chart tests passed in a run
+  of their own). Signed manifest: OK. Policy rules unchanged since the 65 policy unit tests passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
 
@@ -72,7 +73,11 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~The script that collects pod states and logs is in the repository: infra/scripts/diag.sh (B-79)~~
 - [ ] F30 on AWS: the deny is applied; try to read the state with the plan role
 - [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
-- [ ] Topics 6 to 14 of the review (token service, approvals, RLS, TLS inside the cluster, labels before the model...)
+- [x] ~~Topic 7, first half (F35, 2026-12-23): Postgres refuses an approval without its approvers, on saving and on use~~
+- [x] ~~Topic 8 (F36, 2026-12-23): the tickets and kb-search logins read only for the person the API signed for~~
+- [ ] Topic 7, second half: approvers confirm with their own fresh sign-in or passkey, so that a taken-over API can't
+      name one who never saw the request
+- [ ] Topics 6 and 9 to 14 of the review (token service, TLS inside the cluster, labels before the model...)
 
 ## Logging review (2026-12-22, F32, ADR 0025, docs/logging-standard.md)
 

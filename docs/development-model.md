@@ -45,7 +45,7 @@ reviews' (B-02, B-39 to B-45) were fixed the same way, with a test where one cou
 | 8 | A second agent over A2A with signed, pinned Agent Cards | F18 |
 | identity | Keycloak, refresh tokens with reuse detection | F19 (F14 moved to Keycloak) |
 | hardening | Tool argument schemas, checked settings, chunked embeddings, similarity tuning, red team, answer-quality eval, pre-push review | B-25 to B-45 |
-| reviews | Security, architecture, logging and outside reviews (ADRs 0022 to 0025, 0027) | F20 to F32, F34 |
+| reviews | Security, architecture, logging and outside reviews (ADRs 0022 to 0025, 0027, 0029) | F20 to F32, F34 to F36 |
 | web research | A second agent for the public web (ADR 0026) | F33 |
 
 ## What "done" means for a change

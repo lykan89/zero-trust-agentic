@@ -33,3 +33,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0026](0026-web-researcher.md) | The second agent researches the public web through Firecrawl, holds nothing private and cannot act on what it reads | 2026-12-22 |
 | [0027](0027-who-the-person-asked-to-email.md) | An email's recipient counts as named only when the person asks for it in their own words, not in a mention or a paste | 2026-12-22 |
 | [0028](0028-pull-request-review-bot.md) | A review bot comments on pull requests: fixed-rule tools and an AI, in three jobs that never share their rights | 2026-12-23 |
+| [0029](0029-approvers-and-scope-proofs-in-postgres.md) | Postgres checks who approved, and a tool server reads only for the person the API signed for | 2026-12-23 |

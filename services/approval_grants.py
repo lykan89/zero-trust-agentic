@@ -14,6 +14,8 @@ recipient, or send it twice. Now (seed/017_approval_grants.sql):
    grant (consume, the SECURITY DEFINER function consume_approval with its own database login): the grant must
    exist, be for the same tenant, user, tool and arguments, be unused and unexpired. It is marked used in the same
    transaction, so the same approval can never send a second email, even with a fresh token.
+4. Both when it is saved and when it is spent, the database checks who approved (F35): the person who asked, and for a
+   developer's email a team lead of the same company as well, each with an open account.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ REFUSALS = {
     "changed": "the arguments are not the ones that were approved",
     "used": "this approval was already used",
     "expired": "the approval has expired",
+    "no_approver": "nobody who may approve it is recorded as its approver",
 }
 
 
