@@ -71,7 +71,8 @@ def summary(checks: list[Check], findings: list[Finding], unplaced: list[Finding
 def publish(github: GitHub, checks: list[Check], findings: list[Finding], files: dict[str, diff.FileDiff],
             head: str, ai_complete: bool) -> str:
     """Posts what is new and returns the summary."""
-    findings = sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), f.path, f.line))
+    # Secrets first: a change that makes the AI invent findings must not push them past the limits below.
+    findings = sorted(findings, key=lambda f: (f.source != "secrets", SEVERITIES.index(f.severity), f.path, f.line))
     done, seen = github.commented(), Counter()
     comments, placed, unplaced = [], [], []
     for finding in findings:

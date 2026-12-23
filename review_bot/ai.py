@@ -21,6 +21,7 @@ from review_bot.findings import SEVERITIES, Check, Finding, save
 NAME = "AI review"
 GROUP_CHARS = 30_000   # code per question: the more a model gets at once, the longer it thinks
 PARALLEL = 4
+MAX_FINDINGS = 10      # per question
 RETRY_SECONDS = (5, 20)
 TIMEOUT_SECONDS = 900  # a model that thinks before it answers can take minutes
 
@@ -35,6 +36,8 @@ Answer with one JSON object and nothing else:
 {"findings": [{"file": "path", "line": 12, "code": "that line's code, copied exactly", "severity": "high|medium|low",
 "category": "bug|security|clean-code", "problem": "what goes wrong, in one or two plain sentences",
 "suggestion": "what to change, in one or two plain sentences"}]}
+You see only part of the project. Never report what a name that is not defined in the code shown might be or do: the
+change is tested, so assume that it exists and works.
 Only "+" lines may be reported. At most 10 findings, the most important first. An empty list is a good answer.
 
 """
@@ -111,7 +114,8 @@ def read_answer(answer: str, files: dict[str, str]) -> tuple[list[Finding], int]
             dropped += 1
             continue
         found.append(Finding("ai", category, severity, path, line, problem, suggestion))
-    return found, dropped
+    found.sort(key=lambda f: SEVERITIES.index(f.severity))
+    return found[:MAX_FINDINGS], dropped
 
 
 def groups(files: dict[str, str]) -> list[list[str]]:
@@ -141,7 +145,8 @@ def review_group(names: list[str], files: dict[str, str], env: dict) -> tuple[li
 
 def review_files(files: dict[str, str], env: dict) -> tuple[list[Finding], int, dict[str, str]]:
     """All findings, how many were dropped, and the files that could not be reviewed with the reason. Files that were
-    too much together get a second try, each on its own."""
+    too much together get a second try, each on its own. So does a file that was alone already: how long a model thinks
+    differs from one try to the next."""
     found, dropped, failed, parts = [], 0, {}, groups(files)
     for last_try in (False, True):
         with ThreadPoolExecutor(PARALLEL) as pool:

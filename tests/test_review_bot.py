@@ -274,6 +274,12 @@ def test_a_model_that_recovers_is_used(model):
     assert len(ai.review(GIVEN, model.env)[1]) == 1
 
 
+def test_one_answer_can_hold_ten_findings_at_most(model):
+    model.replies = [answers(*[finding(severity="low", problem=f"{n}") for n in range(50)], finding(problem="worst"))]
+    found = ai.review(GIVEN, model.env)[1]
+    assert len(found) == ai.MAX_FINDINGS and found[0].problem == "worst"
+
+
 def large(count: int) -> dict:
     """Files that each fill more than half a group, so that every one is asked about on its own."""
     padding = "\n".join(["    1   " + "x" * 90] * (ai.GROUP_CHARS // 160))
@@ -424,6 +430,14 @@ def test_the_summary_stays_within_githubs_size_limit(github, change):
     post.publish(github.client, RAN, found, files, head, True)
     body = github.issue[0]["body"]
     assert len(body) < 65_536 and f"and {500 - post.MAX_LISTED} more" in body
+
+
+def test_a_secret_cannot_be_buried_under_other_findings(github, change):
+    files, head = change
+    found = [Finding("ai", "bug", "high", "a.py", n, "Invented") for n in range(2, 40)] * 2
+    found.append(Finding("secrets", "pat", "high", "z.py", 1, "In history", commit="f" * 40))
+    post.publish(github.client, RAN, found, files, head, True)
+    assert github.issue[0]["body"].index("commit fffffff") < github.issue[0]["body"].index("Invented")
 
 
 def test_a_position_github_refuses_goes_into_the_summary(github, change):
