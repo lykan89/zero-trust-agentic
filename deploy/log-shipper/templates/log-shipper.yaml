@@ -81,7 +81,7 @@ spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: log-shipper}
   ingress:
-    - {}
+    - {}   # one empty rule: nobody gets in. An empty list would leave the way in open (docs.cilium.io, Default Deny).
   egress:
     - toEndpoints:
         - matchLabels:

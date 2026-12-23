@@ -19,7 +19,6 @@ the reason "injection_model_unavailable" shows the gap. If a pinned file has cha
 from __future__ import annotations
 
 import argparse
-import sys
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -119,7 +118,7 @@ def download() -> Path:
                                   allow_patterns=FILES))
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m services.ingest.detector", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("download", help="fetch the model's files")
@@ -128,12 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "download":
         print(f"downloaded to {download()}\nnext: python -m services.integrity sign --pin-model")
-        return 0
+        return
     for path in args.files:
         for paragraph in filter(str.strip, path.read_text(encoding="utf-8").split("\n\n")):
             print(f"{probability(paragraph):.3f}  {' '.join(paragraph.split())[:100]}")
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

@@ -148,8 +148,8 @@ def download(model: str | None = None) -> Path:
 
 def compare(candidates: int | None = None) -> dict:
     """Every labelled tuning question (services/kb/tuning_set.py) through kb_search's hybrid query, then through
-    the reranker: where the first relevant article lands, with and without it. Read-only; superuser connection
-    inside each question's tenant, like services/kb/tune.py (row-level security is tested elsewhere)."""
+    the reranker: where the first relevant article lands, with and without it. Read-only; as the owner of the
+    tables, inside each question's tenant, like services/kb/tune.py (row-level security is tested elsewhere)."""
     import psycopg
 
     from services import secrets

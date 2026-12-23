@@ -17,7 +17,9 @@ pipeline:
       multiline.parser: cri
       read_from_head: true      # a pod that started first is read from its first line
       refresh_interval: 5
-      db: /state/position.db    # where it was, if this container restarts
+      # Where it was, if this container restarts. A new pod starts from the beginning and sends the lines again; the
+      # rules count each one once. A writable folder of the node would avoid that, and is a right it shouldn't have.
+      db: /state/position.db
       mem_buf_limit: 32MB       # stops reading, and loses nothing, while Azure can't be reached
 
   filters:

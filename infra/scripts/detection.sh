@@ -11,15 +11,16 @@ export ARM_SUBSCRIPTION_ID
 
 tf_init detection
 cmd="${1:-apply}"; shift || true
-if [ "$cmd" != secret ]; then
+if [[ "$cmd" != secret ]]; then
   terraform -chdir="$INFRA_DIR/detection" "$cmd" -input=false "$@"
   exit
 fi
 
-# The password is never on the screen, in a file or in Terraform's state. It is valid for one year.
+# The password is never on the screen, in a file or in Terraform's state. This PC's process list shows it while the aws
+# command runs: on Windows that program can't read it from a pipe. It is valid for one year.
 client="$(terraform -chdir="$INFRA_DIR/detection" output -raw collector_client_id | tr -d '\r')"
 password="$(az ad app credential reset --id "$client" --query password --output tsv --only-show-errors | tr -d '\r')"
-[ -n "$password" ] || { echo "Azure gave no password: nothing was stored" >&2; exit 1; }
+[[ -n "$password" ]] || { echo "Azure gave no password: nothing was stored" >&2; exit 1; }
 # The two MSYS settings keep /zta/... from being turned into a Windows path (B-78).
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' aws ssm put-parameter --name /zta/sentinel-client-secret \
   --type SecureString --overwrite --value "$password" --query Version --output text >/dev/null

@@ -167,7 +167,9 @@ ALLOW = ("tool.decision", {"verdict": "allow", "rule": "role_tools", "tool": "kb
 
 def test_a_quiet_hour_raises_nothing():
     quiet = audit_rows(("run.start", {}), ALLOW, DENY, ("run.end", {"status": "done"}), ago=12)
-    quiet += [("keycloak", {"type": "LOGIN_ERROR", "username": "tom", "ipAddress": "203.0.113.9"}, 3)] * 4
+    # Nine wrong passwords are below the limit of ten, also when the collector sends each line twice.
+    quiet += [("keycloak", {"type": "LOGIN_ERROR", "username": "tom", "ipAddress": "203.0.113.9"}, 3 + n / 10)
+              for n in range(9)] * 2
     quiet += [("opa", {"msg": "Decision Log"}, 3), ("falco", {"priority": "Notice", "rule": "x"}, 3)]
     with stored(quiet):
         assert {name: kusto(query) for name, query in RULES.items() if kusto(query)} == {}

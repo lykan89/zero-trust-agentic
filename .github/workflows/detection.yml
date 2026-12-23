@@ -45,7 +45,7 @@ jobs:
         run: |
           set -o pipefail
           python3 -m venv .venv
-          grep -iE '^(pytest|httpx|pyyaml)==' requirements.txt > three.txt
-          .venv/bin/pip install --quiet -r three.txt
-          .venv/bin/python -m pytest -v --noconftest tests/test_detection.py | tee result.txt
-          if grep -q SKIPPED result.txt; then echo "::error::an image is missing"; exit 1; fi
+          # PyYAML is not in requirements.txt: the app gets it through another package.
+          .venv/bin/pip install --quiet --only-binary :all: pyyaml==6.0.5 $(grep -E '^(pytest|httpx)==' requirements.txt)
+          .venv/bin/python -m pytest -v -rs --noconftest tests/test_detection.py | tee result.txt
+          if grep -q SKIPPED result.txt; then echo "::error::a test was skipped, the reason is above"; exit 1; fi

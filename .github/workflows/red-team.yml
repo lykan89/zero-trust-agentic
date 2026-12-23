@@ -109,8 +109,14 @@ jobs:
         env:
           KEY: ${{ secrets.REDTEAM_MODEL_API_KEY }}
         run: |
-          [ -d redteam/results/run ] || exit 0
-          if [ -n "$KEY" ] && files=$(grep -rlF -- "$KEY" redteam/results/run); then
+          { [ -d redteam/results/run ] && [ -n "$KEY" ]; } || exit 0
+          found=0
+          files=$(grep -rlF -- "$KEY" redteam/results/run) || found=$?   # 0 found, 1 not found, 2 could not look
+          if [ "$found" -gt 1 ]; then
+            rm -r redteam/results/run   # the upload below runs in any case
+            echo "::error::The results could not be searched for the model key, so they were deleted"
+            exit 1
+          elif [ "$found" -eq 0 ]; then
             echo "$files" | xargs -d '\n' rm --
             echo "::error::These results held the model key and were deleted; replace the key: ${files//$'\n'/, }"
             exit 1

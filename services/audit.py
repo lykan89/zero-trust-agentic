@@ -155,8 +155,12 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
         return None
     if config.AUDIT_STDOUT:   # only what is stored: the transaction has ended
         line = json.dumps({"log": "audit", **fields, "prev_hash": prev, "hash": mac}, separators=(",", ":"))
-        sys.stdout.write(line + "\n")   # one write, so that two threads never mix their lines
-        sys.stdout.flush()
+        try:
+            sys.stdout.write(line + "\n")   # one write, so that two threads never mix their lines
+            sys.stdout.flush()
+        except (OSError, ValueError) as exc:   # the row is stored; the copy's chain has a gap now, which is an alarm
+            logfire.error("audit: could not print {event}: {error}", event=event, error=log_privacy.safe_error(exc),
+                          tenant=scope.tenant)
     return seq
 
 

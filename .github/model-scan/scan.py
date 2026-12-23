@@ -8,7 +8,7 @@ For every model in the signed manifest (manifests/release.json):
 ModelScan reads pickles and the formats built on them (PyTorch, Keras, NumPy, joblib). It has no reader for ONNX and
 skips those files, which is why step 1 is here: a file that ModelScan would have to clear can't be pinned at all.
 
-    python .github/model-scan/scan.py [folder for the downloads]
+    python .github/model-scan/scan.py
 """
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ def problems_with(pin: dict, folder: Path) -> list[str]:
     return found
 
 
-def main(argv: list[str]) -> int:
-    downloads = argv[0] if argv else tempfile.mkdtemp()
+def main() -> int:
+    downloads = tempfile.mkdtemp()
     failed = False
     for model, pin in verified_models().items():
         # A folder of its own with real files: the download cache holds links, which ModelScan would not follow.
@@ -67,4 +67,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

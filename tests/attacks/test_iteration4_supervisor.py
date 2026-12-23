@@ -198,6 +198,18 @@ def test_the_log_collector_gets_every_stored_row_and_no_other(monkeypatch, capsy
     assert printed[0]["detail"] == {"text": "two\nlines"}
 
 
+def test_a_closed_console_does_not_stop_what_the_row_is_about(monkeypatch):
+    class Closed:
+        def write(self, _text):
+            raise BrokenPipeError
+    scope = killswitch.Scope("quickcart", "admin", "omar")
+    monkeypatch.setattr(config, "AUDIT_STDOUT", True)
+    monkeypatch.setattr(audit.sys, "stdout", Closed())
+    seq = audit.record(scope, "test.no_console", {"n": 1}, required=False)   # stored, only the copy is missing
+    monkeypatch.undo()
+    assert audit.tail(scope, limit=1)[0]["seq"] == seq
+
+
 def test_a_tampered_audit_row_breaks_the_chain():
     scope = killswitch.Scope("quickcart", "admin", "omar")
     seq = audit.record(scope, "test.tamper", {"verdict": "deny"})

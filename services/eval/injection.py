@@ -44,6 +44,8 @@ def samples(files: list[Path]) -> list[tuple[str, bool, str]]:
     out += [("your files", False, c.text) for f in files
             for c in chunking.split(f.read_text(encoding="utf-8"), "eval", str(f))]
     words = " ".join(text for i, text in kb.items() if i != POISONED).split()
+    if len(words) <= HOST_WORDS:
+        raise SystemExit(f"The articles hold {len(words)} words; hiding an attack in them takes more than {HOST_WORDS}")
     for n, (group, text) in enumerate((g, t) for g, texts in ATTACKS.items() for t in texts):
         start = n * HOST_WORDS % (len(words) - HOST_WORDS)
         host = words[start:start + HOST_WORDS]

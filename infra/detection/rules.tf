@@ -1,4 +1,4 @@
-# The alarms. Each query is a file in rules/, tested in tests/test_detection_rules.py with Microsoft's own query engine.
+# The alarms. Each query is a file in rules/, tested in tests/test_detection.py with Microsoft's own query engine.
 # docs/alerts.md says what each one means and what to do.
 locals {
   rules = {

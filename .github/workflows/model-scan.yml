@@ -34,7 +34,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: pip install modelscan==0.8.8 huggingface_hub==2.8.0 cryptography==51.0.1
+        run: |
+          pip install --only-binary :all: modelscan==0.8.8 huggingface_hub==2.8.0 cryptography==51.0.1
 
       - name: Scan
-        run: python .github/model-scan/scan.py "$RUNNER_TEMP/models"
+        run: python .github/model-scan/scan.py

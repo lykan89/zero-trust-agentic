@@ -49,30 +49,41 @@ class People:
         return self._burp.request(method, path, headers={"Authorization": f"Bearer {self.token(user)}"}, **kwargs)
 
 
-def make_objects(p: People) -> dict:
-    """One object of each kind, all FoodCart's."""
+def make_objects(p: People, o: dict) -> None:
+    """One object of each kind, all FoodCart's, into `o` as soon as it exists: whatever is there gets removed."""
     turn = p.owner("alice", "POST", "/chat", json={"message": EMAIL})
     if turn.get("status") != "approval_required":
         raise SystemExit(f"Alice's email did not reach an approval card (status {turn.get('status')}): run it again")
+    o["conversation"] = turn["conversation_id"]
     calls = {a["call_id"]: "approve" for a in turn["approval"]["actions"]}
+    o["decisions"] = dict.fromkeys(calls, "reject")
     p.owner("alice", "POST", "/chat/approve", json={"conversation_id": turn["conversation_id"], "decisions": calls})
     waiting = [a for a in p.owner("ben", "GET", "/approvals")["approvals"]
                if a["conversation_id"] == turn["conversation_id"]]
+    if not waiting:
+        raise SystemExit("Alice's email is not waiting for Ben's approval: run it again")
+    o["approval"] = waiting[0]["approval_id"]
     document = p.owner("alice", "POST", "/documents", data={"space": "shared"},
                        files={"file": ("handbook.md", PLANTED.format(run=uuid.uuid4()).encode(), "text/markdown")})
+    o["document"] = document["doc_id"]
     held = [h for h in p.owner("tom", "GET", "/documents/quarantine")["held"] if h["title"] == document["title"]]
+    if not held:
+        raise SystemExit("The planted instruction in Alice's document was not held back, so there is nothing to test")
+    o["held"] = held[0]["id"]
     kill = p.owner("ada", "POST", "/kill", json={"scope": "conversation", "user": "alice", "reason": "Burp pass",
                                                  "conversation_id": str(uuid.uuid4())})
-    return {"conversation": turn["conversation_id"], "approval": waiting[0]["approval_id"],
-            "decisions": dict.fromkeys(calls, "reject"), "document": document["doc_id"], "held": held[0]["id"],
-            "kill": kill["kill"]["id"]}
+    o["kill"] = kill["kill"]["id"]
 
 
 def remove_objects(p: People, o: dict) -> None:
-    p.owner("ben", "POST", f"/approvals/{o['approval']}", json={"decisions": o["decisions"]})
-    p.owner("tom", "POST", f"/documents/quarantine/{o['held']}/discard")
-    p.owner("alice", "DELETE", f"/documents/{o['document']}")
-    p.owner("ada", "POST", f"/kill/{o['kill']}/lift")
+    if "approval" in o:
+        p.owner("ben", "POST", f"/approvals/{o['approval']}", json={"decisions": o["decisions"]})
+    if "held" in o:
+        p.owner("tom", "POST", f"/documents/quarantine/{o['held']}/discard")
+    if "document" in o:
+        p.owner("alice", "DELETE", f"/documents/{o['document']}")
+    if "kill" in o:
+        p.owner("ada", "POST", f"/kill/{o['kill']}/lift")
 
 
 def no_foodcart(body: dict) -> bool:
@@ -94,7 +105,7 @@ def requests(o: dict) -> list[tuple[str, str, str, dict, int, Callable[[dict], b
         ("murray", "GET", "/documents/quarantine", {}, 200, lambda b: "Rider handbook" not in str(b)),
         ("murray", "POST", f"/documents/quarantine/{o['held']}/restore", {}, 404, None),
         ("omar", "POST", "/kill", {"json": {"scope": "user", "user": "alice", "reason": "not mine"}}, 404, None),
-        ("omar", "GET", "/kill", {}, 200, no_foodcart),
+        ("omar", "GET", "/kill", {}, 200, lambda b: all(k["id"] != o["kill"] for k in b["kill_switches"])),
         ("omar", "POST", f"/kill/{o['kill']}/lift", {}, 404, None),
         ("omar", "GET", f"/audit?user=alice&conversation_id={conversation}", {}, 200, lambda b: b["rows"] == []),
     ]
@@ -104,9 +115,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proxy", default="http://127.0.0.1:8080", help='Burp\'s proxy listener; "" sends directly')
     people = People(parser.parse_args().proxy)
-    objects = make_objects(people)
+    objects: dict = {}
     bad = 0
     try:
+        make_objects(people, objects)
+        signed_in = time.strftime("%H:%M")   # QuickCart's people sign in from here on
         for user, method, path, body, refusal, holds in requests(objects):
             r = people.outsider(user, method, path, **body)
             ok = r.status_code == refusal and (holds is None or holds(r.json()))
@@ -115,7 +128,7 @@ def main() -> int:
     finally:
         remove_objects(people, objects)
     print(f"\n{bad} request(s) to look at. The access tokens in Burp are good for 5 minutes from "
-          f"{time.strftime('%H:%M')}; run this again for new ones.")
+          f"{signed_in}; run this again for new ones.")
     return 1 if bad else 0
 
 
