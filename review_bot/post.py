@@ -31,7 +31,7 @@ def plain(text: str, limit: int = 600) -> str:
 
 
 def comment(finding: Finding, fingerprint: str) -> str:
-    parts = [f"**AI review, {finding.severity}** ({finding.category})", plain(finding.problem)]
+    parts = [f"**AI review, {finding.severity}** ({plain(finding.category, 40)})", plain(finding.problem)]
     if finding.suggestion:
         parts.append(f"Suggestion: {plain(finding.suggestion)}")
     return "\n\n".join([*parts, finding_mark(fingerprint)])

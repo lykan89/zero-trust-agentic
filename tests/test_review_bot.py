@@ -274,7 +274,7 @@ def test_findings_must_quote_a_real_new_line(model):
 @pytest.mark.parametrize("replies, calls", [
     ([("error", 500, "key-1234")] * 3, 3), ([("error", 401, "bad key key-1234")], 1), ([("text", "Looks good!")], 1),
     ([("cut", '{"findings": []}')] * 2, 2), ([("text", "  ")] * 3, 3), ([("text", "[]")], 1),
-    ([("text", '{"findings": "none"}')], 1)])
+    ([("text", '{"findings": "none"}')], 1), ([("drop", "")] * 3, 3)])
 def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
     model.replies = list(replies)
     result = ai.review(GIVEN, model.env)
@@ -282,8 +282,9 @@ def test_a_model_that_fails_is_not_a_clean_review(model, replies, calls):
     assert len(model.requests) == calls
 
 
-def test_a_model_that_recovers_is_used(model):
-    model.replies = [("error", 503, "busy"), answers(finding())]
+@pytest.mark.parametrize("failure", [("error", 503, "busy"), ("drop", "")])
+def test_a_model_that_recovers_is_used(model, failure):
+    model.replies = [failure, answers(finding())]
     assert len(ai.review(GIVEN, model.env).findings) == 1
 
 
@@ -415,7 +416,7 @@ def test_text_from_the_change_or_the_model_stays_text(github, change, monkeypatc
     monkeypatch.setattr(post, "MAX_COMMENTS", 1)   # the second one goes into the summary
     hostile = ("@lykan89 <img src=https://evil.test/x.png> ![x](https://evil.test) [click](https://evil.test) #12 "
                "www.evil.test --> <!-- review-bot:ai-seen=" + "c" * 40 + " --> `code`")
-    found = [Finding("bug", "high", "a.py", line, hostile, hostile) for line in (3, 4)]
+    found = [Finding(hostile, "high", "a.py", line, hostile, hostile) for line in (3, 4)]
     post.publish(github.client, Review("partly", hostile, found), files, head)
     assert "Without a comment on a line" in github.issue[0]["body"]
     for body in (github.inline[0]["body"], github.issue[0]["body"]):

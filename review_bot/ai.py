@@ -8,6 +8,7 @@ or add a wrong comment."""
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import time
@@ -77,7 +78,7 @@ def ask(content: str, env: dict) -> str:
             reason, retry = f"the model answered HTTP {error.code}", error.code == 429 or error.code >= 500
         except TimeoutError as error:
             raise TooMuch(f"the model took longer than {TIMEOUT_SECONDS // 60} minutes") from error
-        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+        except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError) as error:
             reason, retry = f"no usable answer from the model ({type(error).__name__})", True
         wait = next(waits, None) if retry else None
         if wait is None:

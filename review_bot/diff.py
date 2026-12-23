@@ -46,7 +46,7 @@ def changed(old: str, new: str, context: int = 0) -> dict[str, FileDiff]:
 
 
 def staged() -> dict[str, FileDiff]:
-    """What the next commit changes."""
+    """The same for what is staged for the next commit."""
     return _diff("--unified=0", "--cached")
 
 
