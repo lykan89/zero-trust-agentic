@@ -106,6 +106,7 @@ Then, in Git Bash (new window so PATH is fresh):
 terraform version          # 1.11 or newer
 aws --version              # aws-cli/2.x
 aws login                  # sign in with your console user; short-lived keys, nothing stored long-term
+                           # "already configured with Access Key credentials": you are signed in, go on
 aws sts get-caller-identity   # shows your account id: you are signed in
 ```
 
@@ -147,13 +148,13 @@ for s in bootstrap persistent session; do
 done
 
 # 4. The model key, typed once, never in Terraform, Kubernetes Secrets or git:
-#    "read -rs" keeps the key off the screen and out of the shell history. The two MSYS settings stop Git Bash and
-#    MSYS2 from turning the name /zta/... into a Windows path.
+#    Run the "read" line on its own and paste the key when it asks (B-78). It keeps the key off the screen and out
+#    of the shell history. The two MSYS settings stop Git Bash and MSYS2 from turning /zta/... into a Windows path.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
-read -rs KEY       # paste the key, press Enter
+read -rsp 'Paste the DeepSeek key and press Enter: ' KEY; echo
 aws ssm put-parameter --name /zta/deepseek-api-key --type SecureString --value "$KEY"
 #    Only if you want web research (off by default): the Firecrawl key, the same way.
-read -rs KEY
+read -rsp 'Paste the Firecrawl key and press Enter: ' KEY; echo
 aws ssm put-parameter --name /zta/firecrawl-api-key --type SecureString --value "$KEY"
 unset KEY MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 
@@ -217,6 +218,8 @@ up the rest. The daily $5 budget mails you the same day either way.
 
 ## Known limits
 
+What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-log.md](../docs/issue-log.md), B-57 to B-79.
+
 * The site uses a self-signed certificate (no domain): the browser warns once per session.
 * Vault runs in dev mode with a random root token (in memory, one session). The KMS unseal key exists for a later
   production mode.
@@ -227,5 +230,6 @@ up the rest. The daily $5 budget mails you the same day either way.
 * Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.
+* The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
 * Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
   nightly red team in CI.
