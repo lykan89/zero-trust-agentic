@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-23 (approvers and tool logins checked by Postgres). Done items are ticked and struck out.
+Updated 2026-12-23 (nightly red team, kill-switch and Burp Suite guides). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -42,7 +42,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       "do not", no pasted text (services/agent/asked.py)~~
 - [x] ~~docs/eval-results.md leads with the scripted model, which tries every attack, next to the real model~~
 - [x] ~~README, graph.py, development model and fault log brought in line with the code~~
-- [ ] On the PC after the merge: `docker compose restart opa` (policy/zta.rego changed)
+- [x] ~~On the PC after the merge: `docker compose restart opa` (policy/zta.rego changed)~~
 
 ## Web researcher (built 2026-12-22, ADR 0026; off by default)
 
@@ -105,7 +105,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~F26: every ticket labelled with its customer; incidents sensitive~~
 - [x] ~~Decide on `infrastructure` as a sensitive section: decided 2026-12-22, incidents only; infrastructure stays
       unmarked because it would block developer-to-manager summaries (docs/faults.md)~~
-- [ ] Give the researcher agent its own token exchange, so the API pod is the only signer
+- [x] ~~Give the researcher agent its own token exchange, so the API pod is the only signer (2026-12-22, ADR 0026)~~
 
 ## Small fixes (done)
 
@@ -247,7 +247,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       its own record of every sign-in (`sid`, seed/014), so reuse detection, sign-out, account changes and the
       kill switch still end a sign-in at once, at Keycloak too. Tests: tests/test_auth.py,
       tests/test_sign_in_page.py, tests/attacks/test_refresh_tokens.py (22), F14 tests~~
-- [ ] Rate limit in front of Keycloak against password spraying per client address (cloud phase; xfail test)
+- [x] ~~Rate limit in front of Keycloak against password spraying per client address: on AWS by the web firewall, 100
+      sign-in posts per address in 5 minutes (infra/session/alb.tf). Locally still open (xfail test)~~
 - [ ] Keycloak for production: its own Postgres, TLS, client secret from Vault/KMS, MFA, theme
 - [x] ~~Short-lived tokens with refresh tokens (closes F19, 2026-12-17): opaque refresh token rotated on every
       use, a reused one revokes the whole sign-in and its access tokens (`sid` claim); `POST /auth/refresh`,
@@ -311,20 +312,25 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
             the compose services, signed-manifest check; Dependabot for the action pins~~
       - [x] ~~Review bot (2026-12-23, ADR 0028): an AI review as comments on each pull request~~
       - [x] ~~Pre-commit hook (2026-12-23, ADR 0028): secrets, syntax and style of the new lines, before the commit~~
-      - [ ] Semgrep rules and the attack-gate script (hand-written), SonarQube Cloud, branch protection on main
-- [ ] Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
+      - [x] ~~Branch protection: main takes pull requests only, and four checks must pass (2026-12-20)~~
+      - [ ] Semgrep rules and the attack-gate script (hand-written), SonarQube Cloud
+- [x] ~~Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
+      (2026-12-22, .github/workflows/release.yml, Kyverno in the cluster)~~
 - [ ] Model supply chain with ModelScan (added 2026-12-20): prompt-injection classifier
       protectai/deberta-v3-base-prompt-injection-v2 as a second score in ingest screening; ModelScan scans the pinned
       Hugging Face snapshot in CI (its own Python 3.12 environment; fails on any finding), the app loads only the
       ONNX file, and every file's SHA-256 goes into the signed release manifest (plan: cloud plan doc, Phase 2)
-- [ ] AWS foundation and deploy of the same system
-- [ ] Network and runtime: Cilium policies, Falco rules, kill-switch runbook
+- [x] ~~AWS foundation and deploy of the same system (sessions of 2026-12-22 and 2026-12-23, infra/README.md)~~
+- [x] ~~Network and runtime: Cilium policies, Falco rules, kill-switch runbook (docs/kill-switch.md, 2026-12-23)~~
 - [x] ~~Lambda sandbox per tenant (Flow 3): written and tested locally, one environment per person (2026-12-22, ADR 0024)~~
 - [ ] OpenTelemetry Collector to the detection stack; cloud detections (Splunk / Microsoft Sentinel rules)
 - [x] ~~Red team on the local app: Promptfoo, PyRIT and garak (redteam/, docs/red-team-results.md, 2026-12-18); fixes B-30 to B-32~~
-- [ ] Red team: the same runs as a nightly CI job (`redteam/run.py --tool all --size full --fail-on-findings`; plan in redteam/README.md)
+- [ ] Red team as a nightly CI job: written 2026-12-23 (.github/workflows/red-team.yml). Open: the `red-team` environment
+      with its key, and a first run (redteam/README.md, "Nightly in CI")
 - [x] ~~Ablation numbers: each control off in turn, results table (docs/eval-results.md, "Ablation")~~
-- [ ] Burp Suite pass with two tenant sessions against every object endpoint
+- [ ] Burp Suite pass with two tenant sessions against every object endpoint: guide and request script written 2026-12-23
+      (docs/burp-suite-test.md); the pass itself is a person's work
 - [x] ~~Threat model and README limits (THREAT_MODEL.md, 2026-12-17)~~
 - [ ] Two write-ups
-- [ ] End-to-end test in the cloud, then full teardown, leaving only the GitHub repo
+- [x] ~~End-to-end test in the cloud: 2026-12-22 and 2026-12-23~~
+- [ ] Full teardown of what stays between sessions, leaving only the GitHub repo

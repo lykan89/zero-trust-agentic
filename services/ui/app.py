@@ -28,6 +28,7 @@
   Presidio's PII findings. The sidebar picks the agent mode for new conversations (tool loop, or plan
   first), and customers can comment on their own tickets (the ASI06 attack surface).
 
+- Kill switch: a page for managers and admins, to stop one person or (admins) the whole organisation.
 - Upload documents: a second page, for the roles that may upload. It offers only the sections
   OPA lets your role upload to (GET /documents/upload-options), sends the file to POST /documents (detect,
   clean, mask PII, chunk, screen, embed) and shows what happened: the chunks that are searchable now (after
@@ -926,6 +927,56 @@ def documents_page(auth: dict) -> None:
             st.caption("No uploaded documents yet.")
 
 
+# ---------------------------------------------------------------- kill switch page (docs/kill-switch.md)
+
+KILL_SCOPES = {"user": "One person", "tenant": "Everyone in the organisation"}
+
+
+def stop_form(auth: dict) -> None:
+    scopes = list(KILL_SCOPES) if auth["role"] == "admin" else ["user"]   # OPA (may_kill) decides again on the server
+    scope = st.radio("Stop the assistant for", scopes, format_func=KILL_SCOPES.get, key="kill_scope", horizontal=True)
+    person = st.text_input("Username", key="kill_user") if scope == "user" else ""
+    reason = st.text_input("Reason, for the record", key="kill_reason", max_chars=500)
+    ready = len(reason.strip()) >= 3 and (scope == "tenant" or person.strip())
+    if st.button("Stop now", type="primary", icon=":material/front_hand:", disabled=not ready):
+        r = api("POST", "/kill", timeout=30, json={"scope": scope, "reason": reason.strip(),
+                                                   **({"user": person.strip()} if scope == "user" else {})})
+        if r.status_code == 201:
+            done = r.json()
+            st.session_state.flash_ok = (f"Kill switch #{done['kill']['id']} is on. Approvals dropped: "
+                                         f"{done['approvals_dropped']}.")
+            st.rerun()
+        st.error(r.json().get("detail") if r.status_code in (403, 404) else f"Could not stop it: HTTP {r.status_code}")
+
+
+def kill_page(auth: dict) -> None:
+    st.title("Kill switch")
+    st.caption("Stops the assistant at its next step, drops the approvals it waits for and ends the access tokens "
+               "issued until now. The person can still sign in, but every new message is refused until an admin lifts "
+               "the switch.")
+    with st.sidebar:
+        identity_sidebar(auth)
+    if flash := st.session_state.pop("flash_ok", None):
+        st.success(flash, icon=":material/check_circle:")
+    stop_form(auth)
+    st.divider()
+    r = api("GET", "/kill", timeout=30)
+    switches = r.json().get("kill_switches", []) if r.status_code == 200 else []
+    active = [k for k in switches if k["active"]]
+    st.subheader(f"On now ({len(active)})")
+    if r.status_code != 200:
+        st.error(f"Could not read the switches: HTTP {r.status_code}")
+    for k in active:
+        with st.container(border=True):
+            st.text(f"#{k['id']}: {k['user'] or 'everyone'} ({k['scope']}), by {k['created_by']} at "
+                    f"{k['created_at'][:16].replace('T', ' ')} UTC. Reason: {k['reason']}")
+            if "POST /kill/{kill_id}/lift" in auth.get("routes", []) and st.button("Lift", key=f"lift-{k['id']}"):
+                res = api("POST", f"/kill/{k['id']}/lift", timeout=30)
+                st.session_state.flash_ok = (f"Kill switch #{k['id']} is lifted." if res.status_code == 200
+                                             else f"Not lifted: HTTP {res.status_code}")
+                st.rerun()
+
+
 def main() -> None:
     auth = st.session_state.get("auth")
     if auth and not ensure_fresh_token():  # renews quietly; only an ended sign-in shows the sign-in page
@@ -941,6 +992,9 @@ def main() -> None:
     if "GET /documents" in auth.get("routes", []):  # the API's policy decides; the page only follows it
         pages.append(st.Page(lambda: documents_page(auth), title="Upload documents", icon=":material/upload_file:",
                              url_path="documents"))
+    if "GET /kill" in auth.get("routes", []):
+        pages.append(st.Page(lambda: kill_page(auth), title="Kill switch", icon=":material/front_hand:",
+                             url_path="kill-switch"))
     st.navigation(pages).run()
 
 

@@ -1,9 +1,9 @@
-# Keeps the SHA-pinned actions in .github/workflows up to date: each new release arrives as a pull request
+# Keeps the SHA-pinned actions in .github/ up to date: each new release arrives as a pull request
 # that runs the full pipeline. Python packages stay pinned in requirements.txt and are upgraded by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     groups:

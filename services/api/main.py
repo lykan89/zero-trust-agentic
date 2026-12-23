@@ -72,6 +72,7 @@ from urllib.parse import parse_qs  # noqa: E402
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5  # noqa: E402
 
 import logfire  # noqa: E402
+import psycopg  # noqa: E402
 from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer  # noqa: E402
@@ -117,6 +118,13 @@ app = FastAPI(title="zero-trust-agentic, iteration 8 (A2A, signed agent cards)",
 async def _audit_unavailable(_request: Request, exc: audit.AuditUnavailable) -> JSONResponse:
     """Fail closed: whatever could not be recorded is not done (no sign-in, no run, no change)."""
     return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.exception_handler(psycopg.DataError)
+async def _not_storable(_request: Request, exc: psycopg.DataError) -> JSONResponse:
+    """A value Postgres cannot hold (a zero byte in a text, a number too large): the caller's mistake, not a crash."""
+    logfire.warn("request refused, the database cannot store a value: {error}", error=log_privacy.safe_error(exc))
+    return JSONResponse(status_code=422, content={"detail": "The request holds a value that cannot be stored"})
 
 
 # Route, status and field names: no headers (tokens, cookies, Referer) and, with TRACE_CONTENT=off, no body values.

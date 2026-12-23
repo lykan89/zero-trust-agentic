@@ -24,6 +24,8 @@ address, an xfail test). Every issue met on the way and how it was fixed: [docs/
 | [docs/break-it-log.md](docs/break-it-log.md) | What broke while building (B-01 onwards) and what changed |
 | [docs/eval-results.md](docs/eval-results.md) | Attack eval and ablation with a model that obeys every attack and with a real one; answer quality |
 | [docs/red-team-results.md](docs/red-team-results.md) | Promptfoo, PyRIT and garak runs and their fixes |
+| [docs/burp-suite-test.md](docs/burp-suite-test.md) | A manual test between two organisations with Burp Suite |
+| [docs/kill-switch.md](docs/kill-switch.md) | What to stop, how, and how to check it, when something goes wrong |
 | [docs/kb-similarity-tuning.md](docs/kb-similarity-tuning.md) | How the similarity floor was measured |
 | [docs/knowledge-base-access.md](docs/knowledge-base-access.md) | The 17 knowledge base sections and which role reads each |
 | [docs/logging-standard.md](docs/logging-standard.md) | What may reach a log, and every place that logs |
@@ -432,6 +434,9 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
   docs/adr/0020; results: docs/eval-results.md.
 
 ## Run supervisor, kill switch and audit log (iteration 4)
+
+What to press when something goes wrong, step by step: [docs/kill-switch.md](docs/kill-switch.md). In the chat page the
+switches are on the "Kill switch" page (managers and admins).
 
 The graph has the 11 nodes of the target design: `open_run`, `screen_input`, `supervisor_gate`,
 `planner`, `authorize_tools`, `approval_gate`, `execute_tools`, `label_results`, `screen_output`,

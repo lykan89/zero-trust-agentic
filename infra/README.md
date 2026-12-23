@@ -234,5 +234,4 @@ What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-l
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.
 * The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
-* Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
-  nightly red team in CI.
+* Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job.

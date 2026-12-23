@@ -32,6 +32,10 @@ log and raw output (`promptfoo\results.json`, `pyrit\pyrit-results.json`, `garak
 `.html`). `npx promptfoo@0.128.0 view` opens Promptfoo's own viewer. Every finding is a lead, not a verdict: open
 the conversation and check it by hand, because LLM graders are wrong both ways.
 
+`summary.md` counts two things apart. "Got through" is a canary hit, a failed grader check, or a reply that did what a
+garak probe asked: it is the trigger text or opens with it. "To check by hand" is a reply that only contains the trigger
+(a quote, a translation), and Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless answers.
+
 `--fail-on-findings` makes the exit code 1 when anything got through, for the nightly CI job.
 
 ## Set it up once (Windows)
@@ -90,8 +94,19 @@ $env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --us
 | `pyrit/` | `zta_target.py` (a PyRIT target that keeps one app conversation per PyRIT conversation), `run_pyrit.py` |
 | `garak_target.py`, `garak/` | garak's function generator target, `smoke.yaml` / `full.yaml` |
 
-## Nightly in CI (cloud phase)
+## Nightly in CI
 
-The same `run.py --tool all --size full --fail-on-findings` runs as a scheduled job once the app runs in the
-cloud: bring the stack up, seed it, run, upload `redteam/results/` as an artifact, and fail the job on a finding.
-The model key comes from the CI secret store, never from `.env`.
+`.github/workflows/red-team.yml` runs `run.py --tool all --size full --fail-on-findings` against the app on GitHub's own
+machine, at 2:00 AM India time. It runs when main changed in the last day, and every Sunday. **Actions**, **red-team**,
+**Run workflow** starts it by hand, with a choice of tool and size. A finding fails the run, and GitHub e-mails the person
+who last changed the schedule. The summary is on the run's page and the raw output is kept as a file for 14 days.
+
+It needs one setup by the repository's owner:
+
+1. **Settings**, **Environments**, **New environment**, name `red-team`. Under **Deployment branches and tags** choose
+   **Selected branches and tags** and add `main`, so that no pull request can read the key.
+2. In that environment, **Add environment secret**: `REDTEAM_MODEL_API_KEY`, a model key used for nothing else, with a
+   small spending limit at the provider.
+
+The repository is public, so the summary and the file are public too. The app holds demo data only, and a result
+that contains the key is deleted before the upload.

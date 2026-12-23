@@ -154,3 +154,13 @@ def test_no_policy_engine_refuses_every_route_but_health(api, token, monkeypatch
         r = _call(api, method, url, bearer(tom) if url != "/auth/token" else None)
         assert r.status_code == 503, (method, url, r.text)
     assert policy.authorize_route(method="GET", path="/tickets", role="manager").rule == "policy_unavailable"
+
+
+@pytest.mark.parametrize(("user", "method", "path", "body"), [
+    ("murray", "POST", "/tickets/QC-1001%00/comments", {"body": "hello"}),
+    ("murray", "POST", "/tickets/QC-1001/comments", {"body": "hel\x00lo"}),
+    ("murray", "POST", "/kill", {"scope": "user", "user": "li\x00am", "reason": "a zero byte"}),
+])
+def test_a_value_the_database_cannot_hold_is_refused_and_does_not_crash(api, token, user, method, path, body):
+    r = api.request(method, path, headers=bearer(token(user)), json=body)
+    assert (r.status_code, r.json()) == (422, {"detail": "The request holds a value that cannot be stored"})
