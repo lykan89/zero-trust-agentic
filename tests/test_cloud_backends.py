@@ -251,3 +251,49 @@ def test_the_cloud_app_knows_what_the_model_costs():
     for container in api["spec"]["template"]["spec"]["containers"]:   # the api and the researcher both call the model
         env = {e["name"]: e.get("value") for e in container["env"]}
         assert float(env["MODEL_PRICE_INPUT_PER_MTOK"]) > 0 and float(env["MODEL_PRICE_OUTPUT_PER_MTOK"]) > 0
+
+
+def test_a_plan_shows_no_session_secret():
+    """B-66: when the app release changes, `terraform plan` prints the old release's `values` in clear text. The Helm
+    provider leaves out only what is in set_sensitive."""
+    app = Path("infra/session/app.tf").read_text(encoding="utf-8").split('resource "helm_release" "app"')[1]
+    values = app.split("  values = [yamlencode({")[1].split("\n  })]")[0]
+    assert not re.search(r"random_password|tls_private_key|local\.realm\b|secrets", values)
+    hidden = app.split("  set_sensitive = [{")[1].split("\n  }]")[0]
+    chart = "".join(f.read_text(encoding="utf-8") for f in Path("deploy/chart/templates").glob("*.yaml"))
+    used = set(re.findall(r"\.Values\.secrets\.(\w+)", chart))
+    assert used and used == set(re.findall(r"^      (\w+) +=", hidden, flags=re.M))
+
+
+def test_every_reason_to_hold_an_upload_has_plain_words():
+    """B-67: the page showed "It bedrock_prompt_attack." for a chunk the AWS filter caught."""
+    source = Path("services/ui/app.py").read_text(encoding="utf-8")
+    space: dict = {}
+    exec("SIGNAL_NAMES = {" + source.split("SIGNAL_NAMES = {")[1].split("\n}")[0] + "\n}", space)   # noqa: S102
+    reasons = {name for name, _, _ in screening.SIGNALS} | {"bedrock_prompt_attack", "bedrock_unavailable"}
+    assert reasons <= set(space["SIGNAL_NAMES"])
+
+
+@pytest.mark.parametrize("answered, warned", [("deepseek-flash", 0), ("backup-model:0", 1), ("two words", 0), (None, 0)])
+def test_the_trace_names_the_model_that_answered(monkeypatch, answered, warned):
+    """B-68: with the main model down, every trace still named the main model."""
+    from langchain_core.messages import AIMessage
+
+    from services import observability
+
+    said, seen = [], {}
+    monkeypatch.setattr(config, "MODEL_FALLBACK_MODEL", "backup-model:0")
+    monkeypatch.setattr(observability.logfire, "warn", lambda text, **fields: said.append(fields))
+    span = type("Span", (), {"set_attribute": staticmethod(seen.__setitem__)})
+    reply = AIMessage(content="ok", response_metadata={"model_name": answered} if answered else {})
+    observability.record_chat(span, [], reply, {"input_tokens": 1, "output_tokens": 1})
+    assert seen.get("gen_ai.response.model") == (answered if answered and " " not in answered else None)
+    assert len(said) == warned
+
+
+def test_the_vault_setup_keeps_a_token_that_is_right():
+    """B-69: it runs again on every update of a session, and revoking the API's token drops the API's database login."""
+    script = Path("vault/init.sh").read_text(encoding="utf-8")
+    keep, replace = script.split('if [ "$policies" = ')[1].split("\nelse\n")
+    assert "token renew" in keep and "token revoke" not in keep
+    assert script.count("vault token revoke") == 1 and "vault token revoke" in replace

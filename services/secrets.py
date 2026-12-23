@@ -270,6 +270,13 @@ def status() -> dict:
         return {"source": "vault", "vault": str(exc)}
 
 
+def forget_login(username: str) -> None:
+    """Drops the cached lease of one database login, so that the next connection asks Vault for a new one."""
+    with _lock:
+        for key in [k for k, lease in _leases.items() if lease.value.get("username") == username]:
+            del _leases[key]
+
+
 def forget() -> None:
     """Drops cached leases (tests, and after Vault restarts)."""
     with _lock:

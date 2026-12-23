@@ -295,6 +295,19 @@ def test_f10_vault_gives_short_lived_database_logins(vault):
     assert rows and {r[0] for r in rows} == {"foodcart"}
 
 
+def test_a_database_login_dropped_early_is_replaced(vault):
+    """B-69: Vault had dropped the API's login; the API kept trying it, and nobody could sign in."""
+    db.close_pools()
+    try:
+        first = db.app_rows("SELECT current_user::text")[0][0]
+        db.close_pools()   # its connections are gone, the cached lease is not
+        with psycopg.connect(config.DATABASE_URL) as owner:
+            owner.execute(psycopg.sql.SQL("ALTER ROLE {} NOLOGIN PASSWORD NULL").format(psycopg.sql.Identifier(first)))
+        assert db.app_rows("SELECT current_user::text")[0][0] != first
+    finally:
+        db.close_pools()
+
+
 def test_f10_vault_token_reads_only_its_paths(vault):
     with pytest.raises(secrets.SecretsUnavailable):
         secrets._vault_get("secret/data/zta/other")
