@@ -11,8 +11,9 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
-from services import policy
+from services import db, policy
 from services.auth.models import SecurityContext
+from services.mcp_servers.common import ToolCaller
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -35,6 +36,12 @@ def security_context(user="alice", tenant="foodcart", role="developer") -> Secur
     """What the API edge builds from a verified token."""
     return SecurityContext(user=user, tenant=tenant, role=role, display_name=user.title(), token_id=uuid.uuid4(),
                            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+
+
+def as_tool_server(ctx: SecurityContext, server: str) -> ToolCaller:
+    """The same person as the tool server `server` knows them: from a verified tool token, with its scope proof."""
+    return ToolCaller(tenant=ctx.tenant, role=ctx.role, user=ctx.user, agent_id="support-assistant", approval="",
+                      args_sha256="", token_id="", scope_proof=db.scope_proof(ctx, server, 60))
 
 
 class Steps(BaseChatModel):

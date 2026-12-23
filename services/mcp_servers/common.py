@@ -6,7 +6,7 @@ the scope names this tool. Identity (tenant, role, user) comes from the token, n
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_headers
@@ -26,6 +26,7 @@ class ToolCaller:
     approval: str
     args_sha256: str
     token_id: str
+    scope_proof: str = field(default="", repr=False)   # what Postgres asks this login for (seed/020)
 
 
 def caller(server: str, tool: str) -> ToolCaller:
@@ -41,7 +42,8 @@ def caller(server: str, tool: str) -> ToolCaller:
         raise ToolError(f"Refused: this tool token is not for {tool}.")
     return ToolCaller(tenant=claims["tenant"], role=claims["role"], user=claims["sub"],
                       agent_id=str((claims.get("act") or {}).get("sub", "")), approval=str(claims.get("approval", "")),
-                      args_sha256=str(claims.get("args", "")), token_id=str(claims["jti"]))
+                      args_sha256=str(claims.get("args", "")), token_id=str(claims["jti"]),
+                      scope_proof=str(claims.get("scope_proof", "")))
 
 
 def http_app(mcp):

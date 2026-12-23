@@ -49,7 +49,8 @@ on and fail with it off.
   or mismatched MCP header, an old protocol version, a pressed kill switch and a policy deny are all refused before
   a tool runs; Vault hands out short-lived database and SMTP logins.
 - test_tool_servers.py: one MCP server per tool. Each server's own database login and Vault identity can do what its
-  tool needs and nothing another server may do.
+  tool needs and nothing another server may do. F36: the tickets and kb-search logins can't name another company, person
+  or role, not in the middle of a query and not with two signed notes in hand.
 - test_iteration6_integrity.py: F11. A changed prompt stops the run, a changed tool definition is withheld and
   refused, a tool server that changes its tools/list (a rug pull) is quarantined; F13 (model files) is in
   test_iteration0_faults.py.

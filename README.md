@@ -92,9 +92,10 @@ Web research (2026-12-22, [ADR 0026](docs/adr/0026-web-researcher.md), off by de
 question from the public web through Firecrawl and holds no company data. OPA decides which question may leave,
 every page is cleaned and checked before a model reads it, and the answer lists its sources as "not verified".
 
-Reviews (2026-12-21 and 22, ADRs 0022 to 0025 and 0027): F20 to F32 and F34 are closed. Only the API signs tokens, an
-approval fits exactly one email and works once, the audit chain is keyed, OPA refuses writes, and secrets and personal
-data stay out of every log.
+Reviews (2026-12-21 to 23, ADRs 0022 to 0025, 0027 and 0029): F20 to F32 and F34 to F36 are closed. Only the API signs
+tokens, an approval names its approvers, fits exactly one email and works once, a tool server's database login reads only
+for the person it serves, the audit chain is keyed, OPA refuses writes, and secrets and personal data stay out of every
+log.
 
 Cloud (since 2026-12-20): CI runs on every pull request, and a push to `main` builds, scans and signs the image. The AWS
 deployment is written in Terraform ([infra/](infra/README.md)). The full app first ran on AWS on 2026-12-22, for about two
@@ -471,7 +472,8 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   a grant: who asked, the call, the tool and the SHA-256 of its canonical arguments, valid 10 minutes
   (`APPROVAL_GRANT_TTL_SECONDS`). The email server compares the email it received with that digest, then spends
   the grant in Postgres (`consume_approval()`, its own login). A changed recipient, subject or body, another
-  person's grant, an expired grant or a second send with the same grant is refused. Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
+  person's grant, an expired grant or a second send with the same grant is refused. So is a grant without its
+  approvers: Postgres checks them when it is saved and when it is spent (ADR 0029). Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
   Metadata Document (`GET /.well-known/oauth-client/support-assistant.json`; web-researcher has its own), and
   `GET /.well-known/oauth-authorization-server` describes the endpoint. send_email tokens are never issued
   there: only inside an approved run.
@@ -489,7 +491,8 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   gets the SMTP secret and a login that may only spend approvals; the code-runner gets nothing. When the
   gateway runs on its own (`VAULT_IDENTITY=gateway`) it has its own login too, for the kill switch and the
   audit log. A token for one server
-  is refused by every other one. With Vault on, the static demo logins cannot log in at all.
+  is refused by every other one. The kb-search and tickets logins see a row only with the API's signed note of tenant,
+  role and person, which travels in the tool token (seed/020, ADR 0029). With Vault on, the static demo logins cannot log in at all.
 
 ## Tracing (Pydantic Logfire)
 
@@ -686,7 +689,7 @@ keycloak/realm-zta.json     the Keycloak realm: users, roles, client, token and 
 vault/init.sh               configures the dev Vault (run by docker compose's vault-init)
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,
-                            refresh tokens, Keycloak sessions, chunks, web research (seed/README.md)
+                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs (seed/README.md)
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 docs/                       development model, issue log, faults, ADRs, eval and red-team results

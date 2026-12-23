@@ -33,7 +33,8 @@ For send_email the rules are checked in this order, and the first that matches d
 organisation's hosts), `taint_recipient` (after reading documents, tickets or pasted text, only people the user asked to email in
 their own words, docs/adr/0027),
 `taint_confidential` (the recipient may read every confidential item read), then `approve` with the
-approvers (`requester`, plus `tl` for a developer).
+approvers (`requester`, plus `tl` for a developer). Postgres checks the same approvers again (F35): after a change to
+`second_approver` or `needs_approval`, change the table `second_approvers` in seed/017_approval_grants.sql too.
 
 For research (one question for the public web) the order is: `web_question_form` (plain words, at most 200
 characters, no address, no search operator, no word over 40 characters), `web_question_ids` (our ticket numbers and

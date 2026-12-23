@@ -12,7 +12,7 @@ from services import config, db
 from services.agent.tools import search_kb
 from services.kb import chunks, embeddings
 from services.kb.index import index_articles
-from tests.helpers import security_context
+from tests.helpers import as_tool_server, security_context
 
 TITLE = "Warehouse operations handbook"
 TOPICS = ["forklift", "loading dock", "pallet racking", "cold room", "shift rota", "inventory count", "dispatch bay"]
@@ -96,7 +96,8 @@ def test_chunks_follow_the_articles_row_level_security(long_article):
     sql = "SELECT count(*) FROM kb_article_chunks WHERE article_id = %s"
     n = _chunk_count(article_id)
     assert db.scoped_rows(security_context("t", tenant, "manager"), sql, (article_id,))[0][0] == n
-    assert db.scoped_rows(security_context("t", tenant, "manager"), sql, (article_id,), login="kb-search")[0][0] == n
+    server = as_tool_server(security_context("t", tenant, "manager"), "kb-search")
+    assert db.scoped_rows(server, sql, (article_id,), login="kb-search")[0][0] == n
     assert db.scoped_rows(security_context("t", tenant, "developer"), sql, (article_id,))[0][0] == 0  # not their section
     assert db.scoped_rows(security_context("t", "foodcart", "manager"), sql, (article_id,))[0][0] == 0  # other tenant
     # nor do they lift the article into a developer's search results

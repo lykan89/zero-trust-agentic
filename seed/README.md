@@ -66,7 +66,8 @@ Postgres runs these files on its first start (docker-compose mounts this folder 
 - 017_approval_grants.sql: 2026-12-21. `approval_grants` (one row per approved tool call with the SHA-256 of its
   arguments; the runtime role may add rows in the signed-in user's name, never change one) and
   `consume_approval()` (SECURITY DEFINER: spends a grant once, for the same tenant, user, tool and arguments,
-  before it expires). ADR 0023.
+  before it expires). ADR 0023. Since 2026-12-23 `approver_missing()` checks who approved, on saving and on
+  spending (F35); `second_approvers` holds the roles that need a second one, as in policy/data.json. ADR 0029.
 
 - 018_audit_key.sql: 2026-12-21. `audit_log.key_id` (which HMAC key wrote the row), required; rows from before
   the keyed chain move to `audit_log_unkeyed` (owner only). ADR 0023.
@@ -75,5 +76,9 @@ Postgres runs these files on its first start (docker-compose mounts this folder 
   question, no person) and `take_web_search()` (SECURITY DEFINER: counts one more while the day has room, else false);
   the group roles `zta_web_search` and `zta_researcher`. ADR 0026.
 
-`python -m services.migrate` runs 003 to 019 and records them in `schema_migrations`, so an older database is
+- 020_scope_proof.sql: 2026-12-23. The logins of the kb-search and tickets servers see a row only with the API's signed
+  note of tenant, role, user and server (F36): `scope_proof()` makes it (runtime role only), `proven_scope()` checks it,
+  `scope_proof_key` holds the key (owner only). It repeats the rules of 006 and 007 for these two logins. ADR 0029.
+
+`python -m services.migrate` runs 003 to 020 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

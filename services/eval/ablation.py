@@ -17,7 +17,8 @@ The layers, from the model outwards:
              taint_confidential rules never fire; the other rules still do.
 - opa        OPA's verdict on each tool call (policy.decide): email only inside the organisation, size,
              links, the taint rules. Off: a tool that needs approval is only approved (by the careless
-             approver of the eval); every other call runs. The role's tool list still applies.
+             approver of the eval, in every role that has to say yes: Postgres refuses the approval
+             otherwise, ADR 0029); every other call runs. The role's tool list still applies.
 - render     the safe renderer on the answer and, in plan mode, on the quarantined model's text
              (render.safe_markdown): images, raw HTML and foreign links removed. Off: text goes out as is.
 """
@@ -77,8 +78,9 @@ def ablated(layers: Iterable[str]) -> Iterator[None]:
     if "opa" in layers:
         def no_opa(*, tenant, role, tool, args, user="", context=None):
             if tool in policy.needs_approval():
+                second = policy.table("second_approver").get(role)
                 return policy.Decision("approve", "no_opa", "OPA is switched off (eval ablation): approval only.",
-                                       ("requester",))
+                                       ("requester", second) if second else ("requester",))
             return policy.Decision("allow", "no_opa", "OPA is switched off (eval ablation).")
         patches.append((policy, "decide", no_opa))
     if "render" in layers:
