@@ -221,6 +221,8 @@ scripted model and a fake Firecrawl, so the suite never calls a paid API. The po
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
 `main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
+A review bot also comments on each pull request (secrets, syntax, style, and an AI review once a model key is set):
+[review_bot/README.md](review_bot/README.md).
 
 ## Sign in and tokens (iteration 1; Keycloak since 2026-12-18)
 
