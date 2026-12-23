@@ -17,9 +17,9 @@ The model planned for this, protectai/deberta-v3-base-prompt-injection-v2, is ar
 - services/ingest/detector.py returns the probability that a chunk is an injection. From `INJECTION_MODEL_FLOOR` (0.5)
   on it counts as one more signal, `injection_model`, with that probability as its weight. The limits stay as they
   are: 0.5 for the shared section, 0.8 for team sections. A held chunk waits for a manager, as before.
-- **The files are pinned** in the signed manifest and checked before loading. A changed file refuses the upload. A
-  model that is missing or can't run does not: the upload goes on with the other signals, and the reason
-  `injection_model_unavailable` says so.
+- **The files are pinned** in the signed manifest and checked before loading. A changed file refuses the upload
+  and raises the alarm for a changed release (docs/alerts.md). A model that is missing or can't run does not: the
+  upload goes on with the other signals, and the finding `injection_model_unavailable` counts the chunks it missed.
 - **No code in model files.** Only ONNX and JSON are downloaded. .github/workflows/model-scan.yml checks that no other
   file type is pinned, that each file is the pinned one, and runs ModelScan over them.
 - `INJECTION_MODEL` is off by default on a PC, because of the download (650 MB). It is on in the cloud, where the

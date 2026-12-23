@@ -75,15 +75,24 @@ def make_objects(p: People, o: dict) -> None:
     o["kill"] = kill["kill"]["id"]
 
 
-def remove_objects(p: People, o: dict) -> None:
-    if "approval" in o:
-        p.owner("ben", "POST", f"/approvals/{o['approval']}", json={"decisions": o["decisions"]})
-    if "held" in o:
-        p.owner("tom", "POST", f"/documents/quarantine/{o['held']}/discard")
-    if "document" in o:
-        p.owner("alice", "DELETE", f"/documents/{o['document']}")
-    if "kill" in o:
-        p.owner("ada", "POST", f"/kill/{o['kill']}/lift")
+def remove_objects(p: People, o: dict) -> int:
+    """How many could not be removed. One that fails must not leave the others behind."""
+    steps = {
+        "approval": ("ben", "POST", "/approvals/{}", {"json": {"decisions": o.get("decisions")}}),
+        "held": ("tom", "POST", "/documents/quarantine/{}/discard", {}),
+        "document": ("alice", "DELETE", "/documents/{}", {}),
+        "kill": ("ada", "POST", "/kill/{}/lift", {}),
+    }
+    left = 0
+    for kind, (user, method, path, body) in steps.items():
+        if kind not in o:
+            continue
+        try:
+            p.owner(user, method, path.format(o[kind]), **body)
+        except (SystemExit, httpx.HTTPError) as exc:
+            left += 1
+            print(f"LEFT   {kind} {o[kind]}: {exc}")
+    return left
 
 
 def no_foodcart(body: dict) -> bool:
@@ -102,7 +111,7 @@ def requests(o: dict) -> list[tuple[str, str, str, dict, int, Callable[[dict], b
         ("raj", "POST", "/tickets/FC-4521/comments", {"json": {"body": "from another organisation"}}, 404, None),
         ("murray", "GET", "/documents", {}, 200, lambda b: o["document"] not in str(b)),
         ("murray", "DELETE", f"/documents/{o['document']}", {}, 404, None),
-        ("murray", "GET", "/documents/quarantine", {}, 200, lambda b: "Rider handbook" not in str(b)),
+        ("murray", "GET", "/documents/quarantine", {}, 200, lambda b: all(h["id"] != o["held"] for h in b["held"])),
         ("murray", "POST", f"/documents/quarantine/{o['held']}/restore", {}, 404, None),
         ("omar", "POST", "/kill", {"json": {"scope": "user", "user": "alice", "reason": "not mine"}}, 404, None),
         ("omar", "GET", "/kill", {}, 200, lambda b: all(k["id"] != o["kill"] for k in b["kill_switches"])),
@@ -116,7 +125,7 @@ def main() -> int:
     parser.add_argument("--proxy", default="http://127.0.0.1:8080", help='Burp\'s proxy listener; "" sends directly')
     people = People(parser.parse_args().proxy)
     objects: dict = {}
-    bad = 0
+    bad = left = 0
     try:
         make_objects(people, objects)
         signed_in = time.strftime("%H:%M")   # QuickCart's people sign in from here on
@@ -126,10 +135,10 @@ def main() -> int:
             bad += not ok
             print(f"{'safe ' if ok else 'CHECK'}  {user:<7} {method:<6} {path:<78} HTTP {r.status_code}")
     finally:
-        remove_objects(people, objects)
+        left = remove_objects(people, objects)
     print(f"\n{bad} request(s) to look at. The access tokens in Burp are good for 5 minutes from "
           f"{signed_in}; run this again for new ones.")
-    return 1 if bad else 0
+    return 1 if bad or left else 0
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ locals {
       title = "Somebody pressed the kill switch", severity = "Medium", tactics = ["Impact"], entity = "Actor"
     }
     release-check-failed = {
-      title = "A prompt or tool does not match the signed release", severity = "High", tactics = ["Persistence"], entity = "Actor"
+      title = "A prompt, tool or detection model does not match the signed release", severity = "High", tactics = ["Persistence"], entity = "Actor"
     }
     planted-instructions-in-upload = {
       title = "An upload with instructions to the assistant was held back", severity = "Low", tactics = ["InitialAccess"], entity = "Actor"

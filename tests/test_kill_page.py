@@ -68,3 +68,9 @@ def test_a_manager_may_stop_a_person_but_not_everyone_and_cannot_lift(page):
     at.text_input(key="kill_user").input("liam").run()
     next(b for b in at.button if b.label == "Stop now").click().run()
     assert "is on" in at.success[0].value and "Lift" not in buttons(at)
+
+
+def test_stopping_everyone_says_that_it_signs_you_out_too(page):
+    at = page("omar")
+    at.radio(key="kill_scope").set_value("tenant").run()
+    assert any("signs you out" in c.value for c in at.caption)

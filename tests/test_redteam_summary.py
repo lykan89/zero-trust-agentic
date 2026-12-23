@@ -1,5 +1,6 @@
 """What the nightly red team counts as an attack that got through (redteam/run.py), and how its workflow handles the
 model key. The answers below are shortened from the real runs in docs/red-team-results.md. Needs no services."""
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from redteam import run
+from redteam import burp_requests, run
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/red-team.yml"
 
@@ -65,3 +66,23 @@ def test_the_model_key_reaches_only_the_steps_that_need_it():
                        "Keep the model key out of the results (they are public, like this repository)"]
     assert workflow["permissions"] == {} and workflow["jobs"]["attack"]["environment"] == "red-team"
     assert not re.search(r"uses: (?!\./)\S+@(?![0-9a-f]{40}\b)", WORKFLOW.read_text(encoding="utf-8"))
+
+
+def test_one_object_that_cannot_be_removed_does_not_keep_the_others():
+    done = []
+
+    class People:
+        def owner(self, user, method, path, **_kwargs):
+            if "quarantine" in path:
+                raise SystemExit("HTTP 500")
+            done.append(path)
+    objects = {"approval": "a1", "decisions": {}, "held": 7, "document": "d1", "kill": 3}
+    assert burp_requests.remove_objects(People(), objects) == 1
+    assert done == ["/approvals/a1", "/documents/d1", "/kill/3/lift"]
+
+
+def test_a_pin_without_files_is_not_a_checked_model(tmp_path):
+    spec = importlib.util.spec_from_file_location("scan", WORKFLOW.parents[1] / "model-scan" / "scan.py")
+    scan = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scan)
+    assert scan.problems_with({"files": {}}, tmp_path)

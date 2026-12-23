@@ -26,9 +26,10 @@ Fail closed: record() raises AuditUnavailable when the row cannot be written, an
 no answer, no sign-in that went unrecorded). Only events that record a refusal or a stop pass required=False, so a
 broken audit log never prevents a kill switch, a refusal or a revocation from taking effect.
 
-Rows carry the real username (the only log that does), ids, verdicts, counts, the trace id and digests
-(services/observability.digest), never prompts, answers, email bodies or document text, so the audit trail does not
-become a second copy of the data (F12). docs/logging-standard.md lists the events and what each may hold.
+Rows carry the real username (no other log does, except the copy that AUDIT_STDOUT sends on), ids, verdicts, counts,
+the trace id and digests (services/observability.digest), never prompts, answers, email bodies or document text, so the
+audit trail does not become a second copy of the data (F12). docs/logging-standard.md lists the events and what each
+may hold.
 
     python -m services.audit verify [--tenant foodcart]     # checks every tenant's chain (superuser)
     python -m services.audit tail [--tenant foodcart] [-n 20]

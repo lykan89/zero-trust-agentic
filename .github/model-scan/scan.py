@@ -36,7 +36,7 @@ def verified_models() -> dict[str, dict]:
 
 
 def problems_with(pin: dict, folder: Path) -> list[str]:
-    found = []
+    found = [] if pin["files"] else ["the pin names no file, so nothing would be checked"]
     for name, digest in sorted(pin["files"].items()):
         if Path(name).suffix not in SAFE_TYPES:
             found.append(f"{name}: this file type can hold code")
@@ -48,7 +48,11 @@ def problems_with(pin: dict, folder: Path) -> list[str]:
 
 
 def main() -> int:
-    downloads = tempfile.mkdtemp()
+    with tempfile.TemporaryDirectory() as downloads:
+        return scan_all(downloads)
+
+
+def scan_all(downloads: str) -> int:
     failed = False
     for model, pin in verified_models().items():
         # A folder of its own with real files: the download cache holds links, which ModelScan would not follow.

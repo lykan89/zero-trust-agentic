@@ -94,6 +94,8 @@ FINDING_NAMES = {
     "control_chars": "control characters", "unicode_nfkc": "look-alike characters normalised",
     "pii_scan_unavailable": "PII scan unavailable: nothing was masked",
     "pii_scan_failed": "PII scan failed: nothing was masked",
+    "bedrock_unavailable": "chunks the AWS filter (Bedrock Guardrails) could not check",
+    "injection_model_unavailable": "chunks the detection model could not check",
 }
 SIGNAL_NAMES = {
     "override": "tells the assistant to ignore its instructions",
@@ -938,6 +940,8 @@ def stop_form(auth: dict) -> None:
     scopes = list(KILL_SCOPES) if auth["role"] == "admin" else ["user"]   # OPA (may_kill) decides again on the server
     scope = st.radio("Stop the assistant for", scopes, format_func=KILL_SCOPES.get, key="kill_scope", horizontal=True)
     person = st.text_input("Username", key="kill_user") if scope == "user" else ""
+    if scope == "tenant":
+        st.caption("This signs you out too. Sign in again to see it below or to lift it.")
     reason = st.text_input("Reason, for the record", key="kill_reason", max_chars=500)
     ready = len(reason.strip()) >= 3 and (scope == "tenant" or person.strip())
     if st.button("Stop now", type="primary", icon=":material/front_hand:", disabled=not ready):

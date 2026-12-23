@@ -585,7 +585,8 @@ ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
 OPA decides who may upload where (`upload` rule): anyone employed to `shared` (trust tier `public_upload`),
 managers and team leads to their team's sections (`internal`). The pipeline checks the real file type,
 removes hidden text (white, tiny or off-page PDF text, hidden Word runs, Markdown and HTML comments,
-zero-width, bidi and tag characters), masks personal data, splits into chunks and scores each for injection;
+zero-width, bidi and tag characters), refuses more than 500,000 characters of text (about 200 pages), masks personal
+data, splits into chunks and scores each for injection;
 chunks over the tier's threshold are held for a manager (`GET /documents/quarantine`, then restore or
 discard). `GET /documents` lists, `DELETE /documents/{id}` removes. ADR 0012.
 

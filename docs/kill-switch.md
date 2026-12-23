@@ -7,7 +7,7 @@ is in the audit log. Steps 4 to 6 are for when the app itself can't be trusted.
 | --- | --- | --- | --- |
 | 1 | One conversation | Anyone, their own | Chat page, sidebar: **Stop this conversation** |
 | 2 | One person's assistant, in every conversation | Manager, admin | Page **Kill switch**: One person, username, reason, **Stop now** |
-| 3 | The whole organisation's assistant | Admin | Page **Kill switch**: Everyone in the organisation |
+| 3 | The whole organisation's assistant | Admin | Page **Kill switch**: Everyone in the organisation. It signs you out too: sign in again to lift it |
 | 4 | A person's account | Whoever runs the servers | [Lock the account](#4-lock-an-account) |
 | 5 | One part of the app: every tool, the model, the sandbox | Whoever runs the servers | [Switch a part off](#5-switch-a-part-off) |
 | 6 | Everything | Whoever runs the servers | [Shut down](#6-shut-everything-down) |

@@ -37,7 +37,7 @@ Each of these has an audit event, with time (UTC), actor, organisation, result a
 | A document is added, refused, held back, released or deleted | `document.*`, `ingest.restored`, `ingest.discarded` |
 | Somebody reads the audit log or the texts held back | `audit.read`, `quarantine.read` |
 | Work is handed to the second agent, or refused | `a2a.delegated`, `a2a.task`, `a2a.refused` |
-| A prompt or tool does not match the signed manifest | `integrity.*` |
+| A prompt, a tool or the detection model does not match the signed manifest | `integrity.*` |
 | Untrusted text entered a conversation; an answer was cleaned and sent | `taint.raised`, `output.release` |
 
 A request without a valid token names nobody we could believe, so it is in the traces only (`rejected access token`,

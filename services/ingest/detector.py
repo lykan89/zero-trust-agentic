@@ -9,8 +9,8 @@ the 8-bit ONNX file, on the CPU: no key, and no text leaves the machine. Only it
 never a pickle, and each is checked against the signed manifest first (services/integrity.py).
 
 If the model can't run (not downloaded, not pinned, no onnxruntime), the upload goes on with the other signals and
-the reason "injection_model_unavailable" shows the gap. If a pinned file has changed, the upload is refused
-(INTEGRITY_MODE=enforce): somebody changed the model.
+the finding "injection_model_unavailable" counts the chunks it did not see. If a pinned file or the manifest itself
+has changed, the upload is refused (INTEGRITY_MODE=enforce): somebody changed the model.
 
     python -m services.ingest.detector download        # the release named in RELEASES, into EMBEDDING_CACHE_DIR
     python -m services.integrity sign --pin-model      # pin those files, with INJECTION_MODEL=on
@@ -19,6 +19,7 @@ the reason "injection_model_unavailable" shows the gap. If a pinned file has cha
 from __future__ import annotations
 
 import argparse
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -35,6 +36,7 @@ INJECTION = 1            # config.json, id2label: 0 SAFE, 1 INJECTION
 WINDOW, STRIDE = 1024, 256   # tokens; a chunk is about 350, so most fit in one window
 RETRY_SECONDS = 300      # after a load failure, how long to go on without the model before the next try
 _retry = {"after": 0.0}
+_loading = threading.Lock()
 
 
 class DetectorRefused(RuntimeError):
@@ -44,19 +46,21 @@ class DetectorRefused(RuntimeError):
 def _verified_folder() -> Path:
     from services import integrity
 
-    model = config.INJECTION_MODEL_NAME
-    if model not in integrity.manifest().get("models", {}):
-        raise RuntimeError(f"{model} has no pin in the signed manifest: run python -m services.ingest.detector "
-                           "download, then python -m services.integrity sign --pin-model")
-    folder = Path(config.INJECTION_MODEL_PATH) if config.INJECTION_MODEL_PATH else integrity.pinned_snapshot(
-        model, config.EMBEDDING_CACHE_DIR)
-    if not folder.is_dir():
-        folder = integrity.download_pinned(model, config.EMBEDDING_CACHE_DIR)
+    model, folder = config.INJECTION_MODEL_NAME, None
     try:
+        if model not in integrity.manifest().get("models", {}):
+            raise RuntimeError(f"{model} has no pin in the signed manifest: run python -m services.ingest.detector "
+                               "download, then python -m services.integrity sign --pin-model")
+        folder = Path(config.INJECTION_MODEL_PATH) if config.INJECTION_MODEL_PATH else integrity.pinned_snapshot(
+            model, config.EMBEDDING_CACHE_DIR)
+        if not folder.is_dir():
+            folder = integrity.download_pinned(model, config.EMBEDDING_CACHE_DIR)
         integrity.verify_model_folder(model, folder)
     except integrity.IntegrityError as exc:
         if integrity.enforcing():
             raise DetectorRefused(f"Refusing to load the injection detector: {exc}") from exc
+        if folder is None:   # the manifest itself is broken: no pin to go by
+            raise
         logfire.error("integrity: loading the injection detector anyway (INTEGRITY_MODE=warn): {problem}",
                       problem=log_privacy.safe_error(exc))
     return folder
@@ -80,7 +84,8 @@ def probability(text: str) -> float:
     """How likely `text` is an injection, 0 to 1: the highest of its windows."""
     import numpy as np
 
-    tokenizer, session = _model()
+    with _loading:   # lru_cache alone would let uploads that arrive together each load it, about 1 GB a time
+        tokenizer, session = _model()
     wanted = {i.name for i in session.get_inputs()}
     first = tokenizer.encode(text)
     best = 0.0
@@ -101,7 +106,7 @@ def score(text: str) -> float | None:
         return probability(text)
     except DetectorRefused:
         raise
-    except Exception as exc:   # noqa: BLE001 - no files, no onnxruntime, a bad model: the reason records the gap
+    except Exception as exc:   # noqa: BLE001 - no files, no onnxruntime, a bad model: the finding records the gap
         _retry["after"] = time.monotonic() + RETRY_SECONDS
         logfire.warn("injection detector unavailable: {error}", error=log_privacy.safe_error(exc))
         return None

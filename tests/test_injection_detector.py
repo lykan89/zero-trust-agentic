@@ -1,6 +1,9 @@
 """The detection model as a further score for uploads (services/ingest/detector.py, ADR 0030). Most tests use a stand-in
 for the model; the last one runs the real files when they are pinned and on this machine."""
+import threading
+import time
 import types
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -107,6 +110,32 @@ def test_a_changed_model_file_refuses_the_upload(model_on, tmp_path):
     model_on.setenv("INTEGRITY_MODE", "enforce")
     with pytest.raises(detector.DetectorRefused, match="config.json failed its checksum"):
         screening.score(PLAIN)
+
+
+def test_a_manifest_with_a_broken_signature_refuses_the_upload(model_on):
+    def broken():
+        raise integrity.IntegrityError("the manifest's signature is not valid")
+    model_on.setattr(integrity, "manifest", broken)
+    model_on.setenv("INTEGRITY_MODE", "enforce")
+    with pytest.raises(detector.DetectorRefused, match="signature is not valid"):
+        screening.score(PLAIN)
+
+
+def test_uploads_at_the_same_time_load_the_model_once(model_on):
+    loads = []
+
+    @lru_cache(maxsize=1)   # as the real one
+    def slow_model():
+        loads.append(1)
+        time.sleep(0.2)
+        return FakeTokenizer(), FakeSession()
+    model_on.setattr(detector, "_model", slow_model)
+    uploads = [threading.Thread(target=detector.score, args=(PLAIN,)) for _ in range(4)]
+    for upload in uploads:
+        upload.start()
+    for upload in uploads:
+        upload.join()
+    assert len(loads) == 1   # four loads took 3.6 GB; the API's pod may use 4
 
 
 def test_settings_are_checked(tmp_path):
