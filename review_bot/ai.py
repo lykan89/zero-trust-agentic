@@ -175,7 +175,7 @@ def review(given: dict | None, env: dict) -> tuple[Check, list[Finding]]:
         return Check(NAME, "failed", reasons), []
     notes = [f"not reviewed: {', '.join(failed)} ({reasons})" if failed else "",
              f"too large, not reviewed: {', '.join(given['left_out'])}" if given["left_out"] else "",
-             f"{dropped} dropped because they pointed at no new line" if dropped else ""]
+             f"{dropped} dropped as invalid or not on a new line" if dropped else ""]
     status = "partly" if failed or given["left_out"] else "ran"
     return Check(NAME, status, "; ".join(filter(None, notes))), found
 
