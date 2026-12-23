@@ -304,6 +304,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       - [x] ~~Started 2026-12-20 (.github/workflows/ci.yml): actions pinned by SHA, no token permissions beyond
             read, OPA unit tests, gitleaks over the full history, Trivy (packages, secrets, config), pytest against
             the compose services, signed-manifest check; Dependabot for the action pins~~
+      - [x] ~~Review bot (2026-12-23, ADR 0028): comments on secrets, syntax, style and, with a model key, clean code~~
       - [ ] Semgrep rules and the attack-gate script (hand-written), SonarQube Cloud, branch protection on main
 - [ ] Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
 - [ ] Model supply chain with ModelScan (added 2026-12-20): prompt-injection classifier
