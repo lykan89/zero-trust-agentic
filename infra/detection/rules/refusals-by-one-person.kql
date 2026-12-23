@@ -1,0 +1,6 @@
+ZTAAudit_CL
+| where TimeGenerated > ago(15m)
+| where Event in ("access.refused", "a2a.refused", "document.rejected")
+    or (Event in ("tool.decision", "gateway.decision") and tostring(Detail.verdict) == "deny")
+| summarize Refusals = dcount(strcat(Session, Tenant, Seq)), Rules = make_set(tostring(Detail.rule), 20), First = min(TimeGenerated), Last = max(TimeGenerated) by Session, Tenant, Actor
+| where Refusals >= 10

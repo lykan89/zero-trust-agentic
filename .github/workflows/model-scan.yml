@@ -1,0 +1,41 @@
+# Checks the model files the app loads (.github/model-scan/scan.py): the signed manifest pins no file type that can hold
+# code, every file is the pinned one, and ModelScan finds nothing in them. Runs when a pin may have changed, not on
+# every pull request. It has Python 3.12 of its own, because ModelScan does not support the app's 3.13.
+name: model-scan
+
+on:
+  pull_request:
+    paths: [manifests/**, .github/model-scan/**, .github/workflows/model-scan.yml]
+  push:
+    branches: [main]
+    paths: [manifests/**, .github/model-scan/**, .github/workflows/model-scan.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: model-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: ModelScan on the pinned models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install --only-binary :all: modelscan==0.8.8 huggingface_hub==2.8.0 cryptography==51.0.1
+
+      - name: Scan
+        run: python .github/model-scan/scan.py

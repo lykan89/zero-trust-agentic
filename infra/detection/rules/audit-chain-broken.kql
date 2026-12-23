@@ -1,0 +1,11 @@
+// Every row names the hash of the row before it. A row whose predecessor is missing or different means that somebody
+// removed or replaced rows on the way here, or wrote past the app. The newest 10 minutes wait for late rows.
+ZTAAudit_CL
+| where TimeGenerated between (ago(6h) .. ago(10m))
+| summarize TimeGenerated = min(TimeGenerated), Actor = take_any(Actor), Event = take_any(Event) by Session, Tenant, Seq, PrevHash, Hash
+| sort by Session asc, Tenant asc, Seq asc, Hash asc
+| extend SameChain = prev(Session) == Session and prev(Tenant) == Tenant, BeforeSeq = prev(Seq), BeforeHash = prev(Hash)
+| where SameChain and (Seq != BeforeSeq + 1 or PrevHash != BeforeHash)
+| extend Problem = case(Seq == BeforeSeq, "two different rows with one number", Seq > BeforeSeq + 1, "rows missing", "not linked to the row before")
+| where TimeGenerated > ago(30m)
+| project TimeGenerated, Session, Tenant, Seq, BeforeSeq, Problem, Actor, Event

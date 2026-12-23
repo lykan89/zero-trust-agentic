@@ -107,7 +107,7 @@ policy/logs_test.rego.
   text, ticket text, usernames and a client's IP address came back. After: none of them.
 - Meant to stay: usernames in the audit log, username and IP address in Keycloak's sign-in events, the path of a URL.
 - Found on the way: B-50 and B-51 (docs/break-it-log.md).
-- Open: how long the cloud keeps its logs, where they are collected, alerts (logging-standard.md, "Open").
+- Since 2026-12-23 the cloud's security events also go to a central store with alarms (ADR 0031).
 
 ## Security review (2026-12-21)
 

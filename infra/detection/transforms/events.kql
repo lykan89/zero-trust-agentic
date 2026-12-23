@@ -1,0 +1,2 @@
+source
+| project TimeGenerated, Session, Source, Pod, Container, Data = parse_json(Row)

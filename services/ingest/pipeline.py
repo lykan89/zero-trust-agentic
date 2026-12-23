@@ -1,22 +1,25 @@
 """The ingest pipeline (Flow 2): an uploaded file in, clean chunks in the knowledge base out.
 
-    POST /documents (file, space)
+    POST /documents (file, space). A refusal or a crash on the way leaves nothing behind: steps 3 and 8 are one
+    transaction, so the same file can simply be uploaded again.
       1. OPA: may this role upload this kind and size to this section? The section decides the trust tier.
       2. detect.py: the bytes must be a PDF, DOCX or UTF-8 Markdown and agree with the file name.
-      3. the raw file is kept under UPLOAD_DIR/raw/<tenant>/<doc_id>, never under its own name.
+      3. the raw file is kept under UPLOAD_DIR/raw/<tenant>/<doc_id>, never under its own name (once step 8 worked).
       4. cleaning.py: hidden text, tiny text, off-page text, HTML comments and hidden elements, zero-width,
          bidi and tag characters are removed; NFKC normalisation. Each removal is counted (ingest_findings).
+         More than MAX_TEXT characters are refused: the checks below read every one of them.
       5. screening.py: PII of the masked types becomes <TYPE> before anything is embedded.
       6. chunking.py: about 260-word chunks, 40 words of overlap, id = uuid5(tenant, doc_id, ordinal).
       7. screening.py: each chunk's instruction score; at or above the tier's threshold it goes to
-         ingest_quarantine for a manager to review instead of the knowledge base.
+         ingest_quarantine for a manager to review instead of the knowledge base. Chunks that a detector could
+         not check are counted like the removals.
       8. the rest are embedded and written as rows of kb_articles, with doc_id, trust_tier and source_sha256,
          by the ingest writer login (zta_ingest: insert and delete chunks only; with Vault its own AppRole and
          a one-hour login). Row-level security's WITH CHECK refuses a row for any other tenant.
       9. one audit row, document.ingested, with the file's SHA-256 and the counts (never the text).
 
 Not here, because they are cloud services (CHECKLIST, "Finish: cloud"): S3 with KMS for the raw file,
-GuardDuty malware scanning, the Databricks job, Bedrock Guardrails, Splunk alerting on findings.
+GuardDuty malware scanning, the Databricks job.
 
 The doc id is uuid5(tenant, space, sha256): uploading the same file to the same section again finds the
 existing document instead of adding a copy. reingest() runs steps 4-9 again from the stored file and replaces
@@ -36,8 +39,10 @@ import logfire
 from services import audit, config, db, policy
 from services.kb import embeddings
 
-from . import chunking, cleaning, detect, screening
+from . import chunking, cleaning, detect, detector, screening
 
+# About 200 pages, or 360 chunks: three to four minutes with the detection model. The upload page waits for five.
+MAX_TEXT = 500_000
 NAMESPACE = uuid.UUID("0b8f3c1e-55a4-4e0e-a7a4-9b3f2d1c6e21")
 
 
@@ -99,16 +104,12 @@ def ingest(ctx, filename: str, data: bytes, space: str) -> Result:
         if existing and existing[0][0] == "indexed":
             span.set_attribute("status", "unchanged")
             return Result(doc_id, title, space, existing[0][3], "unchanged", existing[0][1], existing[0][2], {})
-        path = _raw_path(ctx.tenant, doc_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        with db.scoped_connection(ctx, "ingest") as conn:
-            conn.execute("INSERT INTO kb_documents (doc_id, tenant, space, uploader, title, kind, size_bytes, sha256, "
-                         "trust_tier, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'indexed') "
-                         "ON CONFLICT (doc_id) DO UPDATE SET status = 'indexed', deleted_at = NULL, deleted_by = NULL",
-                         (doc_id, ctx.tenant, space, ctx.user, title, kind, len(data), sha256, decision.trust_tier))
-        result = _process(ctx, doc_id, title, space, kind, data, sha256, decision.trust_tier,
-                          decision.quarantine_threshold)
+        try:
+            result = _process(ctx, doc_id, title, space, kind, data, sha256, decision.trust_tier,
+                              decision.quarantine_threshold, new=True)
+        except IngestRefused as exc:
+            _rejected(ctx, space, exc.rule, len(data))
+            raise
         span.set_attribute("doc_id", doc_id)
         span.set_attribute("chunks", result.chunks)
         span.set_attribute("quarantined", result.quarantined)
@@ -132,20 +133,35 @@ def reingest(ctx, doc_id: str) -> Result:
 
 
 def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, sha256: str, tier: str,
-             threshold: float) -> Result:
+             threshold: float, new: bool = False) -> Result:
     cleaned = cleaning.clean(kind, data)
+    if len(cleaned.text) > MAX_TEXT:
+        raise IngestRefused("upload_length", f"The text is longer than {MAX_TEXT:,} characters (about 200 pages). "
+                                             "Upload it in parts.", 413)
     findings: Counter = cleaned.findings
     text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
     chunks = chunking.split(text, ctx.tenant, doc_id)
     keep, held = [], []
-    for chunk in chunks:
-        screened = screening.score(chunk.text)
-        (held if screened.score >= threshold else keep).append((chunk, screened))
+    try:
+        for chunk in chunks:
+            screened = screening.score(chunk.text)
+            findings.update(r for r in screened.reasons if r.endswith("_unavailable"))
+            (held if screened.score >= threshold else keep).append((chunk, screened))
+    except detector.DetectorRefused as exc:
+        audit.record(ctx, "integrity.model_refused", {"model": config.INJECTION_MODEL_NAME}, required=False)
+        raise IngestRefused("injection_model_refused", str(exc), 503) from exc
     vectors = embeddings.embed_documents([f"{title}\n{c.text}" for c, _ in keep])
     readers = _readers(ctx, space)
     model = embeddings.model_id()
     total = len(chunks)
     with db.scoped_connection(ctx, "ingest") as conn:
+        if new:   # or deleted before: then it belongs to whoever uploads it now
+            conn.execute("INSERT INTO kb_documents (doc_id, tenant, space, uploader, title, kind, size_bytes, sha256, "
+                         "trust_tier, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'indexed') "
+                         "ON CONFLICT (doc_id) DO UPDATE SET status = 'indexed', deleted_at = NULL, deleted_by = NULL, "
+                         "uploader = EXCLUDED.uploader, title = EXCLUDED.title, trust_tier = EXCLUDED.trust_tier, "
+                         "created_at = clock_timestamp()",
+                         (doc_id, ctx.tenant, space, ctx.user, title, kind, len(data), sha256, tier))
         conn.execute("DELETE FROM kb_articles WHERE tenant = %s AND doc_id = %s", (ctx.tenant, doc_id))
         conn.execute("UPDATE ingest_quarantine SET status = 'discarded', reviewed_by = 'reingest', "
                      "reviewed_at = now() WHERE doc_id = %s AND status = 'held'", (doc_id,))
@@ -166,6 +182,10 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
                          (ctx.tenant, doc_id, rule, count))
         conn.execute("UPDATE kb_documents SET chunks = %s, quarantined = %s WHERE doc_id = %s",
                      (len(keep), len(held), doc_id))
+        if new:   # last: if the disk refuses, the rows go too
+            path = _raw_path(ctx.tenant, doc_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
     result = Result(doc_id, title, space, tier, "indexed", len(keep), len(held), dict(sorted(findings.items())),
                     accepted=[{"ordinal": c.ordinal, "words": len(c.text.split()), "preview": _preview(c.text)}
                               for c, _ in keep],
@@ -259,6 +279,11 @@ def review(ctx, item_id: int, action: str) -> dict:
     if item is None:
         raise IngestRefused("not_found", "No such held chunk.", 404)
     with db.scoped_connection(ctx, "ingest") as conn:
+        decided = conn.execute("UPDATE ingest_quarantine SET status = %s, reviewed_by = %s, reviewed_at = now() "
+                               "WHERE id = %s AND status = 'held'",
+                               ("restored" if action == "restore" else "discarded", ctx.user, item_id)).rowcount
+        if not decided:   # somebody else was quicker
+            raise IngestRefused("not_found", "No such held chunk.", 404)
         if action == "restore":
             doc = conn.execute("SELECT title, trust_tier, sha256, chunks + quarantined FROM kb_documents "
                                "WHERE doc_id = %s", (item["doc_id"],)).fetchone()
@@ -273,8 +298,6 @@ def review(ctx, item_id: int, action: str) -> dict:
                  embeddings.model_id()))
             conn.execute("UPDATE kb_documents SET chunks = chunks + 1, quarantined = quarantined - 1 WHERE doc_id = %s",
                          (item["doc_id"],))
-        conn.execute("UPDATE ingest_quarantine SET status = %s, reviewed_by = %s, reviewed_at = now() WHERE id = %s",
-                     ("restored" if action == "restore" else "discarded", ctx.user, item_id))
     audit.record(ctx, "ingest.restored" if action == "restore" else "ingest.discarded",
                  {"item": item_id, "doc_id": item["doc_id"], "score": item["score"]})
     return {"id": item_id, "status": "restored" if action == "restore" else "discarded"}

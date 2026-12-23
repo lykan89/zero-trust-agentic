@@ -164,3 +164,15 @@ variable "enable_bedrock_guardrail" {
   type        = bool
   default     = true
 }
+
+variable "enable_sentinel" {
+  description = "Send the audit trail and security events to Microsoft Sentinel (ADR 0031). Apply infra/detection first and store its secret."
+  type        = bool
+  default     = false
+}
+
+variable "sentinel_secret_parameter" {
+  description = "SSM SecureString holding the log collector's Azure secret (infra/scripts/detection.sh secret). Only used with enable_sentinel."
+  type        = string
+  default     = "/zta/sentinel-client-secret"
+}

@@ -37,7 +37,7 @@ Each of these has an audit event, with time (UTC), actor, organisation, result a
 | A document is added, refused, held back, released or deleted | `document.*`, `ingest.restored`, `ingest.discarded` |
 | Somebody reads the audit log or the texts held back | `audit.read`, `quarantine.read` |
 | Work is handed to the second agent, or refused | `a2a.delegated`, `a2a.task`, `a2a.refused` |
-| A prompt or tool does not match the signed manifest | `integrity.*` |
+| A prompt, a tool or the detection model does not match the signed manifest | `integrity.*` |
 | Untrusted text entered a conversation; an answer was cleaned and sent | `taint.raised`, `output.release` |
 
 A request without a valid token names nobody we could believe, so it is in the traces only (`rejected access token`,
@@ -118,12 +118,13 @@ The span helpers also set `gen_ai.operation.name`, `gen_ai.agent.*`, `gen_ai.con
 | Where | Holds | Read by | Kept today | Target |
 | --- | --- | --- | --- | --- |
 | `audit_log` (Postgres) | Actor, event, ids, digests | Admins, own organisation only (row-level security) | No end date; lost with the session's database in AWS | 1 year, 3 months at hand |
-| Keycloak events | Username, IP address, result | Keycloak admins | 7 days | 180 days |
+| Microsoft Sentinel, `ZTAAudit_CL` and `ZTAEvents_CL` (cloud only, `enable_sentinel`; [ADR 0031](adr/0031-central-log-store-and-alarms.md)) | A copy of every audit row, Keycloak's events, OPA's decisions, Vault's audit device, Falco's alerts | Whoever may sign in to your Azure account | 180 days, the first 90 searchable at once | 180 days; the audit table 1 year with real people's data (`keep_days`) |
+| Keycloak events | Username, IP address, result | Keycloak admins | 7 days; 180 in Sentinel | 180 days |
 | Logfire (only with a token), in the US or EU | Spans as described above | Members of the Logfire project | [30 days on the Personal and Team plans](https://pydantic.dev/pricing) | 30 to 90 days |
 | Firecrawl, an outside company (only with `WEB_RESEARCH=on`; [ADR 0026](adr/0026-web-researcher.md)) | The question itself, by design; our own logs hold its digest | Firecrawl | By their terms, in the United States | [Zero data retention, offered on their Enterprise plan](https://www.firecrawl.dev/enterprise) |
-| Pod consoles: API, UI, gateway, tool servers, researcher | The same spans, access log without query | Cluster admins | As long as the pod lives | 180 days, central store |
-| OPA decision log | Organisation, role, tool, verdict, rule, names of arguments | Cluster admins | As long as the pod lives | 180 days, central store |
-| Vault audit device | Which identity read which path; tokens and values as HMAC | Cluster admins | As long as the pod lives | 180 days, central store |
+| Pod consoles: API, UI, gateway, tool servers, researcher | The same spans, access log without query | Cluster admins | As long as the pod lives; only the audit rows go to Sentinel | As long as the pod lives |
+| OPA decision log | Organisation, role, tool, verdict, rule, names of arguments | Cluster admins | As long as the pod lives; 180 days in Sentinel | 180 days |
+| Vault audit device | Which identity read which path; tokens and values as HMAC | Cluster admins | As long as the pod lives; 180 days in Sentinel | 180 days |
 | AWS WAF | Client address, path, headers; Authorization, Cookie, Referer and query redacted | AWS account | 7 days | 180 days |
 | EKS audit and authenticator, Lambda sandbox | Kubernetes API calls; start, end and duration of a program | AWS account | 7 days | 180 days |
 
@@ -145,19 +146,20 @@ This is an engineer's reading of the rules, not legal advice.
 
 ## Open
 
-- **Retention.** Seven days in AWS is far below 180 days or a year, and pod consoles go nowhere. The cloud's detection
-  phase needs a central store in a separate account, with an end date per kind of log.
-- **Alerts.** Nobody is told about 50 refusals in a minute, a refresh token used twice or a broken audit chain.
-- **Failed sign-ins** are only in Keycloak and are deleted after 7 days.
+- **Retention in AWS.** WAF, EKS and Lambda logs end after seven days and are not in the central store.
 - **Vault** recommends two audit devices: Vault stops answering when it cannot write to its only one.
-- **The audit chain's last row** is not copied elsewhere, so cutting off the end of the chain goes unnoticed.
+- **The audit chain's last row** is copied to Sentinel in the cloud. Comparing it with the database is a step for a
+  person (docs/alerts.md); on a PC without Sentinel, cutting off the end of the chain still goes unnoticed.
+- **A collector that stops** raises no alarm (ADR 0031).
 - **Changing `LOG_KEY`** changes every pseudonym and digest. Keep the old key for as long as the old traces.
 
 ## Adding a log line
 
-1. Name the event with a fixed text in lower case and put the facts into fields: `logfire.info("policy: {tool}", tool=...)`.
+1. Name the event with a fixed text in lower case and put the facts into fields: `logfire.info("policy: {tool}",
+   tool=...)`.
 2. Pass ids, counts and our own words. For anything a person, a model or a document wrote, use
    `observability.content_attrs(...)` or `digest(...)`.
 3. For an exception, pass `log_privacy.safe_error(exc)`, never `str(exc)`.
-4. If it is about who may do what, add an `audit.record(...)` too.
+4. If it is about who may do what, add an `audit.record(...)` too. Should somebody be told? Add a rule to
+   `infra/detection/rules/` and a line to docs/alerts.md.
 5. Add a new field to the table above, then run `pytest tests/attacks/test_logging.py`.

@@ -46,6 +46,15 @@
       "revision": "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
       "source": "Qdrant/bge-small-en-v1.5-onnx-Q"
     },
+    "Horizon-Labs/prompt-injection-guard-base": {
+      "files": {
+        "config.json": "34fbf08b5c26d800bb55d6f1de0d3a39c35eb8b5d4208c681361a20f93923f54",
+        "onnx/model_quantized.onnx": "2a54630d9292ab0b08f9bceebae997aff1247440128957323af6f4a83f147d59",
+        "tokenizer.json": "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1"
+      },
+      "revision": "ada120c45cc8b32ef3e692b84f9cb3810bb3ed89",
+      "source": "Horizon-Labs/prompt-injection-guard-base"
+    },
     "Xenova/ms-marco-MiniLM-L-6-v2": {
       "files": {
         "config.json": "d827779a72d27ae68cf878a6fc2e954542663fe21ca515d9f4783fc96be2d37e",

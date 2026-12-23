@@ -3,12 +3,13 @@
 Everything is built in one go: one `up.sh` brings up the whole cloud version of the app, one `down.sh` removes it.
 Each part has an on/off switch (a Terraform variable) if you want a smaller session.
 
-Three Terraform stacks, applied in this order. Each has its own state.
+Four Terraform stacks, applied in this order. Each has its own state.
 
 | Stack | What it holds | When you apply it | Cost while idle |
 |---|---|---|---|
 | `bootstrap/` | the S3 bucket that stores the other stacks' state | once, ever | ~$0 |
 | `persistent/` | guardrails (budgets, cost anomaly alerts, CloudTrail, IAM password policy, S3 public-access block, EBS encryption), KMS keys, ECR, GitHub OIDC roles, Bedrock Guardrail, the signed Lambda code sandbox | once, then after you change it | ~$3-4/month (3 KMS keys at $1 each, a little S3) |
+| `detection/` (optional) | in Microsoft Azure: the log store and the alarms ([docs/alerts.md](../docs/alerts.md)) | once, then after you change it | ~$0.50/month |
 | `session/` | VPC, EKS + Cilium + one t4g.xlarge node, load balancer + WAF, LB controller, Kyverno, Falco, the whole app, safety timer | at the start of every work session, destroyed at the end | $0 when destroyed, ~$0.50-0.55/hour while up |
 
 `scripts/` wraps the commands so a session is one command up and one command down. The Kubernetes side of the
@@ -23,7 +24,8 @@ almost everything outside one home region, which AWS picks when the account is m
 (https://settings.aws.com -> Projects shows it). In any other region even the state bucket fails with "explicit deny in a
 service control policy". Sydney costs about $0.06 an hour more than N. Virginia.
 
-* The region is in five places: the `region` variable of the three stacks, `infra/scripts/common.sh` and `aws-region` in
+* The region is in six places: the `region` variable of the three AWS stacks, the state backend in
+  `detection/versions.tf`, `infra/scripts/common.sh` and `aws-region` in
   `.github/workflows/release.yml`.
 * On these accounts AWS also refuses GuardDuty, Security Hub, IAM Access Analyzer and Spot nodes, on the Paid plan too.
   The first three are switches in the persistent stack, off by default. Falco, CloudTrail, WAF and the budgets stay on.
@@ -40,6 +42,7 @@ One node (4 vCPU, 16 GiB). About 26 pods:
 | `kube-system` | cilium agent + operator + hubble relay, coredns, ebs-csi (controller + node), pod identity agent, aws-load-balancer-controller | AWS / Cilium |
 | `kyverno` | admission, background, cleanup, reports controllers | Kyverno |
 | `falco` | falco (one per node) | Falco |
+| `logs` (with Sentinel) | log-shipper (one per node): sends the security events to Azure | Fluent Bit, pinned by digest |
 
 The code sandbox (`run_python`) is not a pod: it is the `zta-sandbox` Lambda function (persistent stack), in a
 VPC with no route anywhere, accepting only code signed by AWS Signer. It runs in tenant isolation mode: an environment
@@ -197,6 +200,7 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 | `enable_bedrock_guardrail` | true | Bedrock Guardrail as a second prompt-injection check on uploads |
 | `fallback_model_id` | `openai.gpt-oss-120b-1:0` | Portkey falls back to this Bedrock model when DeepSeek fails; `""` = off |
 | `enable_web_research` | false | web research (ADR 0026): the web tool server and its way out to `api.firecrawl.dev`; needs `/zta/firecrawl-api-key` |
+| `enable_sentinel` | false | security events to Microsoft Sentinel and alarms by e-mail (ADR 0031); needs the `detection` stack and its secret, [docs/alerts.md](../docs/alerts.md) |
 | `allowed_cidrs` | `["0.0.0.0/0"]` | who may open the site; e.g. `-var='allowed_cidrs=["203.0.113.7/32"]'` |
 | `node_capacity_type` | `ON_DEMAND` | `SPOT` is ~60% cheaper but AWS can take the node back; accounts from the new sign-up refuse it |
 
@@ -206,6 +210,7 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 |---|---|---|
 | DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod reads it at start into memory |
 | Firecrawl API key | you, once (step 4), only for web research | SSM Parameter Store; the mcp-web pod reads it at start into memory, no other pod may |
+| The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
 | Demo user passwords, Keycloak client secret and admin password, Postgres, Vault tokens, the API's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
 | Release signing | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
 
@@ -234,5 +239,7 @@ What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-l
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.
 * The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
-* Not built yet: Microsoft Sentinel (needs your Azure account), the prompt-injection classifier + ModelScan job,
-  nightly red team in CI.
+* The upload detector (ADR 0030) has not run on AWS's ARM processors yet. It adds 650 MB to the image and 1.2 GB to the
+  API's memory.
+* The way to Microsoft Sentinel was tested with the real collector and Microsoft's local query engine, not yet with a real
+  Azure account (ADR 0031).

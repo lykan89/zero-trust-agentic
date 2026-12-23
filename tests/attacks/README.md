@@ -33,7 +33,8 @@ on and fail with it off.
   type, exactly one role, tenant, session), wrong keys and algorithms, a code that needs its verifier and works
   once, redirect URIs, the password grant switched off, and Keycloak down failing closed.
 - test_routes.py: F16, role + method + path. Every API route has a rule in OPA and sits behind the guard;
-  roles without a route get 403, no token 401, no OPA 503; a route without a rule is refused to everyone.
+  roles without a route get 403, no token 401, no OPA 503; a route without a rule is refused to everyone. A value the
+  database cannot store gets 422, not a crash.
 - test_iteration3_taint.py: F6 closed and ASI06. A customer's ticket comment, a hijacked model that
   emails a colleague the user never named, and confidential data to someone who may not read it: all
   refused by the taint labels. Also the fence around untrusted text, and F34: who counts as "named" (a request in the

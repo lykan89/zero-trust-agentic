@@ -185,7 +185,8 @@ def test_local_provider_never_calls_bedrock(monkeypatch):
 def test_every_file_names_the_same_base_image():
     root = Path(__file__).resolve().parents[1]
     found = {path: set(re.findall(r"python:3\.13-slim@(sha256:[0-9a-f]{64})", (root / path).read_text(encoding="utf-8")))
-             for path in ("Dockerfile", "README.md", ".github/workflows/ci.yml", "services/sandbox.py")}
+             for path in ("Dockerfile", "README.md", ".github/actions/start-services/action.yml",
+                          "services/sandbox.py")}
     assert all(len(digests) == 1 for digests in found.values()) and len(set.union(*found.values())) == 1, found
 
 
@@ -273,7 +274,8 @@ def test_every_reason_to_hold_an_upload_has_plain_words():
     source = Path("services/ui/app.py").read_text(encoding="utf-8")
     space: dict = {}
     exec("SIGNAL_NAMES = {" + source.split("SIGNAL_NAMES = {")[1].split("\n}")[0] + "\n}", space)   # noqa: S102
-    reasons = {name for name, _, _ in screening.SIGNALS} | {"bedrock_prompt_attack", "bedrock_unavailable"}
+    reasons = {name for name, _, _ in screening.SIGNALS} | {
+        "bedrock_prompt_attack", "bedrock_unavailable", "injection_model", "injection_model_unavailable"}
     assert reasons <= set(space["SIGNAL_NAMES"])
 
 

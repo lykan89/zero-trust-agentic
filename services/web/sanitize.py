@@ -87,7 +87,7 @@ def strip_addresses(text: str) -> str:
 def _text(raw: Any, tenant: str) -> str:
     text = strip_addresses(_clean(raw)[:MAX_TEXT])
     for chunk in chunking.split(text, "web", "page"):
-        if screening.score(chunk.text).score >= DROP_SCORE:
+        if screening.score(chunk.text, model=False).score >= DROP_SCORE:
             raise Dropped("injection")
     findings: Counter = Counter()
     masked = screening.mask_pii(text, tenant, findings) if text else ""

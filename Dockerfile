@@ -14,9 +14,12 @@ WORKDIR /app
 COPY services/ services/
 COPY seed/ seed/
 COPY manifests/ manifests/
-# The embedding model is baked in at the revision and checksums pinned in manifests/release.json, so pods never
-# download a model at start-up (and HuggingFace is not on the cluster's allowed egress list).
-RUN MODEL_PROVIDER=scripted python -c "from services import integrity; integrity.download_pinned('BAAI/bge-small-en-v1.5', '/app/.cache/fastembed')"
+# The embedding model and the injection detector are baked in at the revisions and checksums pinned in
+# manifests/release.json, so pods never download a model at start-up (and HuggingFace is not on the cluster's allowed
+# egress list). A model without a pin stops the build.
+RUN for model in BAAI/bge-small-en-v1.5 Horizon-Labs/prompt-injection-guard-base; do \
+      MODEL_PROVIDER=scripted python -c "import sys; from services import integrity; folder = integrity.download_pinned(sys.argv[1], '/app/.cache/fastembed'); integrity.verify_model_folder(sys.argv[1], folder)" "$model" || exit 1; \
+    done
 
 FROM ${PYTHON_IMAGE}
 ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \

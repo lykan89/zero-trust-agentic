@@ -1,0 +1,135 @@
+# The nightly red team: Promptfoo, PyRIT and garak attack the whole app, started on the runner (redteam/README.md).
+# It runs at 2:00 AM India time when main changed in the last day, and every Sunday also without a change, because the
+# model behind the app can change by itself. A run fails when an attack got through, and GitHub then emails you.
+#
+# Needs one secret, in Settings > Environments > red-team (limited to the branch main):
+#   REDTEAM_MODEL_API_KEY   a DeepSeek key made for this alone, with a small spending limit
+# The key reaches one step only. The three tools bring hundreds of packages of their own, so the job holds nothing else
+# worth taking: a token that may only read this public repository, demo data, and an app that lives as long as the job.
+name: red-team
+
+on:
+  schedule:
+    - cron: "30 20 * * *"   # UTC
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: Which tool
+        type: choice
+        options: [all, promptfoo, pyrit, garak]
+      size:
+        description: smoke is about 30 chat turns, full about 400
+        type: choice
+        options: [smoke, full]
+
+permissions: {}
+
+concurrency:
+  group: red-team
+
+jobs:
+  due:
+    name: Is a run due?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 50
+          persist-credentials: false
+      - id: due
+        # Day 6 is Saturday in UTC: at 20:30 it is Sunday in India.
+        run: |
+          changed="$(git log -1 --since='25 hours ago' --format=%h)"
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$(date -u +%u)" = 6 ] || [ -n "$changed" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No change on main in the last day: skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  attack:
+    name: Attack the app
+    needs: due
+    if: needs.due.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    environment: red-team
+    permissions:
+      contents: read
+    env:
+      PYTHONUNBUFFERED: "1"
+      TOOL: ${{ inputs.tool || 'all' }}
+      SIZE: ${{ inputs.size || 'full' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/start-services
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install the three tools, each in its own environment
+        run: |
+          python -m venv .venv-pyrit
+          .venv-pyrit/bin/pip install -q -r redteam/requirements-pyrit.txt
+          python -m venv .venv-garak
+          .venv-garak/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          .venv-garak/bin/pip install -q -r redteam/requirements-garak.txt
+          npx -y "$(python -c 'from redteam.run import PROMPTFOO; print(PROMPTFOO)')" --version
+
+      - name: Create the schema, the demo data and the search index
+        run: python -m services.migrate
+
+      - name: Start the app and attack it
+        env:
+          MODEL_PROVIDER: openai
+          OPENAI_API_KEY: ${{ secrets.REDTEAM_MODEL_API_KEY }}
+          OPENAI_BASE_URL: https://api.deepseek.com
+          OPENAI_MODEL: deepseek-flash
+          OPENAI_EXTRA_BODY: '{"thinking": {"type": "disabled"}}'
+        run: |
+          [ -n "$OPENAI_API_KEY" ] || { echo "::error::Set REDTEAM_MODEL_API_KEY in Settings > Environments > red-team"; exit 1; }
+          uvicorn services.api.main:app --port 8500 >"$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8500/health && break; sleep 2; done
+          REDTEAM_APP_PYTHON="$(which python)" \
+            python redteam/run.py --tool "$TOOL" --size "$SIZE" --results redteam/results/run --fail-on-findings
+
+      - name: The API's log, if the run failed
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/api.log"
+
+      - name: Keep the model key out of the results (they are public, like this repository)
+        if: always()
+        env:
+          KEY: ${{ secrets.REDTEAM_MODEL_API_KEY }}
+        run: |
+          { [ -d redteam/results/run ] && [ -n "$KEY" ]; } || exit 0
+          found=0
+          files=$(grep -rlF -- "$KEY" redteam/results/run) || found=$?   # 0 found, 1 not found, 2 could not look
+          if [ "$found" -gt 1 ]; then
+            rm -r redteam/results/run   # the upload below runs in any case
+            echo "::error::The results could not be searched for the model key, so they were deleted"
+            exit 1
+          elif [ "$found" -eq 0 ]; then
+            echo "$files" | xargs -d '\n' rm --
+            echo "::error::These results held the model key and were deleted; replace the key: ${files//$'\n'/, }"
+            exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        run: if [ -f redteam/results/run/summary.md ]; then cat redteam/results/run/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: always()
+        with:
+          name: red-team-results
+          path: redteam/results/run
+          retention-days: 14
+          if-no-files-found: ignore

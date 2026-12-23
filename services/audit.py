@@ -18,16 +18,18 @@ a row and recompute every hash after it; now that needs the audit key too, which
                       itself never leaves Vault (the cloud: only the API's and the gateway's Vault policies may)
 
 key_id (stored in each row) names the key that wrote it: a row written with another key is reported as such, never
-as fine. What a key cannot show is rows cut off the end of a chain; anchoring the latest hash somewhere the
-database cannot reach (S3 Object Lock in the cloud stage) closes that last gap.
+as fine. What a key cannot show is rows cut off the end of a chain. With AUDIT_STDOUT=on (the cloud) every stored row
+is also printed as one line of JSON, and the log collector sends it to the central store (deploy/log-shipper). The
+database cannot reach that copy, so a row missing here is still there.
 
 Fail closed: record() raises AuditUnavailable when the row cannot be written, and the caller stops (no tool call,
 no answer, no sign-in that went unrecorded). Only events that record a refusal or a stop pass required=False, so a
 broken audit log never prevents a kill switch, a refusal or a revocation from taking effect.
 
-Rows carry the real username (the only log that does), ids, verdicts, counts, the trace id and digests
-(services/observability.digest), never prompts, answers, email bodies or document text, so the audit trail does not
-become a second copy of the data (F12). docs/logging-standard.md lists the events and what each may hold.
+Rows carry the real username (no other log does, except the copy that AUDIT_STDOUT sends on), ids, verdicts, counts,
+the trace id and digests (services/observability.digest), never prompts, answers, email bodies or document text, so the
+audit trail does not become a second copy of the data (F12). docs/logging-standard.md lists the events and what each
+may hold.
 
     python -m services.audit verify [--tenant foodcart]     # checks every tenant's chain (superuser)
     python -m services.audit tail [--tenant foodcart] [-n 20]
@@ -141,17 +143,26 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
             at = datetime.now(timezone.utc)
             fields = _fields(scope.tenant, seq, at, actor or scope.user, getattr(scope, "agent_id", None), thread_id,
                              event, detail, key.key_id)
+            mac = key.macs([_message(prev, fields)])[0]
             conn.execute("INSERT INTO audit_log (tenant, seq, at, actor, agent_id, thread_id, event, detail, "
                          "prev_hash, hash, key_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)",
                          (scope.tenant, seq, at, fields["actor"], fields["agent_id"], thread_id, event,
-                          json.dumps(detail), prev, key.macs([_message(prev, fields)])[0], key.key_id))
-            return seq
+                          json.dumps(detail), prev, mac, key.key_id))
     except Exception as exc:  # noqa: BLE001 - any failure to record is the same failure
         logfire.error("audit: could not record {event}: {error}", event=event, error=log_privacy.safe_error(exc), tenant=scope.tenant,
                       required=required)
         if required:
             raise AuditUnavailable(f"The audit log could not record {event}; nothing more was done.") from exc
         return None
+    if config.AUDIT_STDOUT:   # only what is stored: the transaction has ended
+        line = json.dumps({"log": "audit", **fields, "prev_hash": prev, "hash": mac}, separators=(",", ":"))
+        try:
+            sys.stdout.write(line + "\n")   # one write, so that two threads never mix their lines
+            sys.stdout.flush()
+        except (OSError, ValueError) as exc:   # the row is stored; the copy's chain has a gap now, which is an alarm
+            logfire.error("audit: could not print {event}: {error}", event=event, error=log_privacy.safe_error(exc),
+                          tenant=scope.tenant)
+    return seq
 
 
 _COLUMNS = "tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash, key_id"
@@ -204,6 +215,7 @@ def _main(argv: list[str] | None = None) -> int:
     parser.add_argument("-n", type=int, default=20)
     args = parser.parse_args(argv)
     with psycopg.connect(secrets.admin_database_url()) as conn:  # the owner: every tenant (a local operator tool)
+        secrets.assume_owner_role(conn)
         if args.command == "whois":
             people = [r for r in conn.execute("SELECT username, tenant, role FROM app_users ORDER BY username")
                       if log_privacy.pseudonym(r[0]) == args.pseudonym]
@@ -211,9 +223,10 @@ def _main(argv: list[str] | None = None) -> int:
             return 0 if people else 1
         tenants = [args.tenant] if args.tenant else [r[0] for r in conn.execute(
             "SELECT DISTINCT tenant FROM audit_log ORDER BY tenant")]
-        failed = False
+        failed, checked = False, 0
         for tenant in tenants:
             rows = conn.execute(f"SELECT {_COLUMNS} FROM audit_log WHERE tenant = %s ORDER BY seq", (tenant,)).fetchall()
+            checked += len(rows)
             if args.command == "verify":
                 result = _check(rows)
                 failed |= not result["ok"]
@@ -222,6 +235,9 @@ def _main(argv: list[str] | None = None) -> int:
             else:
                 for r in rows[-args.n:]:
                     print(f"{tenant} #{r[1]} {r[2]:%Y-%m-%d %H:%M:%S} {r[3]} {r[6]} {json.dumps(r[7])[:160]}")
+    if args.command == "verify" and not checked:
+        print("No audit rows found, so nothing was checked.")
+        return 1
     return 1 if failed else 0
 
 

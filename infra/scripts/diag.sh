@@ -28,6 +28,7 @@ save events    kubectl -n zta get events --sort-by=.lastTimestamp -o custom-colu
 save describe  kubectl -n zta describe pods &
 save operator  kubectl -n kube-system logs deploy/cilium-operator --since=15m --tail=200 &   # network addresses
 batch; save nodes   kubectl get ciliumnodes -o yaml &
+batch; save shipper kubectl -n logs logs daemonset/log-shipper --all-containers --prefix --tail=60 &   # with Sentinel
 batch; save kyverno kubectl -n kyverno logs deploy/kyverno-admission-controller --tail=60 &  # refused images
 for p in $(kubectl -n zta get pods -o name | tr -d '\r'); do
   n="${p#pod/}"

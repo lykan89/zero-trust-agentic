@@ -80,5 +80,8 @@ Postgres runs these files on its first start (docker-compose mounts this folder 
   note of tenant, role, user and server (F36): `scope_proof()` makes it (runtime role only), `proven_scope()` checks it,
   `scope_proof_key` holds the key (owner only). It repeats the rules of 006 and 007 for these two logins. ADR 0029.
 
-`python -m services.migrate` runs 003 to 020 and records them in `schema_migrations`, so an older database is
+- 021_upload_again.sql: 2026-12-23. A deleted document that is uploaded again belongs to whoever uploads it now: the
+  ingest login may write `uploader`, `title`, `trust_tier` and `created_at` of kb_documents.
+
+`python -m services.migrate` runs 003 to 021 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

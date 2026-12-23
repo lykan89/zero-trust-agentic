@@ -1,0 +1,3 @@
+source
+| extend r = parse_json(Row)
+| project TimeGenerated, Session, Pod, Container, Tenant = tostring(r.tenant), Seq = tolong(r.seq), At = todatetime(r.at), Actor = tostring(r.actor), AgentId = tostring(r.agent_id), ThreadId = tostring(r.thread_id), Event = tostring(r.event), Detail = r.detail, KeyId = tostring(r.key_id), PrevHash = tostring(r.prev_hash), Hash = tostring(r.hash)

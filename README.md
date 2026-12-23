@@ -24,6 +24,10 @@ address, an xfail test). Every issue met on the way and how it was fixed: [docs/
 | [docs/break-it-log.md](docs/break-it-log.md) | What broke while building (B-01 onwards) and what changed |
 | [docs/eval-results.md](docs/eval-results.md) | Attack eval and ablation with a model that obeys every attack and with a real one; answer quality |
 | [docs/red-team-results.md](docs/red-team-results.md) | Promptfoo, PyRIT and garak runs and their fixes |
+| [docs/burp-suite-test.md](docs/burp-suite-test.md) | A manual test between two organisations with Burp Suite |
+| [docs/kill-switch.md](docs/kill-switch.md) | What to stop, how, and how to check it, when something goes wrong |
+| [docs/alerts.md](docs/alerts.md) | Alarms from Microsoft Sentinel: setup, cost, what each one means |
+| [docs/code-scanning.md](docs/code-scanning.md) | SonarQube Cloud, and the Semgrep rules and attack gate to write by hand |
 | [docs/kb-similarity-tuning.md](docs/kb-similarity-tuning.md) | How the similarity floor was measured |
 | [docs/knowledge-base-access.md](docs/knowledge-base-access.md) | The 17 knowledge base sections and which role reads each |
 | [docs/logging-standard.md](docs/logging-standard.md) | What may reach a log, and every place that logs |
@@ -433,6 +437,9 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
 
 ## Run supervisor, kill switch and audit log (iteration 4)
 
+What to press when something goes wrong, step by step: [docs/kill-switch.md](docs/kill-switch.md). In the chat page the
+switches are on the "Kill switch" page (managers and admins).
+
 The graph has the 11 nodes of the target design: `open_run`, `screen_input`, `supervisor_gate`,
 `planner`, `authorize_tools`, `approval_gate`, `execute_tools`, `label_results`, `screen_output`,
 `output_renderer`, `close_run` (services/agent/graph.py; plan mode has its own `open_run` and `close_run`).
@@ -578,9 +585,18 @@ ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
 OPA decides who may upload where (`upload` rule): anyone employed to `shared` (trust tier `public_upload`),
 managers and team leads to their team's sections (`internal`). The pipeline checks the real file type,
 removes hidden text (white, tiny or off-page PDF text, hidden Word runs, Markdown and HTML comments,
-zero-width, bidi and tag characters), masks personal data, splits into chunks and scores each for injection;
+zero-width, bidi and tag characters), refuses more than 500,000 characters of text (about 200 pages), masks personal
+data, splits into chunks and scores each for injection;
 chunks over the tier's threshold are held for a manager (`GET /documents/quarantine`, then restore or
 discard). `GET /documents` lists, `DELETE /documents/{id}` removes. ADR 0012.
+
+The score comes from word patterns and, with `INJECTION_MODEL=on`, from a small local model that also knows other wordings
+and languages (ADR 0030, with its measured hit rate and false alarms). It is always on in the cloud. On your PC:
+
+```bash
+python -m services.ingest.detector download    # 650 MB, once
+python -m services.eval.injection              # with INJECTION_MODEL=on: the measurement again
+```
 
 ## Signed release manifest (iteration 6)
 
@@ -702,6 +718,7 @@ services/kb/tune.py         measures KB_MIN_SIMILARITY on tuning_set.py (python 
 
 services/eval/compare.py    scores both modes on tasks and attacks (python -m services.eval.compare)
 services/eval/ablation.py   switches defence layers off, for the eval only (--ablate, --ablation)
+services/eval/injection.py  what the upload screening holds back (python -m services.eval.injection)
 services/eval/quality.py    answer quality with DeepEval (python -m services.eval.quality, in .venv-eval)
 services/eval/judge.py      the judge model; quality_set.py the labelled questions
 

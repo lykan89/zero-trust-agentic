@@ -1,0 +1,11 @@
+# Filled in by infra/session/logs.tf from the outputs of infra/detection.
+image: fluent/fluent-bit:5.2.2@sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa
+keyImage: ""                     # reads the secret from SSM: the app image, which has boto3
+region: ap-southeast-2
+session: ""                      # names this session's rows: every session starts a new database and new audit chains
+secretParameter: /zta/sentinel-client-secret   # SSM SecureString, stored by hand
+azure:
+  tenantId: ""
+  clientId: ""
+  endpoint: ""                   # https://....ingest.monitor.azure.com
+  ruleId: ""                     # dcr-...

@@ -50,6 +50,8 @@ securityContext:
   value: http://localhost:8500/.well-known/oauth-client/support-assistant.json
 - name: AUDIT_KEY
   value: vault
+- name: AUDIT_STDOUT   # for the log collector (deploy/log-shipper)
+  value: "on"
 # The same key in every pod, so a digest in one pod's log matches the same text in another's.
 - name: LOG_KEY
   valueFrom:

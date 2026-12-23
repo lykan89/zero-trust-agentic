@@ -1,0 +1,5 @@
+ZTAAudit_CL
+| where TimeGenerated > ago(15m)
+| where Event in ("tool.decision", "gateway.decision") and tostring(Detail.verdict) == "deny" and isnotempty(ThreadId)
+| summarize Refusals = dcount(strcat(Session, Tenant, Seq)), Rules = make_set(tostring(Detail.rule), 20), Tools = make_set(tostring(Detail.tool), 20), First = min(TimeGenerated), Last = max(TimeGenerated) by Session, Tenant, Actor, ThreadId
+| where Refusals >= 4

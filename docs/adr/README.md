@@ -34,3 +34,5 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0027](0027-who-the-person-asked-to-email.md) | An email's recipient counts as named only when the person asks for it in their own words, not in a mention or a paste | 2026-12-22 |
 | [0028](0028-pull-request-review-bot.md) | Secrets and style are checked before the commit; an AI reviews the pull request, in three jobs that never share their rights | 2026-12-23 |
 | [0029](0029-approvers-and-scope-proofs-in-postgres.md) | Postgres checks who approved, and a tool server reads only for the person the API signed for | 2026-12-23 |
+| [0030](0030-detection-model-for-uploads.md) | A small local model reads every uploaded chunk for planted instructions | 2026-12-23 |
+| [0031](0031-central-log-store-and-alarms.md) | Security events go to Microsoft Sentinel through an allow list; nine tested rules open an incident and send an e-mail | 2026-12-23 |

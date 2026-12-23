@@ -11,9 +11,9 @@ key stays in .keys/release-signing.pem (git-ignored) on the machine that makes r
   offers tools whose definition matches; a changed description is withheld from the model.
 - mcp_tools: SHA-256 of each tool server's tools/list entry. The gateway refuses calls to a tool whose served
   definition changed (services/gateway/manifests.py).
-- models: the local embedding model's and the reranker's (KB_RERANK) source repository, revision
-  and the SHA-256 of every file. services/kb/embeddings.py and services/kb/rerank.py verify them before loading
-  and refuse a file that fails its checksum.
+- models: the source repository, revision and the SHA-256 of every file of the local models: embeddings, the
+  reranker (KB_RERANK) and the injection detector (INJECTION_MODEL). services/kb/embeddings.py, services/kb/rerank.py
+  and services/ingest/detector.py verify them before loading and refuse a file that fails its checksum.
 - agents (iteration 8): each A2A Agent Card's SHA-256 and URL. `sign` also signs the cards themselves
   (manifests/agent-cards/); the support assistant checks a card's signature and pin before it delegates.
 
@@ -21,7 +21,7 @@ The signature is checked first: a manifest edited without the private key is ref
 
     python -m services.integrity verify        # check everything, exit 1 on any problem
     python -m services.integrity sign          # after an intended prompt or tool change: re-pin and re-sign
-    python -m services.integrity sign --pin-model   # also re-hash the local embedding model files
+    python -m services.integrity sign --pin-model   # also re-hash the local models' files
     python -m services.integrity keygen        # a new release key pair (every copy then needs the new .pub)
 
 INTEGRITY_MODE=enforce (default) refuses; warn logs and audits, then carries on (for development only).
@@ -194,7 +194,7 @@ def mcp_pins(server: str) -> dict[str, str]:
 def model_pin(model: str) -> dict[str, Any]:
     pins = manifest().get("models", {})
     if model not in pins:
-        raise IntegrityError(f"the embedding model {model!r} has no pin in the signed manifest "
+        raise IntegrityError(f"the model {model!r} has no pin in the signed manifest "
                              "(python -m services.integrity sign --pin-model)")
     return pins[model]
 
@@ -279,6 +279,9 @@ def build(pin_model: bool = False) -> dict[str, Any]:
     if pin_model and (config.KB_RERANK or config.KB_RERANK_MODEL_PATH):   # pin it before switching it on
         models[config.KB_RERANK_MODEL] = _model_entry(
             config.KB_RERANK_MODEL, _local_model_folder(config.KB_RERANK_MODEL, config.KB_RERANK_MODEL_PATH))
+    if pin_model and (config.INJECTION_MODEL or config.INJECTION_MODEL_PATH):
+        models[config.INJECTION_MODEL_NAME] = _model_entry(
+            config.INJECTION_MODEL_NAME, _local_model_folder(config.INJECTION_MODEL_NAME, config.INJECTION_MODEL_PATH))
     return {
         "format": 1,
         "note": "Signed release manifest. Do not edit: change the code, then run python -m services.integrity sign.",
@@ -377,14 +380,16 @@ def verify_all() -> list[str]:
                 verify_model_folder(config.EMBEDDING_MODEL, folder)
         except IntegrityError as exc:
             problems.append(str(exc))
-    if config.KB_RERANK and config.KB_RERANK_MODEL in m.get("models", {}):   # unpinned: never loaded (rerank.py)
-        try:
-            folder = (Path(config.KB_RERANK_MODEL_PATH) if config.KB_RERANK_MODEL_PATH
-                      else pinned_snapshot(config.KB_RERANK_MODEL, config.EMBEDDING_CACHE_DIR))
-            if folder.exists():
-                verify_model_folder(config.KB_RERANK_MODEL, folder)
-        except IntegrityError as exc:
-            problems.append(f"reranker: {exc}")
+    for label, on, model, path in (
+            ("reranker", config.KB_RERANK, config.KB_RERANK_MODEL, config.KB_RERANK_MODEL_PATH),
+            ("injection detector", config.INJECTION_MODEL, config.INJECTION_MODEL_NAME, config.INJECTION_MODEL_PATH)):
+        if on and model in m.get("models", {}):   # without a pin it is never loaded
+            try:
+                folder = Path(path) if path else pinned_snapshot(model, config.EMBEDDING_CACHE_DIR)
+                if folder.exists():
+                    verify_model_folder(model, folder)
+            except IntegrityError as exc:
+                problems.append(f"{label}: {exc}")
     return problems
 
 
@@ -405,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("verify", help="check the release against its signed manifest")
     signer = sub.add_parser("sign", help="pin the current prompts and tools and sign a new manifest")
     signer.add_argument("--pin-model", action="store_true",
-                        help="also hash the local embedding model's and the reranker's files")
+                        help="also hash the files of the local models that are switched on")
     sub.add_parser("keygen", help="create a new release key pair")
     args = parser.parse_args(argv)
     if args.command == "keygen":

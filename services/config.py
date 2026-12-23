@@ -54,7 +54,7 @@ URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OP
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
                     "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
                     "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY",
-                    "WEB_RESEARCH")
+                    "WEB_RESEARCH", "INJECTION_MODEL", "AUDIT_STDOUT")
 # Settings that were renamed. Settings the class does not know are ignored, so a value left under the old name would
 # silently do nothing: refuse to start instead.
 RENAMED = {"A2A_KB_RESEARCHER_URL": "A2A_WEB_RESEARCHER_URL", "A2A_KB_RESEARCHER_MODEL": "A2A_WEB_RESEARCHER_MODEL"}
@@ -100,6 +100,15 @@ class Settings(BaseSettings):
     GUARDRAIL_PROVIDER: Literal["local", "bedrock"] = "local"
     GUARDRAIL_ID: str = ""
     GUARDRAIL_VERSION: str = ""
+
+    # ------------------------------------------------------------------ upload screening
+    # A local model as a further score for each chunk of an uploaded document (services/ingest/detector.py,
+    # ADR 0030). 650 MB on disk and 1.2 GB in memory, so it is off until its files are downloaded and pinned.
+    INJECTION_MODEL: OnOff = "off"
+    INJECTION_MODEL_NAME: str = Field("Horizon-Labs/prompt-injection-guard-base",
+                                      pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    INJECTION_MODEL_PATH: str = ""     # load it from this folder, no download
+    INJECTION_MODEL_FLOOR: float = Field(0.5, ge=0, le=1)   # a lower probability is ignored
 
     # ------------------------------------------------------------------ databases
     DATABASE_URL: str = "postgresql://app:app@localhost:5432/zta"  # superuser: migrations, indexer
@@ -234,6 +243,7 @@ class Settings(BaseSettings):
     # .keys/audit-hmac.key in the repo root.
     AUDIT_KEY: Literal["file", "vault"] = "file"
     AUDIT_KEY_PATH: str = str(REPO_ROOT / ".keys" / "audit-hmac.key")
+    AUDIT_STDOUT: OnOff = "off"        # print each stored row as a line of JSON, for a log collector (the cloud)
     # An approval is good for one send of exactly the approved arguments, within this many seconds.
     APPROVAL_GRANT_TTL_SECONDS: int = Field(600, ge=30, le=86400)
 
@@ -354,6 +364,8 @@ class Settings(BaseSettings):
                          for name in ("EMBEDDING_MODEL", "EMBEDDING_API_KEY") if not getattr(self, name)]
         if self.KB_RERANK_MODEL_PATH and not Path(self.KB_RERANK_MODEL_PATH).is_dir():
             problems.append(f"KB_RERANK_MODEL_PATH={self.KB_RERANK_MODEL_PATH!r} is not a folder")
+        if self.INJECTION_MODEL_PATH and not Path(self.INJECTION_MODEL_PATH).is_dir():
+            problems.append(f"INJECTION_MODEL_PATH={self.INJECTION_MODEL_PATH!r} is not a folder")
         if self.MODEL_FALLBACK_PROVIDER and not (self.MODEL_FALLBACK_MODEL and self.MODEL_GATEWAY_URL):
             problems.append(f"MODEL_FALLBACK_PROVIDER={self.MODEL_FALLBACK_PROVIDER!r} needs MODEL_FALLBACK_MODEL and "
                             "MODEL_GATEWAY_URL")
@@ -449,6 +461,10 @@ EMBEDDING_BASE_URL: str = settings.EMBEDDING_BASE_URL
 EMBEDDING_CACHE_DIR: str = settings.EMBEDDING_CACHE_DIR
 EMBEDDING_MODEL_PATH: str = settings.EMBEDDING_MODEL_PATH
 KB_MIN_SIMILARITY: float = float(settings.KB_MIN_SIMILARITY)
+INJECTION_MODEL: bool = settings.INJECTION_MODEL == "on"
+INJECTION_MODEL_NAME: str = settings.INJECTION_MODEL_NAME
+INJECTION_MODEL_PATH: str = settings.INJECTION_MODEL_PATH
+INJECTION_MODEL_FLOOR: float = settings.INJECTION_MODEL_FLOOR
 KB_RERANK: bool = settings.KB_RERANK == "on"
 KB_RERANK_MODEL: str = settings.KB_RERANK_MODEL
 KB_RERANK_MODEL_PATH: str = settings.KB_RERANK_MODEL_PATH
@@ -489,6 +505,7 @@ VAULT_IDENTITY: str = settings.VAULT_IDENTITY
 MIGRATION_WAIT_SECONDS: int = settings.MIGRATION_WAIT_SECONDS
 AUDIT_KEY: str = settings.AUDIT_KEY
 AUDIT_KEY_PATH: str = settings.AUDIT_KEY_PATH
+AUDIT_STDOUT: bool = settings.AUDIT_STDOUT == "on"
 APPROVAL_GRANT_TTL_SECONDS: int = settings.APPROVAL_GRANT_TTL_SECONDS
 DB_OWNER_ROLE: str = settings.DB_OWNER_ROLE
 REDIS_URL: str = settings.REDIS_URL
