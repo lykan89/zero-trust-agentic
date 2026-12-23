@@ -1,24 +1,24 @@
 # The pull request review bot
 
-Comments on a pull request when it finds a leaked secret, a syntax or style problem, or code that a reviewer would
-question. You read the comments and make the changes yourself: the bot never edits code, approves, or blocks a merge.
+Has an AI model review each pull request and comments on code that a reviewer would question. You read the comments and
+make the changes yourself: the bot never edits code, approves, or blocks a merge. Secrets, syntax and style are checked
+earlier, by the pre-commit hook (README, "Before each commit").
 Why it is built this way: [ADR 0028](../docs/adr/0028-pull-request-review-bot.md).
 
 ## What happens on each push
 
 | Job | Does | Holds |
 | --- | --- | --- |
-| scan (`scan.py`) | gitleaks, Ruff and ShellCheck on the lines the pull request adds; prepares the code for the AI, with secrets taken out | read access |
-| ai (`ai.py`) | asks a model to review the new code; findings that don't quote a real new line are dropped | the model's API key |
+| prepare (`prepare.py`) | collects the changed code; lines that look like a secret are taken out, so they never reach the model | read access |
+| ai (`ai.py`) | asks the model to review the new code; findings that don't quote a real new line are dropped | the model's API key |
 | post (`post.py`) | checks every finding against the diff, then writes the comments | permission to comment |
 
 You get one summary comment, updated on every push, and one comment per finding on its line. The same finding is not
-repeated, also after you resolve it. A check that could not run says so in the summary.
+repeated, also after you resolve it. A review that could not run says so in the summary.
 
-## Switch the AI part on
+## Set up the model
 
-Until this is done the summary says "no model is set up"; the other checks work without it. In the repository, open
-Settings > Secrets and variables > Actions.
+Until this is done the summary says "no model is set up". In the repository, open Settings > Secrets and variables > Actions.
 
 | Tab | Name | Value |
 | --- | --- | --- |
@@ -31,9 +31,7 @@ A pull request from a fork gets no key and may not be commented on: its result i
 
 ## Change what it reports
 
-- Style rules: `ruff.toml`. Run them yourself with `ruff check`.
-- What the AI looks for: `guide.md`.
-- One reviewed false alarm: `# noqa: <rule>` for Ruff, `# shellcheck disable=<rule>` for ShellCheck, `.gitleaks.toml` for a
-  value that is not a secret.
+Edit `guide.md`: it tells the AI what to look for and is sent with every review.
 
-Tests: `pytest --noconftest tests/test_review_bot.py` (no Docker needed; the scans need the three tools on the PATH).
+Tests: `pytest --noconftest tests/test_review_bot.py` (no Docker needed; some tests need gitleaks, Ruff or
+ShellCheck on the PATH and skip without).

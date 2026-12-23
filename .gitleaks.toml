@@ -1,4 +1,4 @@
-# gitleaks settings for CI (.github/workflows/ci.yml). The default rules all stay on; the two allowlists below
+# gitleaks settings for CI, the pre-commit hook and the review bot. The default rules all stay on; the two allowlists below
 # cover findings that were checked by hand and are not secrets. Each one is limited to one rule, one file and the
 # exact shape of the value, so a real key in the same file would still be reported.
 [extend]

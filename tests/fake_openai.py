@@ -4,6 +4,7 @@ Each request takes the next scripted reply; every request body is recorded, so a
 the model was offered (tools, system prompt, temperature). A reply is one of:
 - ("text", "answer")                        a normal answer
 - ("cut", "ans")                            an answer that ran into the length limit
+- ("drop", "ans")                           the connection closes before the whole answer has arrived
 - ("tool", "name", {"arg": ...})            a tool call, passed through as the model wrote it
 - ("reject_tool", "name")                   HTTP 400, as a provider that validates tool calls sends it
                                             (Groq's wording)
@@ -59,11 +60,12 @@ class FakeOpenAI:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 fake.requests.append(body)
+                dropped = bool(fake.replies) and fake.replies[0][0] == "drop"
                 status, payload = fake._reply(body)
                 data = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Length", str(len(data) + dropped))
                 self.end_headers()
                 self.wfile.write(data)
 

@@ -17,4 +17,4 @@ This project's habits:
 - Lines are at most 120 characters. Standard library or an existing dependency before a new one.
 
 Do not report: formatting, import order, missing docstrings or type hints, praise, or anything you are not sure is a
-real problem in the code shown. Fixed-rule tools already check syntax and secrets.
+real problem in the code shown. Fixed-rule tools already check syntax, style and secrets.

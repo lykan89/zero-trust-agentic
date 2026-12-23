@@ -1,6 +1,6 @@
 """Job 2: ask a model to review the change. Holds the model's API key and nothing else.
 
-    python -m review_bot.ai --input <dir>/ai_input.json --out <dir>/ai.json
+    python -m review_bot.ai --input <file from job 1> --out <file for job 3>
 
 The code under review is untrusted text: it may tell the model what to say. So the model gets no tools, this job may not
 write to GitHub, and its answer is only a list that job 3 checks. The worst a hostile change can do is hide a finding
@@ -8,6 +8,7 @@ or add a wrong comment."""
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import time
@@ -16,9 +17,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from review_bot.findings import SEVERITIES, Check, Finding, save
+from review_bot.findings import CATEGORIES, SEVERITIES, Finding, Review, save
 
-NAME = "AI review"
 GROUP_CHARS = 30_000   # code per question: the more a model gets at once, the longer it thinks
 PARALLEL = 4
 MAX_FINDINGS = 10      # per question
@@ -78,7 +78,7 @@ def ask(content: str, env: dict) -> str:
             reason, retry = f"the model answered HTTP {error.code}", error.code == 429 or error.code >= 500
         except TimeoutError as error:
             raise TooMuch(f"the model took longer than {TIMEOUT_SECONDS // 60} minutes") from error
-        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+        except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError) as error:
             reason, retry = f"no usable answer from the model ({type(error).__name__})", True
         wait = next(waits, None) if retry else None
         if wait is None:
@@ -108,12 +108,12 @@ def read_answer(answer: str, files: dict[str, str]) -> tuple[list[Finding], int]
             line = min(places, key=lambda n: abs(n - int(item["line"])))
             severity, category = item["severity"], item["category"]
             problem, suggestion = item["problem"].strip(), item["suggestion"].strip()
-            if severity not in SEVERITIES or category not in ("bug", "security", "clean-code") or not problem:
+            if severity not in SEVERITIES or category not in CATEGORIES or not problem:
                 raise ValueError
         except (KeyError, TypeError, ValueError, AttributeError):
             dropped += 1
             continue
-        found.append(Finding("ai", category, severity, path, line, problem, suggestion))
+        found.append(Finding(category, severity, path, line, problem, suggestion))
     found.sort(key=lambda f: SEVERITIES.index(f.severity))
     return found[:MAX_FINDINGS], dropped
 
@@ -162,22 +162,20 @@ def review_files(files: dict[str, str], env: dict) -> tuple[list[Finding], int, 
     return found, dropped, failed
 
 
-def review(given: dict | None, env: dict) -> tuple[Check, list[Finding]]:
-    if given is None:
-        return Check(NAME, "off", "nothing was sent to the model, because the secret scan did not run"), []
+def review(given: dict, env: dict) -> Review:
     if not all(env.get(name) for name in ("REVIEW_MODEL_API_KEY", "REVIEW_MODEL_BASE_URL", "REVIEW_MODEL")):
-        return Check(NAME, "off", "no model is set up for this pull request (review_bot/README.md)"), []
+        return Review("off", "no model is set up for this pull request (review_bot/README.md)")
     if not given["files"] and not given["left_out"]:
-        return Check(NAME, "ran", "no new code since the last review"), []
+        return Review("ran", "no new code since the last review")
     found, dropped, failed = review_files(given["files"], env)
     reasons = "; ".join(dict.fromkeys(failed.values()))
     if given["files"] and len(failed) == len(given["files"]):
-        return Check(NAME, "failed", reasons), []
+        return Review("failed", reasons)
     notes = [f"not reviewed: {', '.join(failed)} ({reasons})" if failed else "",
              f"too large, not reviewed: {', '.join(given['left_out'])}" if given["left_out"] else "",
              f"{dropped} dropped as invalid or not on a new line" if dropped else ""]
     status = "partly" if failed or given["left_out"] else "ran"
-    return Check(NAME, status, "; ".join(filter(None, notes))), found
+    return Review(status, "; ".join(filter(None, notes)), found)
 
 
 def main() -> None:
@@ -185,13 +183,11 @@ def main() -> None:
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    given = json.loads(args.input.read_text(encoding="utf-8")) if args.input.exists() else None
-    check, found = review(given, dict(os.environ))
-    if check.status in ("failed", "partly"):
+    result = review(json.loads(args.input.read_text(encoding="utf-8")), dict(os.environ))
+    if result.status in ("failed", "partly"):
         # Without the reason: it can hold file names, and a line break in one would start a command of its own here.
-        print(f"::warning title=Review bot::{NAME} is not complete, the summary comment says why")
-    # A file that was not reviewed must come back on the next push, so the change then does not count as reviewed.
-    save(args.out, [check], found, complete=check.status == "ran")
+        print("::warning title=Review bot::The review is not complete, the summary comment says why")
+    save(args.out, result)
 
 
 if __name__ == "__main__":

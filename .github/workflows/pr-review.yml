@@ -1,11 +1,12 @@
-# The review bot (review_bot/, docs/adr/0028): comments on a pull request, never changes code, never blocks a merge.
-#   scan  gitleaks, Ruff and ShellCheck on the change; no secret, reads only
-#   ai    a model reviews the change; holds the model's key, no tools, may not write to GitHub
-#   post  checks every finding against the diff and writes the comments; never sees the key
+# The review bot (review_bot/, docs/adr/0028): an AI review as comments on a pull request. It never changes code and
+# never blocks a merge. Secrets, syntax and style are checked before the commit instead (.pre-commit-config.yaml).
+#   prepare  collects the changed code, without lines that look like a secret; no key, reads only
+#   ai       a model reviews the change; holds the model's key, no tools, may not write to GitHub
+#   post     checks every finding against the diff and writes the comments; never sees the key
 # Trigger: pull_request, never pull_request_target. A pull request from a fork then gets no secret and a read-only
 # token, so its result goes on the run's summary page.
 #
-# The AI part needs, under Settings > Secrets and variables > Actions (review_bot/README.md):
+# It needs, under Settings > Secrets and variables > Actions (review_bot/README.md):
 #   secret REVIEW_MODEL_API_KEY; variables REVIEW_MODEL_BASE_URL, REVIEW_MODEL, optional REVIEW_MODEL_EXTRA_BODY
 name: pr-review
 
@@ -25,8 +26,8 @@ env:
   PR_NUMBER: ${{ github.event.pull_request.number }}
 
 jobs:
-  scan:
-    name: Secrets, syntax and style
+  prepare:
+    name: Prepare the code
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -39,30 +40,26 @@ jobs:
           ref: ${{ env.HEAD }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Ruff and gitleaks (checksum-verified; ShellCheck is on the runner)
+      - name: Install gitleaks (checksum-verified)
         run: |
-          pip install --quiet --no-deps --only-binary=:all: --require-hashes -r review_bot/requirements.txt
           curl -fsSLo "$RUNNER_TEMP/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           mkdir "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Scan the change
+      - name: Collect the changed code
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python -m review_bot.scan --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/results"
+        run: python3 -m review_bot.prepare --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/code.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: scan
-          path: ${{ runner.temp }}/results
+          name: code
+          path: ${{ runner.temp }}/code.json
           retention-days: 3
 
   ai:
     name: AI review
-    needs: scan
+    needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -74,24 +71,24 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
-          name: scan
-          path: ${{ runner.temp }}/scan
+          name: code
+          path: ${{ runner.temp }}
       - name: Ask the model
         env:
           REVIEW_MODEL_API_KEY: ${{ secrets.REVIEW_MODEL_API_KEY }}
           REVIEW_MODEL_BASE_URL: ${{ vars.REVIEW_MODEL_BASE_URL }}
           REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
           REVIEW_MODEL_EXTRA_BODY: ${{ vars.REVIEW_MODEL_EXTRA_BODY }}
-        run: python3 -m review_bot.ai --input "$RUNNER_TEMP/scan/ai_input.json" --out "$RUNNER_TEMP/results/ai.json"
+        run: python3 -m review_bot.ai --input "$RUNNER_TEMP/code.json" --out "$RUNNER_TEMP/review.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         with:
-          name: ai
-          path: ${{ runner.temp }}/results
+          name: review
+          path: ${{ runner.temp }}/review.json
           retention-days: 3
 
   post:
     name: Write the comments
-    needs: [scan, ai]
+    needs: [prepare, ai]
     if: ${{ !cancelled() && !github.event.pull_request.draft }}   # also when a job before it broke: then it says so
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -105,10 +102,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        if: ${{ needs.ai.result == 'success' }}   # else there is no review, and the summary says that it did not run
         with:
-          path: ${{ runner.temp }}/results
-          merge-multiple: true
+          name: review
+          path: ${{ runner.temp }}
       - name: Comment
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -m review_bot.post --base "$BASE" --head "$HEAD" --results "$RUNNER_TEMP/results"
+        run: python3 -m review_bot.post --base "$BASE" --head "$HEAD" --review "$RUNNER_TEMP/review.json"

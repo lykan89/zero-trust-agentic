@@ -1,0 +1,17 @@
+# Checks that run on your own computer before every commit and stop it when they find something.
+# Set up once: README.md, "Before each commit". Pins: a commit id, or an exact version.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e   # frozen: v8.30.1, the version CI runs too
+    hooks:
+      - id: gitleaks
+        name: secrets (gitleaks)
+  - repo: local
+    hooks:
+      - id: lint
+        name: syntax and style of new lines (Ruff, ShellCheck)
+        entry: python -m hooks.lint
+        language: python
+        additional_dependencies: [ruff==0.17.8, shellcheck-py==0.12.0.1]
+        types_or: [python, shell]
+        require_serial: true
