@@ -11,7 +11,10 @@ select = [
   "C4", "SIM", "RET",              # simpler ways to write the same
   "C90", "PLR0911", "PLR0912", "PLR0915",   # functions that do too much
 ]
-ignore = ["S310", "S603", "S607"]  # every urllib and every subprocess call; the shell=True rule (S602) stays on
+ignore = [
+  "S310", "S603", "S607",   # every urllib and every subprocess call; the shell=True rule (S602) stays on
+  "S110", "SIM105",         # try-except-pass: BLE001 and E722 already say it, and one comment is enough
+]
 
 [lint.per-file-ignores]
 "tests/**" = ["S", "PLR0915", "E402"]
