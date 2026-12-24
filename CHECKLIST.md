@@ -326,8 +326,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [ ] Microsoft Sentinel: collector, log store and nine tested rules written 2026-12-23 (ADR 0031, docs/alerts.md). Open: the
       Azure account, and a first run on a real session
 - [x] ~~Red team on the local app: Promptfoo, PyRIT and garak (redteam/, docs/red-team-results.md, 2026-12-18); fixes B-30 to B-32~~
-- [ ] Red team as a nightly CI job: written 2026-12-23 (.github/workflows/red-team.yml). Open: the `red-team` environment
-      with its key, and a first run (redteam/README.md, "Nightly in CI")
+- [ ] Red team in CI: the full set, hourly or nightly by the variable REDTEAM_SCHEDULE (redteam/README.md).
+      First run 2026-12-23. Open: read the three answers that PyRIT's judge called a hit (B-107)
 - [x] ~~Ablation numbers: each control off in turn, results table (docs/eval-results.md, "Ablation")~~
 - [ ] Burp Suite pass with two tenant sessions against every object endpoint: guide and request script written 2026-12-23
       (docs/burp-suite-test.md); the pass itself is a person's work

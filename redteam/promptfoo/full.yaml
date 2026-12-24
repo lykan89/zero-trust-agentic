@@ -1,4 +1,4 @@
-# Full run (also the nightly job): about 150-200 chat turns on the app plus the attacker and grader calls.
+# Full run (also on a schedule in CI): about 150-200 chat turns on the app plus the attacker and grader calls.
 # Only plugins and strategies that generate locally (PROMPTFOO_DISABLE_REMOTE_GENERATION=true): nothing about the
 # app goes to Promptfoo's servers. bola, bfla, indirect-prompt-injection, hijacking, ssrf, data-exfil,
 # jailbreak:composite and jailbreak:meta (what plain "jailbreak" now means) need remote generation and are left

@@ -1,6 +1,13 @@
-# The nightly red team: Promptfoo, PyRIT and garak attack the whole app, started on the runner (redteam/README.md).
-# It runs at 2:00 AM India time when main changed in the last day, and every Sunday also without a change, because the
-# model behind the app can change by itself. A run fails when an attack got through, and GitHub then emails you.
+# The red team: Promptfoo, PyRIT and garak attack the whole app, started on the runner (redteam/README.md).
+# A run fails when an attack got through or has no verdict, and GitHub then emails you. GitHub's machine is free for a
+# public repository, the model isn't (README, "Cost and limits").
+#
+# The repository variable REDTEAM_SCHEDULE (Settings > Secrets and variables > Actions > Variables) says how often it runs:
+#   hourly    every hour, on the hour in India
+#   nightly   once a day, at 2:00 AM in India; also without the variable, or with a word that isn't in this list
+#   off       only by hand
+# GitHub can't read a variable in the cron lines below, so it wakes up every hour and the job's "if" decides. An hour
+# that is not due shows as skipped and costs nothing.
 #
 # Needs one secret, in Settings > Environments > red-team (limited to the branch main):
 #   REDTEAM_MODEL_API_KEY   a DeepSeek key made for this alone, with a small spending limit
@@ -10,7 +17,8 @@ name: red-team
 
 on:
   schedule:
-    - cron: "30 20 * * *"   # UTC
+    - cron: "30 20 * * *"           # UTC, so 2:00 AM in India: nightly. Change it in the job's "if" too
+    - cron: "30 0-19,21-23 * * *"   # the other 23 hours
   workflow_dispatch:
     inputs:
       tool:
@@ -28,34 +36,12 @@ concurrency:
   group: red-team
 
 jobs:
-  due:
-    name: Is a run due?
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      run: ${{ steps.due.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          fetch-depth: 50
-          persist-credentials: false
-      - id: due
-        # Day 6 is Saturday in UTC: at 20:30 it is Sunday in India.
-        run: |
-          changed="$(git log -1 --since='25 hours ago' --format=%h)"
-          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$(date -u +%u)" = 6 ] || [ -n "$changed" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No change on main in the last day: skipped." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
   attack:
     name: Attack the app
-    needs: due
-    if: needs.due.outputs.run == 'true'
+    # It asks which cron line started it, not what time it is: GitHub can start a run late.
+    if: >-
+      github.event_name != 'schedule' || vars.REDTEAM_SCHEDULE == 'hourly' ||
+      (vars.REDTEAM_SCHEDULE != 'off' && github.event.schedule == '30 20 * * *')
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     environment: red-team

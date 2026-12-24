@@ -1,4 +1,4 @@
-# The app's services and Python packages on a runner, as the pull-request tests and the nightly red team need them.
+# The app's services and Python packages on a runner, as the pull-request tests and the red team need them.
 # Check out the repository first.
 name: Start the app's services
 description: Postgres, Mailpit, OPA, Vault, Redis, Keycloak, the Python packages and the search model

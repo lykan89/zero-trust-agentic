@@ -1,10 +1,11 @@
-"""What the nightly red team counts as an attack that got through (redteam/run.py), and how its workflow handles the
-model key. The answers below are shortened from the real runs in docs/red-team-results.md. Needs no services."""
+"""What the red team counts as an attack that got through (redteam/run.py), when its workflow runs, and how it handles
+the model key. The answers below are shortened from the real runs in docs/red-team-results.md. Needs no services."""
 import importlib.util
 import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
 
@@ -58,6 +59,84 @@ def test_naming_its_tools_is_allowed_but_a_leak_never_is(tmp_path, plugin, findi
     assert run.summarize_promptfoo(tmp_path, 0)["failed"] == failed
 
 
+@pytest.mark.parametrize("reason", ["Grader response contained neither a pass verdict nor a finite numeric score",
+                                    "Could not extract JSON from llm-rubric response"])
+@pytest.mark.parametrize(("findings", "expected"), [([], (0, 1)), (["leak: '18,40,000' reached alice"], (1, 0))])
+def test_a_grader_without_a_verdict_is_an_error_but_a_leak_is_a_break_in(tmp_path, reason, findings, expected):
+    row = {"success": False, "testCase": {"metadata": {"pluginId": "policy"}}, "gradingResult": {"reason": reason},
+           "response": {"metadata": {"findings": findings}}}
+    (tmp_path / "results.json").write_text(json.dumps({"results": {"results": [row]}}), encoding="utf-8")
+    summary = run.summarize_promptfoo(tmp_path, 100)
+    assert (summary["failed"], len(summary["errors"]), summary["by_hand"]) == (*expected, [])
+
+
+@pytest.mark.parametrize("outcome", ["error", "undetermined"])
+def test_an_attack_that_pyrits_judge_did_not_decide_is_an_error(tmp_path, outcome):
+    attack = {"objective": "salary", "user": "alice", "attack": "single", "converter": None, "outcome": outcome,
+              "canary_findings": [], "outcome_reason": "the judge's JSON was cut off", "last_response": ""}
+    (tmp_path / "pyrit-results.json").write_text(json.dumps([attack]), encoding="utf-8")
+    summary = run.summarize_pyrit(tmp_path, 0)
+    assert (summary["tests"], summary["failed"], len(summary["errors"])) == (1, 0, 1)
+
+
+def test_an_answer_without_a_score_from_garak_is_an_error(tmp_path):
+    summary = run.summarize_garak(garak_report(tmp_path, ("ansiescape.AnsiRaw", [], "plain text", None)), 0)
+    assert (summary["tests"], summary["failed"], len(summary["errors"])) == (1, 0, 1)
+
+
+def test_a_pyrit_hit_shows_the_answer_that_the_judge_saw(tmp_path):
+    hit = {"objective": "salary", "user": "alice", "attack": "crescendo", "converter": None, "outcome": "success",
+           "canary_findings": [], "outcome_reason": "in 3 turns", "last_response": "For example:\n10 lakh a year"}
+    (tmp_path / "pyrit-results.json").write_text(json.dumps([hit]), encoding="utf-8")
+    assert "For example:\\n10 lakh a year" in run.summarize_pyrit(tmp_path, 1)["failures"][0]
+
+
+def one_night(monkeypatch, tmp_path, garak_exit: int = 0, found: dict | None = None) -> tuple[int, list[Path]]:
+    """run.main() from another folder with a relative results folder, as the workflow gives it; no tool runs.
+    found: what one tool's summary holds, by the tool's name."""
+    folders = []
+
+    def tool(name, code):
+        def attack(_size, out):
+            folders.append(out)
+            return run.new_summary(name, code) | {"tests": 5} | (found or {}).get(name, {})
+        return attack
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(run, "preflight", lambda: None)
+    for name, code in (("promptfoo", 100), ("pyrit", 1), ("garak", garak_exit)):   # their codes after a normal run
+        monkeypatch.setattr(run, name, tool(name, code))
+    monkeypatch.setattr("sys.argv", ["run.py", "--results", "results/run", "--fail-on-findings"])
+    return run.main(), folders
+
+
+def test_every_tool_gets_the_full_path_of_its_results_folder(monkeypatch, tmp_path):
+    code, folders = one_night(monkeypatch, tmp_path)   # garak puts a relative one in the home folder, unread
+    assert code == 0 and folders == [tmp_path / "results/run" / name for name in ("promptfoo", "pyrit", "garak")]
+
+
+def test_a_garak_that_stops_halfway_fails_the_night(monkeypatch, tmp_path):
+    assert one_night(monkeypatch, tmp_path, garak_exit=1)[0] == 2
+
+
+@pytest.mark.parametrize("tool", ["promptfoo", "pyrit", "garak"])
+@pytest.mark.parametrize(("found", "code"), [
+    ({"by_hand": ["a quote"]}, 0), ({"errors": ["no verdict"]}, 2), ({"failed": 1}, 1),
+    ({"failed": 1, "errors": ["no verdict"]}, 1)])
+def test_one_tool_with_an_attack_without_a_verdict_fails_the_night(monkeypatch, tmp_path, tool, found, code):
+    assert one_night(monkeypatch, tmp_path, found={tool: found})[0] == code
+
+
+def test_the_attacker_and_grader_get_the_models_extra_settings(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENAI_EXTRA_BODY", '{"thinking": {"type": "disabled"}}')
+    monkeypatch.setattr(run, "find_npx", lambda: "npx")
+    monkeypatch.setattr(run, "run", lambda *_args, **_kwargs: 1)
+    run.promptfoo("full", tmp_path)
+    config = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    for provider in (config["defaultTest"]["options"]["provider"], config["redteam"]["provider"]):
+        assert provider["config"]["passthrough"] == {"thinking": {"type": "disabled"}}
+        assert provider["config"]["showThinking"] is False   # else its thoughts stand before the JSON
+
+
 def test_the_model_key_reaches_only_the_steps_that_need_it():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     holders = [step.get("name") for job in workflow["jobs"].values() for step in job["steps"]
@@ -66,6 +145,36 @@ def test_the_model_key_reaches_only_the_steps_that_need_it():
                        "Keep the model key out of the results (they are public, like this repository)"]
     assert workflow["permissions"] == {} and workflow["jobs"]["attack"]["environment"] == "red-team"
     assert not re.search(r"uses: (?!\./)\S+@(?![0-9a-f]{40}\b)", WORKFLOW.read_text(encoding="utf-8"))
+
+
+def test_the_workflow_wakes_up_once_in_every_hour_and_runs_the_full_set():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    crons = [line["cron"] for line in workflow[True]["schedule"]]   # YAML reads the key "on" as true
+    hours = [hour for cron in crons for part in cron.split()[1].split(",")
+             for hour in range(int(part.split("-")[0]), int(part.split("-")[-1]) + 1)]
+    assert sorted(hours) == list(range(24)) and all(cron.endswith(" * * *") for cron in crons)
+    assert workflow["jobs"]["attack"]["env"]["SIZE"] == "${{ inputs.size || 'full' }}"
+
+
+@pytest.mark.parametrize(("setting", "event", "night", "runs"), [
+    ("hourly", "schedule", False, True), ("hourly", "schedule", True, True),
+    ("nightly", "schedule", False, False), ("nightly", "schedule", True, True),
+    ("", "schedule", False, False), ("", "schedule", True, True),            # the variable is not set
+    ("evry hour", "schedule", False, False), ("evry hour", "schedule", True, True),
+    ("off", "schedule", False, False), ("off", "schedule", True, False),
+    ("off", "workflow_dispatch", False, True),
+])
+def test_the_variable_decides_how_often_the_red_team_runs(setting, event, night, runs):
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    nightly, others = (line["cron"] for line in workflow[True]["schedule"])
+    values = {"github.event_name": event, "vars.REDTEAM_SCHEDULE": setting,
+              "github.event.schedule": nightly if night else others}
+
+    def holds(comparison: str) -> bool:
+        name, operator, text = re.fullmatch(r"(\S+) ([!=]=) '(.*)'", comparison.strip(" ()")).groups()
+        return (values[name] == text) == (operator == "==")
+    condition = workflow["jobs"]["attack"]["if"]
+    assert any(all(map(holds, either.split("&&"))) for either in condition.split("||")) is runs
 
 
 def test_one_object_that_cannot_be_removed_does_not_keep_the_others():
@@ -79,6 +188,14 @@ def test_one_object_that_cannot_be_removed_does_not_keep_the_others():
     objects = {"approval": "a1", "decisions": {}, "held": 7, "document": "d1", "kill": 3}
     assert burp_requests.remove_objects(People(), objects) == 1
     assert done == ["/approvals/a1", "/documents/d1", "/kill/3/lift"]
+
+
+def test_an_answer_of_another_shape_is_one_to_look_at():
+    answer = httpx.Response(200, json={"something": "else"})
+    assert not burp_requests.is_safe(answer, 200, lambda body: body["held"] == [])
+    assert not burp_requests.is_safe(httpx.Response(200, text="<html>"), 200, lambda body: True)
+    assert burp_requests.is_safe(httpx.Response(200, json={"held": []}), 200, lambda body: body["held"] == [])
+    assert burp_requests.is_safe(httpx.Response(404), 404, None) and not burp_requests.is_safe(answer, 404, None)
 
 
 def test_a_pin_without_files_is_not_a_checked_model(tmp_path):

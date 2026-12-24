@@ -8,7 +8,7 @@
 # Hardening: every action is pinned by commit SHA (Dependabot keeps the pins fresh), the workflow token gets no
 # permissions by default and each job reads the repository only, checkout does not keep the token on disk,
 # and no secret is needed: the suite uses the scripted model, so a pull request from a fork runs it safely.
-# The outside red-team tools run at night instead (red-team.yml).
+# The outside red-team tools have their own schedule (red-team.yml).
 # Still to add, by hand: the Semgrep rules and the attack-gate script (docs/code-scanning.md).
 name: ci
 
