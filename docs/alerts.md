@@ -26,7 +26,7 @@ The steps are those of the [kill switch guide](kill-switch.md). Every rule is a 
 | Somebody pressed the kill switch | A person stopped the assistant for themselves, for somebody or for the organisation | Find out why. Follow "Before you lift a switch" |
 | A prompt, tool or detection model does not match the signed release | A file of the app, a tool server or the model that screens uploads changed after the release was signed. The changed part was not used | Step 6, after saving the evidence. Compare the image with the release |
 | An upload with instructions to the assistant was held back | A document contains text aimed at the assistant. It is in quarantine and can't be searched | Read it on the Upload page. False alarm: release it. Otherwise ask where the file came from |
-| The audit chain has a gap | An audit row on the way to the store is missing, changed or added | Run `python -m services.audit verify` before `down.sh`. Broken there too: step 6, after saving the evidence |
+| The audit chain has a gap | An audit row on the way to the store is missing, changed or added | [Check the chain in the database](#is-the-audit-log-still-whole) before `down.sh`. Broken there too: step 6, after saving the evidence |
 | Many failed sign-ins from one address | Ten wrong passwords in 15 minutes, or five different accounts tried from one address | Behind one office address, ask first. Otherwise close the site to that address: `allowed_cidrs` in infra/README.md |
 | Falco saw something unusual on the node | A program did something a container of ours never does, such as opening a shell or reading a password file | The incident names the pod. Not you with `kubectl exec`: step 6, after saving the evidence |
 
@@ -64,7 +64,9 @@ infra/scripts/detection.sh            # type yes; about 5 minutes
 
 The first run switches on five Azure services in your account and shows nothing for a few minutes while it does.
 
-Microsoft sends a mail that you were added to the action group `zta-owner`. Nothing to confirm.
+**Confirm your address within 30 minutes.** Microsoft mails you a one-time code. Without it no alarm reaches you. Azure
+portal > **Monitor** > **Alerts** > **Action groups** > **zta-owner**: enter the code at the e-mail `owner`, or press
+**Resend** for a new one. Then press **Test** at the top and wait for the test mail. You do this once for each address.
 
 If it fails with "table could not be found", "Failed to resolve" or "not registered to use namespace", a new table or
 service wasn't ready yet. Run the last command again; it goes on where it stopped.
@@ -132,7 +134,16 @@ A new row takes one to five minutes to appear. Right after step 3 the first rows
 
 ## Is the audit log still whole?
 
-Before `down.sh`, compare the end of each chain in the database with the copy it can't reach:
+Two checks, both before `down.sh`. First: was a row changed, added or removed in the middle? Once for each company:
+
+```bash
+kubectl -n zta exec deploy/api -c api -- env MODEL_PROVIDER=scripted python -m services.audit verify --tenant quickcart
+```
+
+It prints how many rows it checked, and `ok` or the first bad row. (`MODEL_PROVIDER=scripted`: the pod reads the model's
+key only when it starts, and this command needs no model.) With `tail` instead of `verify` it prints the last 20 rows.
+
+Second: were rows cut off at the end? Compare the end of each chain in the database with the copy it can't reach:
 
 ```kusto
 ZTAAudit_CL
@@ -160,6 +171,7 @@ kubectl -n logs logs daemonset/log-shipper --all-containers --tail=30
 | `Init:Error`, `AccessDenied` | Start the session again with `up.sh`; the pod came up before its AWS role |
 | `401` or `invalid_client` | The collector's password is over a year old, or replaced. Step 4 again, then `kubectl -n logs rollout restart daemonset/log-shipper` |
 | `403` from the endpoint | The role on the collection rule is minutes old. Azure needs up to 30 minutes. The collector keeps trying and loses nothing |
+| Rows and incidents, but no mail | Your address isn't confirmed (end of step 3), or the mail is in Spam. It comes from `azure-noreply@microsoft.com`, `azureemail-noreply@microsoft.com` or `alerts-noreply@mail.windowsazure.com` |
 | No errors, no rows | The daily cap is reached: **zta-logs** > **Usage and estimated costs** > **Daily cap** |
 
 ## Remove it

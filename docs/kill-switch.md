@@ -96,9 +96,10 @@ If a key may have leaked, replace it as well: the DeepSeek key at DeepSeek, then
 
 ## Before you lift a switch
 
-1. Read what happened. An admin sees the organisation's log with `GET /audit`; on your PC also
+1. Read what happened. An admin sees the organisation's log with `GET /audit`; in a terminal it is
    `python -m services.audit tail --tenant quickcart -n 50`.
-2. Check that nobody changed the log: `python -m services.audit verify`.
+2. Check that nobody changed the log: `python -m services.audit verify --tenant quickcart`.
+   On AWS put `kubectl -n zta exec deploy/api -c api -- env MODEL_PROVIDER=scripted` in front of both commands.
 3. Remove the cause: the document, the ticket comment, the account.
 4. Lift it on the **Kill switch** page. Old tokens stay dead: people sign in again.
 5. Write down what happened, as in [break-it-log.md](break-it-log.md): what, how it was noticed, the fix.

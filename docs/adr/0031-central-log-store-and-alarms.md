@@ -1,6 +1,7 @@
 # ADR 0031: Security events go to Microsoft Sentinel, and an alarm writes an e-mail
 
-Status: accepted (2026-12-23). Built and tested without an Azure account; not yet run against the real service.
+Status: accepted (2026-12-23). Built and tested without an Azure account. First real run on 2026-12-24:
+rows of all six sources arrived, and three attacks set off on purpose raised their alarms.
 
 ## Context
 

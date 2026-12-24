@@ -323,8 +323,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~AWS foundation and deploy of the same system (sessions of 2026-12-22 and 2026-12-23, infra/README.md)~~
 - [x] ~~Network and runtime: Cilium policies, Falco rules, kill-switch runbook (docs/kill-switch.md, 2026-12-23)~~
 - [x] ~~Lambda sandbox per tenant (Flow 3): written and tested locally, one environment per person (2026-12-22, ADR 0024)~~
-- [ ] Microsoft Sentinel: collector, log store and nine tested rules written 2026-12-23 (ADR 0031, docs/alerts.md). Open: the
-      Azure account, and a first run on a real session
+- [x] ~~Microsoft Sentinel: collector, log store and nine tested rules (ADR 0031, docs/alerts.md). First run on AWS 2026-12-24:
+      failed sign-ins, the kill switch and held uploads each raised their alarm~~
 - [x] ~~Red team on the local app: Promptfoo, PyRIT and garak (redteam/, docs/red-team-results.md, 2026-12-18); fixes B-30 to B-32~~
 - [x] ~~Red team in CI: the full set, hourly or nightly by the variable REDTEAM_SCHEDULE (redteam/README.md). First runs
       2026-12-23 and 2026-12-24: nothing got through, PyRIT's hits were false alarms (B-110)~~

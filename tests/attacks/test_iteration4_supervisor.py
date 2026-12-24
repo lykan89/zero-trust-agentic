@@ -299,6 +299,19 @@ def test_the_audit_check_from_a_terminal_sees_every_company(capsys):
     assert any(line.startswith("foodcart: ") and "rows checked" in line for line in lines)
 
 
+def test_one_companys_audit_check_needs_no_owner_login(capsys, monkeypatch):
+    # On AWS the check runs in the API's pod, whose Vault identity can't get the owner's login (B-115).
+    def refused():
+        raise AssertionError("asked for the owner's login")
+    monkeypatch.setattr(secrets, "admin_database_url", refused)
+    audit.record(security_context("tom", "foodcart", "manager"), "test.terminal", {})
+    audit._main(["verify", "--tenant", "foodcart"])
+    audit._main(["tail", "--tenant", "foodcart", "-n", "1"])
+    checked, last = capsys.readouterr().out.splitlines()
+    assert checked.startswith("foodcart: ") and "rows checked" in checked
+    assert last.startswith("foodcart #") and "test.terminal" in last
+
+
 def test_an_audit_check_that_found_no_rows_is_not_a_success(capsys):
     assert audit._main(["verify", "--tenant", "no-such-company"]) == 1
     assert "nothing was checked" in capsys.readouterr().out
