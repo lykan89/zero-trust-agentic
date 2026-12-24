@@ -28,9 +28,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   superuser, so that the database can move to Amazon RDS before real data goes in. The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Faults open: none. One gap reopened by the move to Keycloak: password spraying is no longer slowed down per
-  client address (xfail test; needs a rate limit in front of Keycloak, cloud phase). Residual risks:
-  THREAT_MODEL.md, "Assumptions".
+- Faults open: none. Password spraying from one address is slowed down on AWS by the firewall, not locally (xfail test).
+  Open findings of the outside audit: docs/security-audit-2026-12-24.md. Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-23, cloud container, with the F35 and F36 fixes; Docker services up, Vault on, Keycloak,
   sandbox image, real embedding model): 1118 tests: 1101 passed, 2 failed (both fixed and passed when run again, see
   B-81), 1 expected failure (password spraying per address), 14 skipped (most need helm; the chart tests passed in a run

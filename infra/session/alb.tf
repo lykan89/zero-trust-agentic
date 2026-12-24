@@ -60,6 +60,10 @@ resource "aws_lb" "this" {
   drop_invalid_header_fields = true
   enable_deletion_protection = false
   idle_timeout               = 300 # Streamlit keeps a websocket open
+
+  # The default adds the client's address to what the client sent. A long made-up address then stops Keycloak from
+  # counting wrong passwords (B-122). So Keycloak sees the load balancer's address; the client's is in the WAF log.
+  xff_header_processing_mode = "remove"
 }
 
 # --- Self-signed certificate for the load balancer's DNS name, imported into ACM ---------------------------------

@@ -1,8 +1,9 @@
-// Many wrong passwords from one address: against one account, or one try each against many (password spraying).
+// Many wrong passwords in 15 minutes: against one account, or one try each against many (password spraying).
+// Every address counts together: Keycloak sees only the load balancer's own (infra/session/alb.tf, B-124).
 ZTAEvents_CL
 | where TimeGenerated > ago(15m)
 | where Source == "keycloak" and tostring(Data.type) == "LOGIN_ERROR"
 // A collector that starts again reads its files from the beginning: a line that arrives twice counts once.
-| summarize by TimeGenerated, Session, Pod, Address = tostring(Data.ipAddress), Name = tostring(Data.username)
-| summarize Failures = count(), Accounts = dcount(Name), Names = make_set(Name, 20), First = min(TimeGenerated), Last = max(TimeGenerated) by Session, Address
+| summarize by TimeGenerated, Session, Pod, Name = tostring(Data.username)
+| summarize Failures = count(), Accounts = dcount(Name), Names = make_set(Name, 20), First = min(TimeGenerated), Last = max(TimeGenerated) by Session
 | where Failures >= 10 or Accounts >= 5

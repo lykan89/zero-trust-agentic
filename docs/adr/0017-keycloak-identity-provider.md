@@ -67,9 +67,12 @@ guide puts identity in a dedicated provider, Keycloak, with the API as a resourc
 - Access tokens now live 5 minutes instead of 30; the chat page refreshes them quietly (a minute early).
 - Changing someone's tenant or role needs both places (Keycloak and `app_users`); until both agree, they are
   refused. That is deliberate (two keys), and an admin page could do both later.
-- Gap: Keycloak locks accounts, not client addresses. Password spraying (one guess each for many accounts) is no
-  longer slowed down per address: an xfail test records it until a rate limit sits in front of Keycloak (cloud
-  phase, e.g. the load balancer or WAF).
+- Gap: Keycloak locks accounts, not client addresses. Password spraying (one guess each for many accounts) is slowed
+  down per address by the firewall on AWS, and not at all locally (an xfail test).
+- Keycloak fails before it counts a wrong password when the client's address is longer than 255 characters (B-122).
+  So whatever stands in front of it must remove `X-Forwarded-For`, not add to it. The price: on AWS Keycloak's events
+  hold the load balancer's address, and the client's is in the firewall's log.
+- No client may use the password grant, the built-in ones included (client policy in the realm, B-123).
 - Dev mode keeps Keycloak's data in the container (an H2 file): `docker compose rm -sf keycloak` resets it to the
   realm file. The client secret, the admin password (`admin`/`admin`) and plain HTTP are dev settings: in the
   cloud, Keycloak runs in production mode with its own Postgres, TLS, a secret from Vault/KMS, and MFA.

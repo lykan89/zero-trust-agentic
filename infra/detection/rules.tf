@@ -24,7 +24,7 @@ locals {
       title = "The audit chain has a gap", severity = "High", tactics = ["DefenseEvasion"], entity = "Actor", period = "PT6H"
     }
     failed-sign-ins = {
-      title = "Many failed sign-ins from one address", severity = "Medium", tactics = ["CredentialAccess"], entity = "Address"
+      title = "Many failed sign-ins", severity = "Medium", tactics = ["CredentialAccess"], entity = null
     }
     runtime-alert = {
       title = "Falco saw something unusual on the node", severity = "Medium", tactics = ["Execution"], entity = null
@@ -53,9 +53,9 @@ resource "azurerm_sentinel_alert_rule_scheduled" "this" {
   dynamic "entity_mapping" {
     for_each = each.value.entity == null ? [] : [each.value.entity]
     content {
-      entity_type = entity_mapping.value == "Address" ? "IP" : "Account"
+      entity_type = "Account"
       field_mapping {
-        identifier  = entity_mapping.value == "Address" ? "Address" : "Name"
+        identifier  = "Name"
         column_name = entity_mapping.value
       }
     }

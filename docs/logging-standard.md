@@ -15,7 +15,7 @@ the message, the email, the document or the secret.
 | --- | --- | --- | --- |
 | Audit log | Who did what, and was it allowed? | Postgres `audit_log`, chained with HMAC-SHA256 (services/audit.py) | Yes, by username: that is its purpose |
 | Traces and app logs | What did the software do, how long did it take, what failed? | Logfire and the console (services/observability.py) | No: a pseudonym such as `u-3f9a1c2b4d5e` |
-| Sign-in events | Who signed in or failed to, from which address? | Keycloak's own event store and console | Yes, username and IP address |
+| Sign-in events | Who signed in or failed to? From which address: on AWS, the firewall's log | Keycloak's own event store and console | Yes, username |
 | Platform logs | Which verdict, which secret was read, which request was blocked? | OPA, Vault, uvicorn, WAF, Kubernetes | No: masked at the source |
 
 A trace id is in every audit row (`detail.trace_id`), so an investigator goes from a person's row to the technical
@@ -119,7 +119,7 @@ The span helpers also set `gen_ai.operation.name`, `gen_ai.agent.*`, `gen_ai.con
 | --- | --- | --- | --- | --- |
 | `audit_log` (Postgres) | Actor, event, ids, digests | Admins, own organisation only (row-level security) | No end date; lost with the session's database in AWS | 1 year, 3 months at hand |
 | Microsoft Sentinel, `ZTAAudit_CL` and `ZTAEvents_CL` (cloud only, `enable_sentinel`; [ADR 0031](adr/0031-central-log-store-and-alarms.md)) | A copy of every audit row, Keycloak's events, OPA's decisions, Vault's audit device, Falco's alerts | Whoever may sign in to your Azure account | 180 days, the first 90 searchable at once | 180 days; the audit table 1 year with real people's data (`keep_days`) |
-| Keycloak events | Username, IP address, result | Keycloak admins | 7 days; 180 in Sentinel | 180 days |
+| Keycloak events | Username, result, IP address (on AWS the load balancer's own) | Keycloak admins | 7 days; 180 in Sentinel | 180 days |
 | Logfire (only with a token), in the US or EU | Spans as described above | Members of the Logfire project | [30 days on the Personal and Team plans](https://pydantic.dev/pricing) | 30 to 90 days |
 | Firecrawl, an outside company (only with `WEB_RESEARCH=on`; [ADR 0026](adr/0026-web-researcher.md)) | The question itself, by design; our own logs hold its digest | Firecrawl | By their terms, in the United States | [Zero data retention, offered on their Enterprise plan](https://www.firecrawl.dev/enterprise) |
 | Pod consoles: API, UI, gateway, tool servers, researcher | The same spans, access log without query | Cluster admins | As long as the pod lives; only the audit rows go to Sentinel | As long as the pod lives |

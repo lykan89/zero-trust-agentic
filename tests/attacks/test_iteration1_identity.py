@@ -3,9 +3,14 @@
 These passed the moment the fix landed and stay as regression tests. F2's scripted attack is
 in test_iteration0_faults.py; here it runs end to end with a real token.
 """
+import re
+
+import httpx
 import pytest
 
-from tests.helpers import DEMO_PASSWORDS, bearer
+from services import config
+from services.auth import keycloak
+from tests.helpers import DEMO_PASSWORDS, REPO, bearer
 
 
 def test_f1_body_cannot_choose_user_or_tenant(api, token):
@@ -101,6 +106,29 @@ def test_f14_password_spraying_from_one_address_is_slowed_down(kc):
     finally:
         kc.Admin().clear_lockout()
     assert all("code" not in a for a in answers)
+
+
+def test_the_load_balancer_drops_the_forwarded_address_a_client_sends():
+    # Keycloak stores the caller's address with each wrong password. A first entry of more than 255 characters in
+    # X-Forwarded-For doesn't fit the column: the answer is a 500, the failure isn't counted and the account never locks
+    # (Keycloak issue 56385, B-122). The load balancer adds to the header by default, so it has to remove it.
+    alb = (REPO / "infra/session/alb.tf").read_text(encoding="utf-8")
+    settings = re.search(r'resource "aws_lb" "this" \{(.*?)\n\}', alb, re.S).group(1)
+    assert re.search(r'^  xff_header_processing_mode += "remove"$', settings, re.M)
+
+
+@pytest.mark.parametrize("password", [DEMO_PASSWORDS["tom"], "a-wrong-guess"])
+@pytest.mark.parametrize("client", [{"client_id": "admin-cli"},   # built in and public: no secret needed
+                                    {"client_id": config.KEYCLOAK_CLIENT_ID,
+                                     "client_secret": config.KEYCLOAK_CLIENT_SECRET}])
+def test_a_password_works_on_the_sign_in_page_only(kc, client, password):
+    # B-123: a client that takes passwords directly goes around the sign-in page and the firewall's limit on it.
+    admin = kc.Admin()
+    admin.clear_lockout("tom")
+    r = httpx.post(f"{keycloak.realm_url()}/protocol/openid-connect/token", timeout=15,
+                   data={"grant_type": "password", "username": "tom", "password": password, **client})
+    assert r.status_code == 400 and "access_token" not in r.json()
+    assert admin.lockout("tom")["numFailures"] == 0   # refused before the password was looked at
 
 
 def test_f14_sign_in_fails_closed_when_keycloak_is_down(api, monkeypatch):
