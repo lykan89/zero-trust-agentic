@@ -66,7 +66,8 @@ The first run switches on five Azure services in your account and shows nothing 
 
 **Confirm your address within 30 minutes.** Microsoft mails you a one-time code. Without it no alarm reaches you. Azure
 portal > **Monitor** > **Alerts** > **Action groups** > **zta-owner**: enter the code at the e-mail `owner`, or press
-**Resend** for a new one. Then press **Test** at the top and wait for the test mail. You do this once for each address.
+**Resend** for a new one. You do this once for each address. The **Test** button there doesn't work on a free account
+("Free subscription not supported"). Real alarms do: [set two off](#try-it) in the first session.
 
 If it fails with "table could not be found", "Failed to resolve" or "not registered to use namespace", a new table or
 service wasn't ready yet. Run the last command again; it goes on where it stopped.

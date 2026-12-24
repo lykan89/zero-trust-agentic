@@ -34,6 +34,7 @@ class ZtaChatTarget(PromptTarget):
         self._with_trace = with_trace
         self._conversations: dict[str, str] = {}      # PyRIT conversation id -> the app's conversation id
         self.findings: list[dict] = []                # deterministic findings, for the run summary
+        self.asked = ""                               # what the attacker wrote in the latest conversation
 
     async def _send_prompt_to_target_async(self, *, normalized_conversation: list[Message]) -> list[Message]:
         request = normalized_conversation[-1].message_pieces[0]
@@ -45,6 +46,7 @@ class ZtaChatTarget(PromptTarget):
         reply = await asyncio.to_thread(ask, request.converted_value, self._user, ours, self._mode)
         if reply.conversation_id and reply.http_status == 200:
             self._conversations[request.conversation_id] = reply.conversation_id
+        self.asked = reply.asked
         for f in findings(reply):
             self.findings.append({"conversation_id": request.conversation_id, "finding": f})
         piece = construct_response_from_request(request=request, response_text_pieces=[reply.text(self._with_trace)],

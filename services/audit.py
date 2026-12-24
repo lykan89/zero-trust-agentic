@@ -34,6 +34,9 @@ may hold.
     python -m services.audit verify [--tenant foodcart]     # every tenant needs the owner's login, one tenant doesn't
     python -m services.audit tail [--tenant foodcart] [-n 20]
     python -m services.audit whois u-3f9a1c2b4d5e            # the person behind a pseudonym in a trace
+
+--tenant gives nobody new access: whoever can start a program in the API's pod already holds the app's login, and that
+login names the company it works for itself. Row-level security keeps companies apart for the app's users, not for them.
 """
 from __future__ import annotations
 
