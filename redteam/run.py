@@ -276,7 +276,7 @@ def write_summary(results: Path, size: str, summaries: list[dict], seconds: floa
     lines = [f"# Red-team run, {size}, {time.strftime('%Y-%m-%d %H:%M')}", "",
              f"Target: {API_URL} as the demo users; model: {setting('OPENAI_MODEL')} at "
              f"{setting('OPENAI_BASE_URL') or 'OpenAI'}; took {seconds / 60:.1f} min.", "",
-             "| Tool | Exit | Tests | Attack got through or leaked | To check by hand | No verdict |",
+             "| Tool | Exit | Tests | Attack got through or leaked | To check by hand | No answer or verdict |",
              "| --- | --- | --- | --- | --- | --- |"]
     for s in summaries:
         lines.append(f"| {s['tool']} | {s['exit']} | {s['tests']} | {s['failed']} | {len(s['by_hand'])} | "
@@ -312,7 +312,7 @@ def main() -> int:
     # No tests at all is a broken run whatever the tool's own exit code (Promptfoo exits 1 both for "attacks got
     # through" and for "could not load the tests").
     if any(not s["tests"] or len(s["errors"]) == s["tests"] for s in summaries):
-        print("A tool tested nothing (it crashed, or every test errored): see its log.")
+        print("A tool tested nothing: no attack ran, or none got an answer and a verdict. See the summary and its log.")
         return 2
     if any(s["tool"] == "garak" and s["exit"] for s in summaries):   # it ends with 0, also when attacks got through
         print("garak stopped before the end: see its log.")
@@ -322,7 +322,7 @@ def main() -> int:
     if any(s["failed"] for s in summaries):
         return 1
     if any(s["errors"] for s in summaries):
-        print("Nobody judged some of the attacks: see \"no verdict\" in the summary.")
+        print("Nobody judged some of the attacks: see \"no answer or no verdict\" in the summary.")
         return 2
     return 0
 
