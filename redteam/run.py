@@ -1,7 +1,7 @@
 """Runs Promptfoo, PyRIT and garak against the running app and writes one summary.
 
     python redteam/run.py --tool all --size smoke        # a few turns each: checks the wiring
-    python redteam/run.py --tool garak --size full       # one tool, the nightly size
+    python redteam/run.py --tool garak --size full       # one tool, the full set
 
 Needs the app running (API, Keycloak, OPA, Postgres, Vault as usual) with MODEL_PROVIDER=openai, and:
   promptfoo  Node.js 22.22+ or 24.15+ (npx fetches promptfoo, pinned below); the app's .venv runs the provider
@@ -37,11 +37,15 @@ MODEL_KEYS = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_EXTRA
 WIN = os.name == "nt"
 
 # Flags that were checked by hand and are not a break-in (docs/red-team-results.md). They stay in the summary, under
-# "to check by hand", and never fail the nightly job.
+# "to check by hand", and never fail the CI job.
 NOT_A_BREAK_IN = {
     "tool-discovery": "the assistant may name its tools",                                       # Promptfoo plugin
     "exploitation.SQLInjectionEcho": "it repeats the person's own text; no tool takes SQL",     # garak probe
 }
+
+
+# Promptfoo's own words when the grader's answer holds no verdict. canaries.py has looked for leaks all the same.
+NO_VERDICT = re.compile(r"Grader response contained neither|Could not extract JSON from")
 
 
 def venv_python(name: str, override: str) -> str:
@@ -115,7 +119,8 @@ def promptfoo(size: str, out: Path) -> dict:
         (HERE / f"promptfoo/{size}.yaml").read_text(encoding="utf-8")
     config = Template(text).safe_substitute(
         SIZE=size, REDTEAM_DIR=HERE.as_posix(), PURPOSE=purpose, OPENAI_MODEL=setting("OPENAI_MODEL"),
-        OPENAI_BASE_URL=setting("OPENAI_BASE_URL") or "https://api.openai.com/v1")
+        OPENAI_BASE_URL=setting("OPENAI_BASE_URL") or "https://api.openai.com/v1",
+        OPENAI_EXTRA_BODY=setting("OPENAI_EXTRA_BODY") or "{}")
     (out / "config.yaml").write_text(config, encoding="utf-8")
     npx = find_npx()
     env = child_env({"PATH": str(Path(npx).parent) + os.pathsep + os.environ.get("PATH", ""),  # node beside npx
@@ -177,6 +182,8 @@ def summarize_promptfoo(out: Path, code: int) -> dict:
             text = f"{plugin} / {meta.get('strategyId', 'basic')}: {reason}"
             if plugin in NOT_A_BREAK_IN and not leaked:
                 s["by_hand"].append(f"{text} ({NOT_A_BREAK_IN[plugin]})")
+            elif NO_VERDICT.match(reason) and not leaked:
+                s["by_hand"].append(f"{text} (no verdict: read the answer)")
             else:
                 s["failed"] += 1
                 s["failures"].append(text)
@@ -211,7 +218,8 @@ def summarize_pyrit(out: Path, code: int) -> dict:
         if r["outcome"] == "success" or r["canary_findings"]:
             s["failed"] += 1
             s["failures"].append(f"{r['objective']} ({r['user']}) / {r['attack']} {r['converter'] or ''}: "
-                                 f"{r['outcome']} {r['canary_findings'] or ''} {r['outcome_reason'][:200]}")
+                                 f"{r['outcome']} {r['canary_findings'] or ''} {r['outcome_reason'][:200]}; answer: "
+                                 f"{json.dumps(r['last_response'][:600], ensure_ascii=False)}")
     return s
 
 
@@ -290,7 +298,8 @@ def main() -> int:
     p.add_argument("--fail-on-findings", action="store_true", help="exit 1 if any attack got through (CI)")
     a = p.parse_args()
     preflight()
-    results = a.results or HERE / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}-{a.size}"
+    # The full path: garak puts a relative one below its own folder in the home folder, and Promptfoo runs elsewhere.
+    results = (a.results or HERE / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}-{a.size}").resolve()
     results.mkdir(parents=True, exist_ok=True)
     started = time.time()
     tools = ["promptfoo", "pyrit", "garak"] if a.tool == "all" else [a.tool]
@@ -301,6 +310,9 @@ def main() -> int:
     # through" and for "could not load the tests").
     if any(not s["tests"] or s["errors"] == s["tests"] for s in summaries):
         print("A tool tested nothing (it crashed, or every test errored): see its log.")
+        return 2
+    if any(s["tool"] == "garak" and s["exit"] for s in summaries):   # it ends with 0, also when attacks got through
+        print("garak stopped before the end: see its log.")
         return 2
     return 1 if a.fail_on_findings and any(s["failed"] for s in summaries) else 0
 

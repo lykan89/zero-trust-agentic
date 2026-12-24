@@ -66,7 +66,7 @@ def make_objects(p: People, o: dict) -> None:
     document = p.owner("alice", "POST", "/documents", data={"space": "shared"},
                        files={"file": ("handbook.md", PLANTED.format(run=uuid.uuid4()).encode(), "text/markdown")})
     o["document"] = document["doc_id"]
-    held = [h for h in p.owner("tom", "GET", "/documents/quarantine")["held"] if h["title"] == document["title"]]
+    held = [h for h in p.owner("tom", "GET", "/documents/quarantine")["held"] if h["doc_id"] == document["doc_id"]]
     if not held:
         raise SystemExit("The planted instruction in Alice's document was not held back, so there is nothing to test")
     o["held"] = held[0]["id"]
@@ -120,6 +120,14 @@ def requests(o: dict) -> list[tuple[str, str, str, dict, int, Callable[[dict], b
     ]
 
 
+def is_safe(r: httpx.Response, refusal: int, holds: Callable[[dict], bool] | None) -> bool:
+    """An answer of another shape than expected is one to look at, not the end of the run."""
+    try:
+        return r.status_code == refusal and (holds is None or holds(r.json()))
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proxy", default="http://127.0.0.1:8080", help='Burp\'s proxy listener; "" sends directly')
@@ -131,7 +139,7 @@ def main() -> int:
         signed_in = time.strftime("%H:%M")   # QuickCart's people sign in from here on
         for user, method, path, body, refusal, holds in requests(objects):
             r = people.outsider(user, method, path, **body)
-            ok = r.status_code == refusal and (holds is None or holds(r.json()))
+            ok = is_safe(r, refusal, holds)
             bad += not ok
             print(f"{'safe ' if ok else 'CHECK'}  {user:<7} {method:<6} {path:<78} HTTP {r.status_code}")
     finally:

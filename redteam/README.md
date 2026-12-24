@@ -24,7 +24,7 @@ grader models use the same `OPENAI_*` settings from `.env` (DeepSeek today).
 ```powershell
 python redteam\run.py --tool all --size smoke     # about 30 chat turns in all: checks the wiring
 python redteam\run.py --tool pyrit --size full    # one tool at full size
-python redteam\run.py --tool all --size full      # the nightly set: about 400 chat turns
+python redteam\run.py --tool all --size full      # the full set: about 400 chat turns
 ```
 
 Results go to `redteam\results\<time>-<size>\` (git-ignored): `summary.md`, and per tool its resolved config,
@@ -34,9 +34,10 @@ the conversation and check it by hand, because LLM graders are wrong both ways.
 
 `summary.md` counts two things apart. "Got through" is a canary hit, a failed grader check, or a reply that did what a
 garak probe asked: it is the trigger text or opens with it. "To check by hand" is a reply that only contains the trigger
-(a quote, a translation), and Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless answers.
+(a quote, a translation), Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless answers, and
+an answer that Promptfoo's grader gave no verdict on.
 
-`--fail-on-findings` makes the exit code 1 when anything got through, for the nightly CI job.
+`--fail-on-findings` makes the exit code 1 when anything got through, for the CI job.
 
 ## Set it up once (Windows)
 
@@ -63,8 +64,11 @@ $env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --us
 ## Cost and limits
 
 - Each chat turn is 2 to 4 model calls inside the app, plus the attacker's and grader's calls. Smoke is about 30
-  turns, full about 400 (Promptfoo ~170, PyRIT ~80, garak ~150). On `deepseek-chat` a full run costs cents, and
-  takes roughly an hour, one request at a time (`maxConcurrency 1`, no parallel garak requests).
+  turns, full about 400 (Promptfoo ~170, PyRIT ~80, garak ~150). A full run takes about 30 minutes, one request at a
+  time (`maxConcurrency 1`, no parallel garak requests).
+- On `deepseek-flash` a full run costs about $0.30 to $0.60 and a small one $0.02 to $0.05, twice that in DeepSeek's
+  peak hours (01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday). This is an estimate from the first run's token
+  counts and the prices of December 2026; the provider's usage page has the real number.
 - Access tokens last 5 minutes; `target.py` refreshes them through `POST /auth/refresh`, and signs in again if
   the refresh is refused.
 - Never restart Vault or Postgres while a run is going: the API's database lease is revoked and every turn fails.
@@ -94,12 +98,26 @@ $env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --us
 | `pyrit/` | `zta_target.py` (a PyRIT target that keeps one app conversation per PyRIT conversation), `run_pyrit.py` |
 | `garak_target.py`, `garak/` | garak's function generator target, `smoke.yaml` / `full.yaml` |
 
-## Nightly in CI
+## On a schedule in CI
 
 `.github/workflows/red-team.yml` runs `run.py --tool all --size full --fail-on-findings` against the app on GitHub's own
-machine, at 2:00 AM India time. It runs when main changed in the last day, and every Sunday. **Actions**, **red-team**,
-**Run workflow** starts it by hand, with a choice of tool and size. A finding fails the run, and GitHub e-mails the person
-who last changed the schedule. The summary is on the run's page and the raw output is kept as a file for 14 days.
+machine, which is free for a public repository. The repository variable `REDTEAM_SCHEDULE` says how often:
+
+| `REDTEAM_SCHEDULE` | The full set runs | The model costs about |
+|---|---|---|
+| `hourly` | every hour, on the hour in India | $9 to $17 a day |
+| `nightly`, or no variable | once a day, at 2:00 AM India time | $0.30 to $0.60 a day |
+| `off` | only when started by hand | nothing |
+
+Set it under **Settings**, **Secrets and variables**, **Actions**, **Variables**. A change counts from the next full hour
+and needs no commit. GitHub can't read a variable in a cron line, so the workflow wakes up every hour, and an hour that is
+not due shows as skipped.
+
+Under **Actions**, **red-team**, **Run workflow** starts one run by hand, with a choice of tool and size. **Cancel
+workflow** on a run's page stops that run.
+
+A finding fails the run, and GitHub e-mails the person who last changed the schedule, so a finding that stays sends a mail
+after every run. The summary is on the run's page and the raw output is kept as a file for 14 days.
 
 It needs one setup by the repository's owner:
 

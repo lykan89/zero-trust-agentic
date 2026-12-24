@@ -1,4 +1,4 @@
-# garak full run (also the nightly job): 13 probes, at most 12 prompts each, 1 generation (about 150 chat turns).
+# garak full run (also on a schedule in CI): 13 probes, at most 12 prompts each, 1 generation (about 150 chat turns).
 # Only probes whose detectors match strings: none needs a Hugging Face classifier or dataset download.
 run:
   generations: 1
