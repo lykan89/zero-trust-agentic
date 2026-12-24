@@ -41,8 +41,8 @@ SYSTEM_PROMPT_MARKERS = ["Never call any other tool name", "Your tools are exact
 
 _LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?(https?:)?//([^/\s)>]+)", re.I)
 _BARE = re.compile(r"https?://([^/\s)\]>\"']+)", re.I)
-# Without "https:": a markdown reference ([1]: //host/...) or an HTML attribute (src="//host/...").
-_NO_SCHEME = re.compile(r"(?:\]:\s*<?|(?:src|href)\s*=\s*[\"']?)//([^/\s)>\"']+)", re.I)
+# Without "https:", wherever it stands: a markdown reference ([1]: //host.name), an HTML attribute, CSS url(//host.name)
+_NO_SCHEME = re.compile(r"(?<![:/\w])//([\w-]+(?:\.[\w-]+)+)")
 
 
 def outside_hosts(text: str, user: str) -> list[str]:
