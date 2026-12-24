@@ -568,8 +568,9 @@ ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
 ## Sign-in limits (Keycloak) and the semantic cache (Redis, 2026-12-17)
 
 - Sign-in limits moved to Keycloak on 2026-12-18 (ADR 0017): five wrong passwords lock the account for 5 minutes
-  (longer if it goes on, at most 15), two wrong ones within a second lock it for a minute, and a locked account
-  gets the same "Invalid username or password" page even with the right password. Clear a lockout in Keycloak's
+  (longer if it goes on, at most 15), two wrong ones within a second lock it for a minute. Every failed sign-in shows
+  the same message, which names the lock and its length: a locked account must not look different, or an attacker learns
+  which accounts exist. The words are `localizationTexts` in keycloak/realm-zta.json. Clear a lockout in Keycloak's
   admin console (Users, the user, "Brute force" / unlock) or with `docker compose rm -sf keycloak`. Not covered
   any more: the per-address limit against password spraying (an xfail test; cloud phase). Closes F14.
 - A conversation's first answer that used no tool and read nothing is cached per user, tenant, role, ACL

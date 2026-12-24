@@ -34,7 +34,7 @@ def test_sign_in_returns_a_keycloak_token_with_user_tenant_and_role(sign_in):
 def test_wrong_password_and_unknown_user_get_the_same_answer(kc, username, password):
     _, challenge = keycloak_pkce()
     back = kc.authorization_code(username, password, challenge=challenge)
-    assert "code" not in back and "Invalid username or password" in back["page"]
+    assert "code" not in back and "Wrong username or password" in back["page"]
     kc.Admin().clear_lockout()
 
 

@@ -70,16 +70,18 @@ def _password_attempt(kc, username, password):
 def test_f14_password_guessing_is_slowed_down(kc, sign_in):
     # Closed by Keycloak: its brute-force detection (realm settings
     # failureFactor 5, waitIncrementSeconds 300) locks the account after five wrong passwords, and two wrong
-    # passwords within a second lock it for a minute straight away. While it is locked even the right password
-    # gets the same "Invalid username or password" page, so an attacker cannot tell a hit from a miss.
+    # passwords within a second lock it for a minute straight away. Every refusal shows the same page, which names the
+    # lock (localizationTexts): a wrong password, a locked account with the right one, a name that doesn't exist. So an
+    # attacker can tell neither a hit from a miss nor which accounts exist.
     admin = kc.Admin()
     admin.clear_lockout("tom")
     try:
         pages = [_password_attempt(kc, "tom", f"guess-{i}") for i in range(5)]
-        assert all("code" not in p and "Invalid username or password" in p["page"] for p in pages)
+        assert "After 5 wrong passwords an account is locked for 5 to 15 minutes" in pages[0]["page"]
         assert admin.lockout("tom")["disabled"] is True
         right = _password_attempt(kc, "tom", DEMO_PASSWORDS["tom"])
-        assert "code" not in right and "Invalid username or password" in right["page"]
+        nobody = _password_attempt(kc, "no-such-person", "guess")
+        assert all(p == pages[0] for p in [*pages, right, nobody])
         assert "code" not in _password_attempt(kc, "TOM", DEMO_PASSWORDS["tom"])  # same account, other spelling
         assert sign_in("alice").status_code == 200  # someone else is not locked out by it
     finally:
