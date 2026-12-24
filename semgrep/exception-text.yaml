@@ -1,0 +1,45 @@
+rules:
+  - id: exception-text
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An exception's text can hold a row, a password or what somebody typed. Use log_privacy.safe_error(...), or the
+      type's name (ADR 0025).
+    mode: taint
+    options:
+      taint_assume_safe_functions: true   # what a function makes of an exception is that function's business
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              try:
+                  ...
+              except $KIND as $ERROR:
+                  ...
+          - metavariable-regex:           # our own exceptions, whose text we wrote; no library error goes into it (below)
+              metavariable: $KIND
+              regex: ^(?!(\w+\.)*(\w*(Refused|Unavailable)|Invalid\w*Token|IntegrityError|Dropped)$)
+          - pattern-either:
+              - pattern: str($ERROR)
+              - pattern: repr($ERROR)
+              - pattern: f"...{$ERROR}..."
+              - pattern: str($ERROR)[:$END]         # Semgrep loses track at a slice: say it again
+              - pattern: repr($ERROR)[:$END]
+              - pattern: f"...{$ERROR}..."[:$END]
+              - pattern: $ERROR.args
+              - patterns:                 # handed over as it is: error=exc
+                  - pattern-either:
+                      - pattern: logfire.$LEVEL(..., $ERROR, ...)
+                      - pattern: logfire.$LEVEL(..., $NAME=$ERROR, ...)
+                  - focus-metavariable: $ERROR
+      - pattern: traceback.format_exc(...)
+      - pattern: traceback.format_exception(...)
+    pattern-sinks:
+      - pattern: logfire.$LEVEL(...)
+      - pattern: logging.$LEVEL(...)
+      - pattern: HTTPException(...)
+      - pattern: JSONResponse(...)
+      - patterns:
+          - pattern: raise $OWN(...)
+          - metavariable-regex:
+              metavariable: $OWN
+              regex: ^(\w+\.)*(\w*(Refused|Unavailable)|Invalid\w*Token|IntegrityError|Dropped)$

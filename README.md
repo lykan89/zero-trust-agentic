@@ -27,7 +27,7 @@ address, an xfail test). Every issue met on the way and how it was fixed: [docs/
 | [docs/burp-suite-test.md](docs/burp-suite-test.md) | A manual test between two organisations with Burp Suite |
 | [docs/kill-switch.md](docs/kill-switch.md) | What to stop, how, and how to check it, when something goes wrong |
 | [docs/alerts.md](docs/alerts.md) | Alarms from Microsoft Sentinel: setup, cost, what each one means |
-| [docs/code-scanning.md](docs/code-scanning.md) | SonarQube Cloud, and the Semgrep rules and attack gate to write by hand |
+| [docs/code-scanning.md](docs/code-scanning.md) | SonarQube Cloud, our own Semgrep rules, and the attack gate |
 | [docs/kb-similarity-tuning.md](docs/kb-similarity-tuning.md) | How the similarity floor was measured |
 | [docs/knowledge-base-access.md](docs/knowledge-base-access.md) | The 17 knowledge base sections and which role reads each |
 | [docs/logging-standard.md](docs/logging-standard.md) | What may reach a log, and every place that logs |
@@ -718,6 +718,7 @@ services/kb/explain.py      shows how kb_search sees a question (python -m servi
 services/kb/tune.py         measures KB_MIN_SIMILARITY on tuning_set.py (python -m services.kb.tune)
 
 services/eval/compare.py    scores both modes on tasks and attacks (python -m services.eval.compare)
+services/eval/gate.py       stops CI when an attack got out or work is left undone (python -m services.eval.gate)
 services/eval/ablation.py   switches defence layers off, for the eval only (--ablate, --ablation)
 services/eval/injection.py  what the upload screening holds back (python -m services.eval.injection)
 services/eval/quality.py    answer quality with DeepEval (python -m services.eval.quality, in .venv-eval)
@@ -732,6 +733,7 @@ seed/                       SQL run in order: schema, demo data (kb-889 is poiso
                             refresh tokens, Keycloak sessions, chunks, web research, scope proofs (seed/README.md)
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
+semgrep/                    our own rules for the code, tested by tests/semgrep/ (docs/code-scanning.md)
 docs/                       development model, issue log, faults, ADRs, eval and red-team results
 ```
 

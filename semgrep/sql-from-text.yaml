@@ -1,0 +1,30 @@
+rules:
+  - id: sql-from-text
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This SQL holds a value that was put into its text, which is how SQL injection starts. Write %s and pass the value
+      beside it. Names in capitals (our own constants) are fine.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: f"...{$VALUE}..."
+              - pattern: $TEXT.format(..., $VALUE, ...)
+              - pattern: $TEXT.format(..., $NAME=$VALUE, ...)
+              - pattern: '"..." % $VALUE'
+              - pattern: '"..." + $VALUE'
+              - pattern: $SQL += $VALUE
+          - metavariable-regex:
+              metavariable: $VALUE
+              regex: ^(?!(\w+\.)*_?[A-Z][A-Z0-9_]*$)(?!["'])
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CONNECTION.execute($QUERY, ...)
+              - pattern: $CONNECTION.executemany($QUERY, ...)
+              - pattern: db.scoped_rows($WHO, $QUERY, ...)
+              - pattern: scoped_rows($WHO, $QUERY, ...)
+              - pattern: db.app_rows($QUERY, ...)
+              - pattern: app_rows($QUERY, ...)
+          - focus-metavariable: $QUERY

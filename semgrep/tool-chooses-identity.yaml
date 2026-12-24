@@ -1,0 +1,45 @@
+rules:
+  - id: tool-chooses-identity
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The model fills in a tool's arguments, so $FIELD lets it (or whoever planted text in a ticket) choose the
+      organisation or the person. Take them from runtime.context or common.caller() (F2).
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @tool
+              def $TOOL(..., $FIELD: $TYPE, ...):
+                  ...
+          - pattern: |
+              @tool(...)
+              def $TOOL(..., $FIELD: $TYPE, ...):
+                  ...
+          - pattern: |
+              @mcp.tool
+              def $TOOL(..., $FIELD: $TYPE, ...):
+                  ...
+          - pattern: |
+              @mcp.tool(...)
+              def $TOOL(..., $FIELD: $TYPE, ...):
+                  ...
+          - pattern: |
+              @tool
+              def $TOOL(..., $FIELD: $TYPE = $DEFAULT, ...):
+                  ...
+          - pattern: |
+              @tool(...)
+              def $TOOL(..., $FIELD: $TYPE = $DEFAULT, ...):
+                  ...
+          - pattern: |
+              @mcp.tool
+              def $TOOL(..., $FIELD: $TYPE = $DEFAULT, ...):
+                  ...
+          - pattern: |
+              @mcp.tool(...)
+              def $TOOL(..., $FIELD: $TYPE = $DEFAULT, ...):
+                  ...
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: ^(tenant|org|organi[sz]ation|role|user|username)(_?id|_?name)?$
+      - focus-metavariable: $FIELD

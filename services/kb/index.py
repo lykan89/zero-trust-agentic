@@ -40,6 +40,8 @@ def index_articles(rebuild: bool = False) -> int:
             secrets.assume_owner_role(conn)
             ensure_schema(conn)
             where = "" if rebuild else "WHERE embedding IS NULL OR embedding_model IS DISTINCT FROM %s"
+            # Both forms of the condition are written above.
+            # nosemgrep: sql-from-text
             rows = conn.execute(f"SELECT id, tenant, title, body FROM kb_articles {where} ORDER BY id",
                                 () if rebuild else (model,)).fetchall()
             texts = [chunks.article_texts(title, body) for _, _, title, body in rows]

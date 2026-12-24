@@ -306,7 +306,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 
 ## Finish: cloud, CI and proof (from the build guide, weeks 3 and 4)
 
-- [ ] PR pipeline: actions pinned by SHA, least permissions, SonarQube Cloud Free
+- [x] ~~PR pipeline: actions pinned by SHA, least permissions, SonarQube Cloud Free~~
       - [x] ~~Started 2026-12-20 (.github/workflows/ci.yml): actions pinned by SHA, no token permissions beyond
             read, OPA unit tests, gitleaks over the full history, Trivy (packages, secrets, config), pytest against
             the compose services, signed-manifest check; Dependabot for the action pins~~
@@ -314,7 +314,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
       - [x] ~~Pre-commit hook (2026-12-23, ADR 0028): secrets, syntax and style of the new lines, before the commit~~
       - [x] ~~Branch protection: main takes pull requests only, and four checks must pass (2026-12-20)~~
       - [x] ~~SonarQube Cloud: checks every pull request since 2026-12-23 (docs/code-scanning.md)~~
-      - [ ] Semgrep rules and the attack-gate script, written by hand (what to write: docs/code-scanning.md)
+      - [x] ~~Semgrep rules (seven, each with a test) and the attack gate, on every pull request (2026-12-24,
+            docs/code-scanning.md)~~
 - [x] ~~Release and admission: image build, Trivy scan, CycloneDX SBOM, Cosign signing; unsigned images refused
       (2026-12-22, .github/workflows/release.yml, Kyverno in the cluster)~~
 - [x] ~~Model supply chain with ModelScan (added 2026-12-20, done 2026-12-23, ADR 0030): a detection model as a second score

@@ -1,0 +1,18 @@
+rules:
+  - id: http-timeout
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Say how long this call may take. httpx gives up after 5 seconds by default, which cuts off a model's answer, and
+      timeout=None waits for ever and holds the request with it.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: httpx.$CALL(...)
+              - pattern-not: httpx.$CALL(..., timeout=$T, ...)
+              - pattern-not: httpx.$CALL(..., transport=httpx.ASGITransport(...), ...)   # a call inside this process
+          - pattern: httpx.$CALL(..., timeout=None, ...)
+          - pattern: httpx.$CALL(..., timeout=httpx.Timeout(None, ...), ...)
+      - metavariable-regex:
+          metavariable: $CALL
+          regex: ^(get|post|put|patch|delete|head|options|request|stream|Client|AsyncClient)$
