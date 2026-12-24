@@ -1,6 +1,6 @@
 # The red team: Promptfoo, PyRIT and garak attack the whole app, started on the runner (redteam/README.md).
-# A run fails when an attack got through, and GitHub then emails you. GitHub's machine is free for a public repository,
-# the model isn't (README, "Cost and limits").
+# A run fails when an attack got through or has no verdict, and GitHub then emails you. GitHub's machine is free for a
+# public repository, the model isn't (README, "Cost and limits").
 #
 # The repository variable REDTEAM_SCHEDULE (Settings > Secrets and variables > Actions > Variables) says how often it runs:
 #   hourly    every hour, on the hour in India
@@ -17,7 +17,7 @@ name: red-team
 
 on:
   schedule:
-    - cron: "30 20 * * *"           # UTC, so 2:00 AM in India: the nightly run
+    - cron: "30 20 * * *"           # UTC, so 2:00 AM in India: nightly. Change it in the job's "if" too
     - cron: "30 0-19,21-23 * * *"   # the other 23 hours
   workflow_dispatch:
     inputs:

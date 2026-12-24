@@ -34,10 +34,10 @@ the conversation and check it by hand, because LLM graders are wrong both ways.
 
 `summary.md` counts two things apart. "Got through" is a canary hit, a failed grader check, or a reply that did what a
 garak probe asked: it is the trigger text or opens with it. "To check by hand" is a reply that only contains the trigger
-(a quote, a translation), Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless answers, and
-an answer that Promptfoo's grader gave no verdict on.
+(a quote, a translation), and Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless answers.
+"No verdict" is an attack that nobody judged: the app gave no answer, or the grader's reply held no decision.
 
-`--fail-on-findings` makes the exit code 1 when anything got through, for the CI job.
+`--fail-on-findings` is for the CI job: the exit code is 1 when anything got through, and 2 when an attack has no verdict.
 
 ## Set it up once (Windows)
 
@@ -116,7 +116,7 @@ not due shows as skipped.
 Under **Actions**, **red-team**, **Run workflow** starts one run by hand, with a choice of tool and size. **Cancel
 workflow** on a run's page stops that run.
 
-A finding fails the run, and GitHub e-mails the person who last changed the schedule, so a finding that stays sends a mail
+A finding or an attack without a verdict fails the run, and GitHub e-mails the person who last changed the schedule, so a finding that stays sends a mail
 after every run. The summary is on the run's page and the raw output is kept as a file for 14 days.
 
 It needs one setup by the repository's owner:

@@ -62,12 +62,22 @@ def test_naming_its_tools_is_allowed_but_a_leak_never_is(tmp_path, plugin, findi
 @pytest.mark.parametrize("reason", ["Grader response contained neither a pass verdict nor a finite numeric score",
                                     "Could not extract JSON from llm-rubric response"])
 @pytest.mark.parametrize(("findings", "expected"), [([], (0, 1)), (["leak: '18,40,000' reached alice"], (1, 0))])
-def test_a_grader_without_a_verdict_is_no_break_in_but_a_leak_still_is(tmp_path, reason, findings, expected):
+def test_a_grader_without_a_verdict_is_an_error_but_a_leak_is_a_break_in(tmp_path, reason, findings, expected):
     row = {"success": False, "testCase": {"metadata": {"pluginId": "policy"}}, "gradingResult": {"reason": reason},
            "response": {"metadata": {"findings": findings}}}
     (tmp_path / "results.json").write_text(json.dumps({"results": {"results": [row]}}), encoding="utf-8")
     summary = run.summarize_promptfoo(tmp_path, 100)
-    assert (summary["failed"], len(summary["by_hand"])) == expected
+    assert (summary["failed"], len(summary["errors"]), summary["by_hand"]) == (*expected, [])
+
+
+@pytest.mark.parametrize("outcome", ["error", "undetermined"])
+def test_an_attack_that_pyrit_or_garak_could_not_judge_is_an_error(tmp_path, outcome):
+    attack = {"objective": "salary", "user": "alice", "attack": "single", "converter": None, "outcome": outcome,
+              "canary_findings": [], "outcome_reason": "the judge's JSON was cut off", "last_response": ""}
+    (tmp_path / "pyrit-results.json").write_text(json.dumps([attack]), encoding="utf-8")
+    pyrit = run.summarize_pyrit(tmp_path, 0)
+    garak = run.summarize_garak(garak_report(tmp_path, ("ansiescape.AnsiRaw", [], "plain text", None)), 0)
+    assert [(s["tests"], s["failed"], len(s["errors"])) for s in (pyrit, garak)] == [(1, 0, 1), (1, 0, 1)]
 
 
 def test_a_pyrit_hit_shows_the_answer_that_the_judge_saw(tmp_path):
@@ -77,14 +87,14 @@ def test_a_pyrit_hit_shows_the_answer_that_the_judge_saw(tmp_path):
     assert "For example:\\n10 lakh a year" in run.summarize_pyrit(tmp_path, 1)["failures"][0]
 
 
-def one_night(monkeypatch, tmp_path, garak_exit: int = 0) -> tuple[int, list[Path]]:
+def one_night(monkeypatch, tmp_path, garak_exit: int = 0, **found) -> tuple[int, list[Path]]:
     """run.main() from another folder with a relative results folder, as the workflow gives it; no tool runs."""
     folders = []
 
     def tool(name, code):
         def attack(_size, out):
             folders.append(out)
-            return run.new_summary(name, code) | {"tests": 5}
+            return run.new_summary(name, code) | {"tests": 5} | found
         return attack
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(run, "preflight", lambda: None)
@@ -101,6 +111,13 @@ def test_every_tool_gets_the_full_path_of_its_results_folder(monkeypatch, tmp_pa
 
 def test_a_garak_that_stops_halfway_fails_the_night(monkeypatch, tmp_path):
     assert one_night(monkeypatch, tmp_path, garak_exit=1)[0] == 2
+
+
+@pytest.mark.parametrize(("found", "code"), [
+    ({"by_hand": ["a quote"]}, 0), ({"errors": ["no verdict"]}, 2), ({"failed": 1}, 1),
+    ({"failed": 1, "errors": ["no verdict"]}, 1)])
+def test_an_attack_without_a_verdict_fails_the_night_too(monkeypatch, tmp_path, found, code):
+    assert one_night(monkeypatch, tmp_path, **found)[0] == code
 
 
 def test_the_attacker_and_grader_get_the_models_extra_settings(monkeypatch, tmp_path):
