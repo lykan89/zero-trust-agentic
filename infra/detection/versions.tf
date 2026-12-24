@@ -30,8 +30,11 @@ terraform {
 # Both sign in as you, through the Azure CLI (az login).
 provider "azurerm" {
   features {}
+  # Azure services that a new subscription has switched off. Spell them exactly as Azure does, "microsoft.insights" in
+  # small letters: the provider skips a name it doesn't find in Azure's list, without an error (B-112).
   resource_providers_to_register = [
-    "Microsoft.AlertsManagement", "Microsoft.Insights", "Microsoft.OperationalInsights", "Microsoft.SecurityInsights",
+    "microsoft.insights", "Microsoft.AlertsManagement", "Microsoft.OperationalInsights",
+    "Microsoft.OperationsManagement", "Microsoft.SecurityInsights",
   ]
 }
 

@@ -62,10 +62,12 @@ infra/scripts/detection.sh plan       # 21 to add, nothing to change or destroy
 infra/scripts/detection.sh            # type yes; about 5 minutes
 ```
 
+The first run switches on five Azure services in your account and shows nothing for a few minutes while it does.
+
 Microsoft sends a mail that you were added to the action group `zta-owner`. Nothing to confirm.
 
-If a rule fails with "table could not be found" or "Failed to resolve", the new tables weren't ready yet. Run the last
-command again.
+If it fails with "table could not be found", "Failed to resolve" or "not registered to use namespace", a new table or
+service wasn't ready yet. Run the last command again; it goes on where it stopped.
 
 **4. The collector's password,** from Azure straight into AWS. You won't see it. It is valid for one year.
 
