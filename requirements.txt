@@ -1,4 +1,6 @@
 # Dependencies (iterations 0 to 8). Pinned to exact versions; upgrade deliberately.
+# After a change here, make requirements.lock again with the command at its top (pip install uv). The tests on GitHub and
+# the app image install that file: every package, the indirect ones too, with one version and its checksums.
 langgraph==1.2.25
 langchain-core==1.9.3
 langgraph-checkpoint-postgres==3.3.0   # durable conversations in Postgres, with row-level security (iteration 4)
