@@ -10,6 +10,7 @@ Sentinel opens an incident that shows who and when. Why it is built like this: [
 - [What it costs](#what-it-costs)
 - [Try it](#try-it)
 - [Look something up](#look-something-up)
+- [Where do the failed sign-ins come from?](#where-do-the-failed-sign-ins-come-from)
 - [Is the audit log still whole?](#is-the-audit-log-still-whole)
 - [When nothing arrives](#when-nothing-arrives)
 - [Remove it](#remove-it)
@@ -27,7 +28,7 @@ The steps are those of the [kill switch guide](kill-switch.md). Every rule is a 
 | A prompt, tool or detection model does not match the signed release | A file of the app, a tool server or the model that screens uploads changed after the release was signed. The changed part was not used | Step 6, after saving the evidence. Compare the image with the release |
 | An upload with instructions to the assistant was held back | A document contains text aimed at the assistant. It is in quarantine and can't be searched | Read it on the Upload page. False alarm: release it. Otherwise ask where the file came from |
 | The audit chain has a gap | An audit row on the way to the store is missing, changed or added | [Check the chain in the database](#is-the-audit-log-still-whole) before `down.sh`. Broken there too: step 6, after saving the evidence |
-| Many failed sign-ins from one address | Ten wrong passwords in 15 minutes, or five different accounts tried from one address | Behind one office address, ask first. Otherwise close the site to that address: `allowed_cidrs` in infra/README.md |
+| Many failed sign-ins | Ten wrong passwords in 15 minutes, or wrong ones for five different accounts, whoever typed them | [Find the address](#where-do-the-failed-sign-ins-come-from) before `down.sh`. An office's address: ask first. Otherwise close the site to it: `allowed_cidrs` in infra/README.md |
 | Falco saw something unusual on the node | A program did something a container of ours never does, such as opening a shell or reading a password file | The incident names the pod. Not you with `kubectl exec`: step 6, after saving the evidence |
 
 One refusal is not an alarm. The app refuses things all day; that is it working.
@@ -132,6 +133,20 @@ union withsource = Table ZTAAudit_CL, ZTAEvents_CL
 ```
 
 A new row takes one to five minutes to appear. Right after step 3 the first rows can take 15 minutes.
+
+## Where do the failed sign-ins come from?
+
+Keycloak sees the load balancer's address, because the load balancer removes the header in which a client could send a
+made-up one. The firewall's log has the real address. AWS console > **CloudWatch** > **Logs Insights**, log group
+`aws-waf-logs-zta`:
+
+```
+filter httpRequest.httpMethod = "POST" and httpRequest.uri like "/auth/realms/zta/login-actions/"
+| stats count(*) as Tries by httpRequest.clientIp, action
+| sort Tries desc
+```
+
+`down.sh` deletes this log. Without the firewall (`enable_waf=false`) there is none.
 
 ## Is the audit log still whole?
 

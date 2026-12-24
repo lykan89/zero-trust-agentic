@@ -49,6 +49,38 @@
     "USER_DISABLED_BY_TEMPORARY_LOCKOUT"
   ],
   "passwordPolicy": "length(8)",
+  "clientProfiles": {
+    "profiles": [
+      {
+        "name": "no-password-grant",
+        "description": "Passwords are typed on the sign-in page only",
+        "executors": [
+          {
+            "executor": "reject-ropc-grant",
+            "configuration": {}
+          }
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "no-password-grant-for-any-client",
+        "description": "Also for Keycloak's built-in clients: admin-cli takes passwords by default",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "any-client",
+            "configuration": {}
+          }
+        ],
+        "profiles": [
+          "no-password-grant"
+        ]
+      }
+    ]
+  },
   "roles": {
     "realm": [
       {

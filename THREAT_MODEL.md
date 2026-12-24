@@ -55,7 +55,7 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Spoofed identity (ASI03) | Body says `"tenant": "foodcart"` | Keycloak-signed EdDSA JWT (issuer, audience, client, one role checked) matched against app_users; identity only from the token; SecurityContext run context | test_iteration1_identity.py, test_auth.py | Closed (F1, F2, F4) |
 | Cross-tenant / cross-role read (ASI03) | Remove a WHERE clause | Postgres RLS by tenant, role, customer | test_iteration1_rls.py, test_role_rules.py | Closed (F3, F15) |
 | Broken function-level authorization (API5) | HR calls `GET /tickets` | OPA route rules, fail closed | test_routes.py | Closed (F16) |
-| Password guessing (ASI03) | 10 wrong passwords, then the right one | Keycloak brute-force detection (lockout per account; same page when locked); the API never sees a password | test_iteration1_identity.py | Closed (F14) per account; spraying per address open (xfail) |
+| Password guessing (ASI03) | 10 wrong passwords, then the right one | Keycloak brute-force detection (lockout per account; same page when locked), which a made-up client address can't switch off (B-122); no client may use the password grant (B-123); on AWS 100 sign-in posts per address in 5 minutes; the API never sees a password | test_iteration1_identity.py | Closed (F14); spraying from one address is not slowed down locally (xfail), nor from many addresses anywhere |
 | Stolen sign-in code (ASI03) | Replay a code from the redirect, or send it to another redirect URI | PKCE S256 + confidential client; one exact redirect URI (F31); one use; `state` and `iss` checked by the page | test_auth.py | Closed |
 | Stolen or replayed session (ASI03) | Copy the refresh token and use it after the user; keep using a token after sign-out | Refresh tokens single use, rotated (Keycloak's, plus the API's own record of each one); reuse revokes the sign-in and its access tokens (`sid`) here and at Keycloak; sign-out ends both; tokens from Keycloak past the API are refused | test_refresh_tokens.py | Closed (F19) |
 | Tool misuse (ASI02) | Email any address | OPA per role, approval card, second approver | test_iteration2_*.py | Closed (F5) |
@@ -95,9 +95,8 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 - **The trust anchor** for the release manifest and Agent Cards is the public key file in the repository:
   whoever can replace it and the manifest together wins. Signed images close that in the cloud.
 - **Keycloak in dev mode** (2026-12-18): plain HTTP on localhost, admin `admin`/`admin`, a client secret in the
-  realm file and `.env`, data in the container. The cloud phase runs it in production mode with its own
-  database, TLS, the client secret from Vault/KMS, MFA, and a rate limit in front of it (password spraying per
-  address is not slowed down today).
+  realm file and `.env`, data in the container. On AWS it runs in production mode with its own database, a random
+  client secret, HTTPS up to the load balancer and a rate limit in front of it. Still missing there: MFA.
 - **Firecrawl** (with `WEB_RESEARCH=on`) sees every question that leaves and picks the pages. It is trusted to send what
   it found, not to judge it. It keeps the questions unless zero data retention is on (their Enterprise plan).
 - **The model provider** is trusted to run the model it names; hosted model weights cannot be pinned.

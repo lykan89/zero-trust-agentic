@@ -9,8 +9,8 @@ retrieved text cannot steer an email out of the organisation.
 
 The project began as a deliberately insecure agent and was hardened one iteration at a time: each fault was first
 proven by an attack test, then closed by a control (how: [docs/development-model.md](docs/development-model.md)).
-Every fault logged so far is closed; one gap is open on purpose until the cloud phase (password spraying per client
-address, an xfail test). Every issue met on the way and how it was fixed: [docs/issue-log.md](docs/issue-log.md).
+Every planned fault is closed. Every issue met on the way, how it was fixed and what is still open:
+[docs/issue-log.md](docs/issue-log.md).
 
 ## Documentation
 
@@ -571,8 +571,11 @@ ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
   (longer if it goes on, at most 15), two wrong ones within a second lock it for a minute. Every failed sign-in shows
   the same message, which names the lock and its length: a locked account must not look different, or an attacker learns
   which accounts exist. The words are `localizationTexts` in keycloak/realm-zta.json. Clear a lockout in Keycloak's
-  admin console (Users, the user, "Brute force" / unlock) or with `docker compose rm -sf keycloak`. Not covered
-  any more: the per-address limit against password spraying (an xfail test; cloud phase). Closes F14.
+  admin console (Users, the user, "Brute force" / unlock) or with `docker compose rm -sf keycloak`. Password spraying
+  from one address: on AWS the firewall allows 100 sign-in posts in 5 minutes; locally nothing slows it (an xfail
+  test). Closes F14.
+- Passwords are typed on Keycloak's page only. The realm refuses the password grant for every client, Keycloak's
+  built-in `admin-cli` included (B-123). `kcadm.sh` still works: it signs in to the master realm.
 - A conversation's first answer that used no tool and read nothing is cached per user, tenant, role, ACL
   version, policy version, model and prompt; the same question (same words, case and spaces aside) gets it
   again. Anything that read data is never cached, and neither is a question longer than

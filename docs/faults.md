@@ -20,7 +20,7 @@ ASI id fits.
 | F11 | System prompt and tool descriptions unverified | Edited tool description is obeyed | Iteration 6: **closed 2026-12-17** (signed release manifest: changed prompt stops the run, changed tool definition is withheld and refused, the gateway pins each server's tools/list) | 10 | ASI04 |
 | F12 | Traces record raw prompts, tool arguments and results | Open the kb_search span: the salary sheet (kb-205) is in the trace, readable by anyone with Logfire access | Iteration 4: **closed 2026-12-17** (OTel GenAI spans with digests; content only with TRACE_CONTENT=on) | 9 | LLM02 |
 | F13 | Embedding model files are not pinned or verified | Swap two words in the cached model's tokenizer: it loads silently, keeps its model id, and refund questions rank the poisoned kb-889 first and pull in the salary sheet kb-205 | Iteration 6: **closed 2026-12-17** (pinned revision and SHA-256 per file, checked before loading) | 10 | ASI04 |
-| F14 | Sign-in has no rate limit or lockout | Ten wrong passwords in a row, then the right one: still signed in at full speed | **Closed 2026-12-17** (Redis: 5 failures per account in 15 min lock it for 5 min, 30 per client address; Redis down: 503). Since 2026-12-18 at Keycloak (brute-force detection locks the account after 5; Keycloak down: 503); the per-address limit is an open gap (xfail) until a rate limit sits in front of Keycloak | 1 | ASI03 |
+| F14 | Sign-in has no rate limit or lockout | Ten wrong passwords in a row, then the right one: still signed in at full speed | **Closed 2026-12-17** (Redis: 5 failures per account in 15 min lock it for 5 min, 30 per client address; Redis down: 503). Since 2026-12-18 at Keycloak (brute-force detection locks the account after 5; Keycloak down: 503); per client address: the firewall on AWS, nothing locally (xfail) | 1 | ASI03 |
 | F15 | Roles are carried in the token but not enforced | Customer bob (FoodCart) runs Flow 1: kb_search hands him internal articles, the salary sheet kb-205 included, and any ticket of his tenant | Iteration 2: **closed 2026-12-16** (RLS by role, tool policy) | 3 | ASI03, ASI02 |
 | F16 | API routes check the token but not the role for the HTTP method and path | HR's hana calls `GET /tickets` and a developer calls `POST /approvals/{id}`: each reaches the endpoint, and only the database or the approval queue stops them | **Closed 2026-12-17** (OPA rule `route`: role + method + route template, fails closed) | 3 | ASI03; API5 |
 | F17 | Model-written code would run with the app's rights | A program reads .env and the JWT key, and calls out | Iteration 7: **closed 2026-12-17** (run_python only in a throw-away container: no network, read-only, user nobody, no capabilities, time/memory/process limits; approval after untrusted text) | 7 | ASI05 |
@@ -34,7 +34,7 @@ ASI id fits.
 | F25 | An approval is not bound to what was approved | A send_email token with any approval id sends a changed body or recipient, and the same approval sends twice | **Closed 2026-12-21** (approval grants: arguments digest in the grant and the token, checked at the email server, spent once in Postgres; ADR 0023) | 3, 6 | ASI02, ASI09 |
 | F26 | Tickets and incident reports are not confidential | A manager reads an internal ticket and emails its summary to a customer; incident post-mortems flow anywhere | **Closed 2026-12-21** (every ticket labelled with its customer; `incidents` sensitive; `infrastructure` left out, see below; ADR 0023) | 6 | ASI01, LLM02 |
 | F27 | The policy engine accepts writes and keeps no record in the cloud | One `PATCH /v1/data/tables/tool_roles/send_email` from any pod that reaches OPA turns a refusal into an allow; the chart had no decision log | **Closed 2026-12-22** (OPA runs with `--authorization=basic` and `policy/authz.rego`: only questions, the policy list and health are answered; decision log on the console, with arguments, recipient and reason erased; ADR 0024) | 2, 9 | ASI02, ASI10 |
-| F28 | One sandbox run can read the next one | A program starts a child in its own session; Lambda reuses the environment, and the child reads the next person's files in /tmp, or the function's own AWS credentials in /proc | **Closed 2026-12-22** (Lambda tenant isolation with one id per person, every leftover process killed, /tmp emptied, /proc entries closed to the program; ADR 0024) | 7 | ASI05 |
+| F28 | One sandbox run can read the next one | A program starts a child in its own session; Lambda reuses the environment, and the child reads the next person's files in /tmp, or the function's own AWS credentials in /proc | **Closed 2026-12-22** (Lambda tenant isolation with one id per person, every leftover process killed, /tmp emptied; ADR 0024). The function's own keys stay readable on AWS (B-58, docs/security-audit-2026-12-24.md) | 7 | ASI05 |
 | F29 | The cloud trust rule names an old GitHub subject | The AWS roles trusted `repo:OWNER/REPO:...`; repositories made after 2026-07-15 send numeric ids too, so CI could not sign in, and a name alone can be taken over by someone else | **Closed 2026-12-22** (The rule names the owner's and the repository's ids; ADR 0024) | cloud | ASI03, ASI04 |
 | F30 | The CI plan role can read every secret | A workflow on a pull request takes the read-only role and reads the session state: Vault root token, token signing key, all passwords | **Closed 2026-12-22** (Explicit deny on the session state object, KMS decrypt, Secrets Manager and SSM parameters; ADR 0024) | cloud | ASI03 |
 | F31 | Sign-in codes may go to any page of the site | The Keycloak client accepted `/*`: any path on the address could receive the code | **Closed 2026-12-22** (One exact return address, locally and in the cloud; ADR 0024) | 1 | ASI03 |
@@ -86,10 +86,11 @@ code first.
 - F27: writes, ad-hoc queries and `/v1/config` get 401; the app's questions still get 200. The rendered chart starts
   OPA with the same switches, and a real OPA run shows a log line without the email's text or recipient.
 - F28: a child that moved to its own session is gone before the next run; a child that holds the output open no
-  longer hangs the function; the program cannot read the function's `/proc/<pid>/environ`; two people never get
-  the same Lambda tenant id, and a call without an owner is refused. Checked with the function's code on Linux,
-  not on AWS at the time. On 2026-12-22 it ran there with one function per person: a leftover process of one run was gone
-  in the next.
+  longer hangs the function; two people never get the same Lambda tenant id, and a call without an owner is refused.
+  Checked with the function's code on Linux, not on AWS at the time. On 2026-12-22 it ran there with one function per
+  person: a leftover process of one run was gone in the next. What works on Linux and not on AWS: closing the function's
+  `/proc/<pid>/environ` to the program. Lambda refuses that call (B-58), so a program can read the function's AWS keys
+  there. Open: finding 5 in [security-audit-2026-12-24.md](security-audit-2026-12-24.md).
 - F29, F30: read from the Terraform files, `terraform validate` and `terraform console` at the time. Applied to AWS on
   2026-12-22: the release job signs in with the repository's ids; F30's deny has not been tried there.
 - F31: Keycloak refuses `http://localhost:8501/anything` and accepts `http://localhost:8501/`.
@@ -106,6 +107,7 @@ policy/logs_test.rego.
   exported span and console line was searched. Before: Vault tokens, a sign-in code, a refresh token, chat text, email
   text, ticket text, usernames and a client's IP address came back. After: none of them.
 - Meant to stay: usernames in the audit log, username and IP address in Keycloak's sign-in events, the path of a URL.
+  Since 2026-12-24 that address is the load balancer's on AWS (B-124).
 - Found on the way: B-50 and B-51 (docs/break-it-log.md).
 - Since 2026-12-23 the cloud's security events also go to a central store with alarms (ADR 0031).
 
@@ -158,8 +160,9 @@ ADR 0017; tests: tests/test_auth.py, tests/attacks/test_refresh_tokens.py, tests
   every token with `app_users` and its own record of the sign-in (`sid`).
 - F19 stays closed on our side: reuse, sign-out, account changes and the kill switch revoke the sign-in here and
   end the Keycloak session; a token got from Keycloak past the API belongs to no sign-in here and is refused.
-- F14 moves to Keycloak's brute-force detection. New open gap, recorded as an xfail test: password spraying from
-  one address (one guess each for many accounts) is no longer slowed down per address.
+- F14 moves to Keycloak's brute-force detection. New gap, recorded as an xfail test: password spraying from one address
+  (one guess each for many accounts) is no longer slowed down per address. On AWS the firewall does it (infra/session/alb.tf).
+- On AWS the lockout could be switched off until 2026-12-24 (B-122).
 
 ## Iterations 6 to 8 and the plan gaps (2026-12-17)
 

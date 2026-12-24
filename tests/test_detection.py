@@ -195,8 +195,10 @@ def test_a_quiet_hour_raises_nothing():
     ("release-check-failed", audit_rows(("integrity.prompt_mismatch", {"mode": "react"})),
      {"Event": "integrity.prompt_mismatch"}),
     ("planted-instructions-in-upload", audit_rows(("document.quarantined", {"doc_id": "d1"})), {"Actor": "tom"}),
-    ("failed-sign-ins", [("keycloak", {"type": "LOGIN_ERROR", "username": f"user{n}", "ipAddress": "203.0.113.9"}, 3)
-                         for n in range(5)], {"Address": "203.0.113.9", "Accounts": 5}),
+    # Keycloak sees the load balancer's address, which has one per zone: the tries count together all the same (B-124).
+    ("failed-sign-ins", [("keycloak", {"type": "LOGIN_ERROR", "username": f"user{n}",
+                                       "ipAddress": f"10.0.{n % 2}.7"}, 3) for n in range(5)],
+     {"Failures": 5, "Accounts": 5}),
     ("runtime-alert", [("falco", shell("Terminal shell in container", "api-1", "sh"), 3)], {"InPod": "api-1"}),
     ("runtime-alert", [("falco", shell("Run shell untrusted", "postgres-0", "sh -c -- id"), 3)],
      {"InPod": "postgres-0"}),
