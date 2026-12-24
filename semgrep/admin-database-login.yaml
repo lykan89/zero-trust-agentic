@@ -1,0 +1,18 @@
+rules:
+  - id: admin-database-login
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The database owner's login sees every organisation's rows. A request uses db.scoped_connection(ctx), where
+      row-level security applies (ADR 0002).
+    patterns:
+      - pattern-either:
+          - pattern: secrets.admin_database_url(...)
+          - pattern: services.secrets.admin_database_url(...)
+    paths:
+      exclude:
+        - services/db.py                  # migrations
+        - services/audit.py               # python -m services.audit, an operator's tool
+        - services/kb/                    # indexing and measuring from the command line
+        - services/eval/
+        - services/agent/checkpoint.py    # creates its tables once, at start

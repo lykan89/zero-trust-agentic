@@ -263,7 +263,8 @@ class KillRequest(BaseModel):
 
     scope: Literal["conversation", "user", "tenant"]
     reason: str = Field(min_length=3, max_length=500)
-    user: str | None = Field(default=None, max_length=64)
+    # Whose agent to stop, not who asks: policy.may_kill decides with the role from the token.
+    user: str | None = Field(default=None, max_length=64)   # nosemgrep: identity-from-request
     conversation_id: UUID | None = None
 
 
@@ -727,7 +728,7 @@ def comment(ticket_id: str, req: CommentRequest, ctx: Context):
     try:
         return add_comment(ctx, ticket_id[:32], req.body)
     except LookupError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ticket not found.") from exc
 
 
 @api.get("/conversations/{conversation_id}")
@@ -787,6 +788,8 @@ def kill(req: KillRequest, ctx: Context):
         where, params = where + " AND requester->>'user' = %s", params + [target_user]
     elif req.scope == "conversation":
         where, params = where + " AND thread_id = %s", params + [thread_id]
+    # The text comes from the lines above; what the caller sent is in params.
+    # nosemgrep: sql-from-text
     dropped = db.scoped_rows(ctx, f"DELETE FROM approval_queue WHERE {where} RETURNING approval_id", tuple(params))
     audit.record(ctx, "kill.pressed", {"kill_id": pressed["id"], "scope": req.scope, "user": target_user,
                                        "token_id": token_id, "approvals_dropped": len(dropped),
@@ -814,8 +817,9 @@ def lift_kill(kill_id: int, ctx: Context):
 
 
 @api.get("/audit")
-def audit_log(ctx: Context, limit: int = 50, conversation_id: UUID | None = None, user: str | None = None):
-    """The latest audit rows of your organisation (admins), newest first."""
+def audit_log(ctx: Context, limit: int = 50, conversation_id: UUID | None = None,
+              user: str | None = None):   # nosemgrep: identity-from-request
+    """The latest audit rows of your organisation (admins), newest first. user is a filter: whose conversation."""
     thread = f"{ctx.tenant}:{user}:{conversation_id}" if conversation_id and user else None
     rows = audit.tail(ctx, max(1, min(limit, 500)), thread)
     audit.record(ctx, "audit.read", {"rows": len(rows), "conversation": bool(thread)})   # who looked, too

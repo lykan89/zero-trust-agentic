@@ -286,7 +286,7 @@ def ensure_fresh_token() -> bool:
     return True
 
 
-def api(method: str, path: str, **kwargs) -> httpx.Response:
+def api(method: str, path: str, *, timeout: float, **kwargs) -> httpx.Response:
     """Calls the API with the bearer token, refreshing it first when it is about to end. On 401 (expired or
     revoked) it tries one refresh and repeats the call; if that fails too, it signs out and reruns.
     Repeating is safe: a 401 comes from the edge, before the endpoint ran."""
@@ -295,7 +295,7 @@ def api(method: str, path: str, **kwargs) -> httpx.Response:
         st.rerun()
 
     def call() -> httpx.Response:
-        return httpx.request(method, f"{config.API_URL}{path}",
+        return httpx.request(method, f"{config.API_URL}{path}", timeout=timeout,
                              headers={"Authorization": f"Bearer {st.session_state.auth['token']}"}, **kwargs)
 
     r = call()

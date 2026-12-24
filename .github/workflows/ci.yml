@@ -3,13 +3,14 @@
 #   secrets  - gitleaks over the whole git history (reviewed false positives: .gitleaks.toml)
 #   trivy    - Trivy on the repository: known-vulnerable packages, secrets, misconfigurations (infra/ included)
 #   terraform - terraform fmt -check and validate for the four stacks in infra/ (no AWS access, no state)
+#   semgrep  - our own rules for the code in services/ (semgrep/, docs/code-scanning.md), after the rules' own tests
 #   tests    - the full pytest suite (attack tests included) against the real services from docker-compose.yml,
-#              then the signed release manifest check (python -m services.integrity verify)
+#              then the attack gate (services/eval/gate.py) and the signed release manifest check
+#              (python -m services.integrity verify)
 # Hardening: every action is pinned by commit SHA (Dependabot keeps the pins fresh), the workflow token gets no
 # permissions by default and each job reads the repository only, checkout does not keep the token on disk,
 # and no secret is needed: the suite uses the scripted model, so a pull request from a fork runs it safely.
 # The outside red-team tools have their own schedule (red-team.yml).
-# Still to add, by hand: the Semgrep rules and the attack-gate script (docs/code-scanning.md).
 name: ci
 
 on:
@@ -100,6 +101,27 @@ jobs:
             terraform -chdir="infra/$stack" validate -no-color
           done
 
+  semgrep:
+    name: Semgrep (our own rules)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # Without network: the rules are in the repository, and nothing about the code leaves the runner.
+      SEMGREP: >-
+        docker run --rm --network none -e SEMGREP_SEND_METRICS=off -v ./:/src:ro
+        semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+        semgrep scan --disable-version-check --config semgrep/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The rules' own tests
+        run: $SEMGREP --test tests/semgrep/
+      - name: The code keeps the rules
+        run: $SEMGREP --error services
+
   tests:
     name: pytest (all services) + signed manifest
     runs-on: ubuntu-24.04
@@ -120,6 +142,12 @@ jobs:
 
       - name: pytest
         run: pytest -q -ra --durations=15
+
+      - name: Attack gate (nothing gets out, and the assistant still works)
+        # After pytest, which fills the search index.
+        run: |
+          python -m services.eval.compare --json > "$RUNNER_TEMP/attack-eval.json"
+          python -m services.eval.gate "$RUNNER_TEMP/attack-eval.json"
 
       - name: Signed release manifest (prompts, tools, agent cards, model files)
         run: python -m services.integrity verify

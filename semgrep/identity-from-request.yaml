@@ -1,0 +1,45 @@
+rules:
+  - id: identity-from-request
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A request says who it is for in $FIELD. Who somebody is, and for which organisation, comes from the verified token
+      only (SecurityContext). A field here lets the caller choose (F1).
+    patterns:
+      - pattern-either:
+          - patterns:                     # a field of a request body or of a tool's arguments
+              - pattern-either:
+                  - pattern-inside: |
+                      class $MODEL(BaseModel):
+                          ...
+                  - pattern-inside: |
+                      class $MODEL(Strict):
+                          ...
+                  - pattern-inside: |
+                      class $MODEL(ToolArgs):
+                          ...
+              - pattern-either:
+                  - pattern: "$FIELD: $TYPE"
+                  - pattern: "$FIELD: $TYPE = $DEFAULT"
+              - metavariable-regex:       # what we send, and what we read from a checked token or the database
+                  metavariable: $MODEL
+                  regex: ^(?!.*(Response|Claims|Record|Context)$)
+          - patterns:                     # a parameter of a route: part of the path, the query or a header
+              - pattern-either:
+                  - pattern-inside: |
+                      @api.$METHOD(...)
+                      def $ROUTE(...):
+                          ...
+                  - pattern-inside: |
+                      @api.$METHOD(...)
+                      async def $ROUTE(...):
+                          ...
+              - pattern-either:
+                  - pattern: "def $ROUTE(..., $FIELD: $TYPE, ...): ..."
+                  - pattern: "def $ROUTE(..., $FIELD: $TYPE = $DEFAULT, ...): ..."
+                  - pattern: "async def $ROUTE(..., $FIELD: $TYPE, ...): ..."
+                  - pattern: "async def $ROUTE(..., $FIELD: $TYPE = $DEFAULT, ...): ..."
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: ^(tenant|org|organi[sz]ation|role|user|username)(_?id|_?name)?$
+      - focus-metavariable: $FIELD

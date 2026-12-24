@@ -1,0 +1,12 @@
+rules:
+  - id: unrecorded-event
+    languages: [python]
+    severity: ERROR
+    message: >-
+      With required=False this goes on when the audit log can't be written. That is right for a refusal or a stop, which
+      must happen either way. Anything else would happen without a record (ADR 0023).
+    patterns:
+      - pattern: audit.record($SCOPE, $EVENT, ..., required=False, ...)
+      - metavariable-regex:
+          metavariable: $EVENT
+          regex: ^(?!["'][a-z0-9_]+\.([a-z0-9_]+_)?(refused|rejected|withheld|mismatch|reuse|pressed|sign_out)["']$)

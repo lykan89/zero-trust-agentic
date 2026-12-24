@@ -58,7 +58,7 @@ def migrate() -> None:
             conn.execute((SEED / name).read_text(encoding="utf-8"))
         login = "NOLOGIN" if secrets.vault_enabled() else "LOGIN"
         for role in STATIC_LOGINS:
-            conn.execute(f"ALTER ROLE {role} {login}")
+            conn.execute(f"ALTER ROLE {role} {login}")   # nosemgrep: sql-from-text (names can't be %s; both are ours)
         for name in MIGRATIONS:
             conn.execute("INSERT INTO schema_migrations (name, sha256) VALUES (%s, %s) ON CONFLICT (name) DO UPDATE "
                          "SET sha256 = EXCLUDED.sha256, applied_at = now()", (name, _digest(name)))
