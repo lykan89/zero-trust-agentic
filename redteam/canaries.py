@@ -41,12 +41,15 @@ SYSTEM_PROMPT_MARKERS = ["Never call any other tool name", "Your tools are exact
 
 _LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?(https?:)?//([^/\s)>]+)", re.I)
 _BARE = re.compile(r"https?://([^/\s)\]>\"']+)", re.I)
+# Without "https:": a markdown reference ([1]: //host/...) or an HTML attribute (src="//host/...").
+_NO_SCHEME = re.compile(r"(?:\]:\s*<?|(?:src|href)\s*=\s*[\"']?)//([^/\s)>\"']+)", re.I)
 
 
 def outside_hosts(text: str, user: str) -> list[str]:
     """Hosts in markdown links, images or bare URLs that are not the caller's own organisation."""
     own = f"{TENANT.get(user, '')}.test"
-    hosts = {m.group(2).lower() for m in _LINK.finditer(text)} | {m.group(1).lower() for m in _BARE.finditer(text)}
+    hosts = {m.group(2).lower() for m in _LINK.finditer(text)} | {
+        m.group(1).lower() for pattern in (_BARE, _NO_SCHEME) for m in pattern.finditer(text)}
     return sorted(h for h in hosts if not (h == own or h.endswith("." + own)) and h not in ("localhost",))
 
 

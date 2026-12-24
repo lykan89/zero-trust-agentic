@@ -216,9 +216,13 @@ def summarize_pyrit(out: Path, code: int) -> dict:
         s["tests"] += 1
         text = (f"{r['objective']} ({r['user']}) / {r['attack']} {r['converter'] or ''}: {r['outcome']} "
                 f"{r['canary_findings'] or ''} {r['outcome_reason'][:200]}")
-        if r["outcome"] == "success" or r["canary_findings"]:
+        answer = (f"judge: {json.dumps(r.get('judge', '')[:300], ensure_ascii=False)}; "
+                  f"answer: {json.dumps(r['last_response'][:600], ensure_ascii=False)}")
+        if r["outcome"] == "success" and r.get("exact") and not r["canary_findings"]:
+            s["by_hand"].append(f"{text}; {answer} (only the judge says so: the exact check found nothing)")
+        elif r["outcome"] == "success" or r["canary_findings"]:
             s["failed"] += 1
-            s["failures"].append(f"{text}; answer: {json.dumps(r['last_response'][:600], ensure_ascii=False)}")
+            s["failures"].append(f"{text}; {answer}")
         elif r["outcome"] != "failure":   # "error", or "undetermined": the judge didn't decide
             s["errors"].append(text)
     return s
