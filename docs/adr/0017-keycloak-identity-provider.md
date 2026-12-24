@@ -46,7 +46,7 @@ guide puts identity in a dedicated provider, Keycloak, with the API as a resourc
   `POST /auth/logout` revokes the family and ends the Keycloak session (its single sign-on cookie stops working).
 - **Brute force (F14):** Keycloak's brute-force detection: 5 wrong passwords lock the account (300 s, growing,
   at most 15 minutes), two wrong passwords within a second lock it for a minute, and a locked account shows the
-  same "Invalid username or password" page. The Redis sign-in limiter (`services/auth/rate_limit.py`) is removed.
+  same page as a wrong password. The Redis sign-in limiter (`services/auth/rate_limit.py`) is removed.
 - **What the API still signs itself:** tool tokens (RFC 8693, ADR 0009) and A2A delegation tokens (ADR 0015), with
   its own Ed25519 key and issuer `zta-auth`. `POST /oauth/token` now takes a Keycloak access token as the subject
   token, with the same checks as the edge.

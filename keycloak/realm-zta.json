@@ -27,6 +27,12 @@
   "maxDeltaTimeSeconds": 900,
   "quickLoginCheckMilliSeconds": 1000,
   "minimumQuickLoginWaitSeconds": 60,
+  "localizationTexts": {
+    "en": {
+      "invalidUserMessage": "Wrong username or password. After 5 wrong passwords an account is locked for 5 to 15 minutes, and even the right password is refused.",
+      "accountTemporarilyDisabledMessage": "Wrong username or password. After 5 wrong passwords an account is locked for 5 to 15 minutes, and even the right password is refused."
+    }
+  },
   "eventsEnabled": true,
   "eventsExpiration": 604800,
   "adminEventsEnabled": true,

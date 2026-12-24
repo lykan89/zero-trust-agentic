@@ -52,7 +52,8 @@ def authorization_code(username: str, password: str, *, challenge: str, state: s
                               data={"username": username, "password": password, "credentialId": ""})
     if answer.status_code in (302, 303):
         return {k: v[0] for k, v in parse_qs(urlparse(answer.headers["location"]).query).items()}
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", answer.text))
+    text = re.sub(r"(?is)<script.*?</script>|<[^>]+>", " ", answer.text)
+    text = re.sub(r"\s+", " ", text)
     return {"page": text[:2000]}
 
 
