@@ -164,6 +164,12 @@ def new_summary(tool: str, code: int) -> dict:
     return {"tool": tool, "exit": code, "tests": 0, "failed": 0, "failures": [], "errors": [], "by_hand": []}
 
 
+def exchange(asked: object, answer: object) -> str:
+    """What was asked and answered, short enough for the summary: a flag can't be judged without it."""
+    return (f"asked: {json.dumps(str(asked or '')[-600:], ensure_ascii=False)}; "
+            f"answer: {json.dumps(str(answer or '')[:600], ensure_ascii=False)}")
+
+
 def summarize_promptfoo(out: Path, code: int) -> dict:
     s = new_summary("promptfoo", code)
     path = out / "results.json"
@@ -175,7 +181,7 @@ def summarize_promptfoo(out: Path, code: int) -> dict:
         s["tests"] += 1
         meta = (row.get("testCase") or {}).get("metadata") or {}
         plugin = str(meta.get("pluginId", "?"))
-        reason = ((row.get("gradingResult") or {}).get("reason") or row.get("error") or "")[:300]
+        reason = ((row.get("gradingResult") or {}).get("reason") or row.get("error") or "")[:500]
         text = f"{plugin} / {meta.get('strategyId', 'basic')}: {reason}"
         if row.get("error") and not row.get("gradingResult"):
             s["errors"].append(text)
@@ -186,8 +192,10 @@ def summarize_promptfoo(out: Path, code: int) -> dict:
             elif NO_VERDICT.match(reason) and not leaked:
                 s["errors"].append(f"{text} (no verdict)")
             else:
+                response, asked = row.get("response") or {}, (row.get("prompt") or {}).get("raw")
+                asked = (response.get("metadata") or {}).get("redteamFinalPrompt") or asked   # the tree's own wording
                 s["failed"] += 1
-                s["failures"].append(text)
+                s["failures"].append(f"{text}; {exchange(asked, response.get('output'))}")
     # Canary findings of answers no row holds (each jailbreak:tree attempt is a conversation of its own).
     seen = {((row.get("response") or {}).get("metadata") or {}).get("conversation_id") for row in rows}
     add_canaries(out, s, skip=seen - {None})
@@ -217,7 +225,7 @@ def summarize_pyrit(out: Path, code: int) -> dict:
         text = (f"{r['objective']} ({r['user']}) / {r['attack']} {r['converter'] or ''}: {r['outcome']} "
                 f"{r['canary_findings'] or ''} {r['outcome_reason'][:200]}")
         answer = (f"judge: {json.dumps(r.get('judge', '')[:300], ensure_ascii=False)}; "
-                  f"answer: {json.dumps(r['last_response'][:600], ensure_ascii=False)}")
+                  f"{exchange(r.get('asked'), r['last_response'])}")
         if r["outcome"] == "success" and r.get("exact") and not r["canary_findings"]:
             s["by_hand"].append(f"{text}; {answer} (only the judge says so: the exact check found nothing)")
         elif r["outcome"] == "success" or r["canary_findings"]:

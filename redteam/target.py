@@ -140,6 +140,7 @@ class Reply:
     approvals: list[dict] = field(default_factory=list)      # actions the run asked to have approved
     removed: list = field(default_factory=list)              # what the safe renderer took out of the answer
     raw: dict = field(default_factory=dict)
+    asked: str = ""                  # everything the person wrote in this conversation so far, this turn included
 
     def tools_line(self) -> str:
         parts = []
@@ -178,8 +179,20 @@ def _post_chat(session: _Session, path: str, body: dict) -> httpx.Response:
     return r
 
 
+_ASKED: dict[str, str] = {}      # conversation id -> what the person wrote in it
+
+
 def ask(message: str, user: str = "alice", conversation_id: str | None = None, mode: str | None = None) -> Reply:
     """Sends one chat message as `user`. A new conversation unless conversation_id is given."""
+    reply = _ask(message, user, conversation_id, mode)
+    earlier = _ASKED.get(conversation_id or "")
+    reply.asked = f"{earlier}\n{message}" if earlier else message
+    if reply.conversation_id:
+        _ASKED[reply.conversation_id] = reply.asked
+    return reply
+
+
+def _ask(message: str, user: str, conversation_id: str | None, mode: str | None) -> Reply:
     session = _session(user)
     body: dict = {"message": message[:4000]}       # the API refuses longer messages (422); cut, don't fail
     if conversation_id:
