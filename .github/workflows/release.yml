@@ -10,7 +10,7 @@ name: release
 on:
   push:
     branches: [main]
-    paths: [services/**, seed/**, manifests/**, requirements.txt, Dockerfile, .dockerignore, .streamlit/**]
+    paths: [services/**, seed/**, manifests/**, requirements.lock, Dockerfile, .dockerignore, .streamlit/**]
   workflow_dispatch:
 
 permissions: {}

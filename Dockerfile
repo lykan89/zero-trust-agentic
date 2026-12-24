@@ -8,8 +8,9 @@ FROM ${PYTHON_IMAGE} AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
-COPY requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt && pip uninstall -y pip   # last use: nothing installs packages later
+COPY requirements.lock /tmp/requirements.lock
+RUN pip install --only-binary :all: --require-hashes -r /tmp/requirements.lock \
+    && pip uninstall -y pip   # last use: nothing installs packages later
 WORKDIR /app
 COPY services/ services/
 COPY seed/ seed/

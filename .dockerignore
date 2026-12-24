@@ -1,6 +1,6 @@
-# Only services/, seed/, manifests/, .streamlit/ and requirements.txt go into the image.
+# Only services/, seed/, manifests/, .streamlit/ and requirements.lock go into the image.
 *
-!requirements.txt
+!requirements.lock
 !services/
 !seed/
 !manifests/
