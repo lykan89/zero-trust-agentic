@@ -33,6 +33,11 @@ def reachable() -> bool:
         return False
 
 
+def _visible_text(page: str) -> str:
+    """What a person reads on the page. Without the scripts: they hold ids that differ on every visit."""
+    return re.sub(r"\s+", " ", re.sub(r"(?is)<script.*?</script>|<[^>]+>", " ", page))[:2000]
+
+
 def authorization_code(username: str, password: str, *, challenge: str, state: str = "test-state",
                        redirect_uri: str | None = None, client_id: str | None = None) -> dict[str, str]:
     """Signs in on Keycloak's page. Returns the query of the redirect back (code, state, iss), or the error
@@ -46,15 +51,13 @@ def authorization_code(username: str, password: str, *, challenge: str, state: s
             return {k: v[0] for k, v in parse_qs(urlparse(page.headers["location"]).query).items()}
         form = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', page.text)
         if form is None:
-            return {"page": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.text))[:2000]}
+            return {"page": _visible_text(page.text)}
         cookies = "; ".join(f"{name}={value}" for name, value in browser.cookies.items())
         answer = browser.post(html.unescape(form.group(1)), headers={"Cookie": cookies},
                               data={"username": username, "password": password, "credentialId": ""})
     if answer.status_code in (302, 303):
         return {k: v[0] for k, v in parse_qs(urlparse(answer.headers["location"]).query).items()}
-    text = re.sub(r"(?is)<script.*?</script>|<[^>]+>", " ", answer.text)
-    text = re.sub(r"\s+", " ", text)
-    return {"page": text[:2000]}
+    return {"page": _visible_text(answer.text)}
 
 
 def sign_in(api, username: str, password: str) -> httpx.Response:

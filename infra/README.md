@@ -239,7 +239,5 @@ What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-l
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.
 * The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
-* The upload detector (ADR 0030) has not run on AWS's ARM processors yet. It adds 650 MB to the image and 1.2 GB to the
-  API's memory.
-* The way to Microsoft Sentinel was tested with the real collector and Microsoft's local query engine, not yet with a real
-  Azure account (ADR 0031).
+* The upload detector (ADR 0030) adds 650 MB to the image and 1.2 GB to the API's memory. On AWS's ARM processors it needs
+  0.7 seconds for each chunk.

@@ -1,4 +1,7 @@
 ZTAEvents_CL
 | where TimeGenerated > ago(15m)
-| where Source == "falco" and tostring(Data.priority) in~ ("Emergency", "Alert", "Critical", "Error", "Warning")
+// Notice counts too: that is what Falco calls a shell in a container.
+| where Source == "falco" and tostring(Data.priority) !in~ ("Informational", "Debug")
+// Postgres asks for the system's languages when it makes a new database: once in every session, this exact command.
+| where not(tostring(Data.output_fields["k8s.pod.name"]) == "postgres-0" and tostring(Data.output_fields["proc.cmdline"]) == "sh -c -- locale -a")
 | summarize Times = count(), First = min(TimeGenerated), Last = max(TimeGenerated), Output = take_any(tostring(Data.output)) by Session, Rule = tostring(Data.rule), Priority = tostring(Data.priority), InPod = tostring(Data.output_fields["k8s.pod.name"])

@@ -31,7 +31,7 @@ the trace id and digests (services/observability.digest), never prompts, answers
 audit trail does not become a second copy of the data (F12). docs/logging-standard.md lists the events and what each
 may hold.
 
-    python -m services.audit verify [--tenant foodcart]     # checks every tenant's chain (superuser)
+    python -m services.audit verify [--tenant foodcart]     # every tenant needs the owner's login, one tenant doesn't
     python -m services.audit tail [--tenant foodcart] [-n 20]
     python -m services.audit whois u-3f9a1c2b4d5e            # the person behind a pseudonym in a trace
 """
@@ -44,6 +44,7 @@ import json
 import sys
 import threading
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import logfire
@@ -166,6 +167,7 @@ def record(scope, event: str, detail: dict | None = None, *, thread_id: str | No
 
 
 _COLUMNS = "tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash, key_id"
+_CHAIN = f"SELECT {_COLUMNS} FROM audit_log WHERE tenant = %s ORDER BY seq"  # noqa: S608 (two constants)
 
 
 def _check(rows) -> dict[str, Any]:
@@ -193,7 +195,7 @@ def _check(rows) -> dict[str, Any]:
 
 def verify(scope) -> dict[str, Any]:
     """Recomputes the scope's tenant chain from the first row (runtime role, row-level security)."""
-    rows = db.scoped_rows(scope, f"SELECT {_COLUMNS} FROM audit_log WHERE tenant = %s ORDER BY seq", (scope.tenant,))
+    rows = db.scoped_rows(scope, _CHAIN, (scope.tenant,))
     return {"tenant": scope.tenant} | _check(rows)
 
 
@@ -214,27 +216,33 @@ def _main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tenant")
     parser.add_argument("-n", type=int, default=20)
     args = parser.parse_args(argv)
-    with psycopg.connect(secrets.admin_database_url()) as conn:  # the owner: every tenant (a local operator tool)
+    if args.tenant and args.command != "whois":  # the app's own login is enough: works in the API's pod
+        scope = SimpleNamespace(tenant=args.tenant, role="operator", user="operator")
+        return _show(args, [(args.tenant, db.scoped_rows(scope, _CHAIN, (args.tenant,)))])
+    with psycopg.connect(secrets.admin_database_url()) as conn:  # the owner: every tenant (on the PC only)
         secrets.assume_owner_role(conn)
         if args.command == "whois":
             people = [r for r in conn.execute("SELECT username, tenant, role FROM app_users ORDER BY username")
                       if log_privacy.pseudonym(r[0]) == args.pseudonym]
             print("\n".join(f"{args.pseudonym} is {u}@{t} ({r})" for u, t, r in people) or "No such person, or another LOG_KEY.")
             return 0 if people else 1
-        tenants = [args.tenant] if args.tenant else [r[0] for r in conn.execute(
-            "SELECT DISTINCT tenant FROM audit_log ORDER BY tenant")]
-        failed, checked = False, 0
-        for tenant in tenants:
-            rows = conn.execute(f"SELECT {_COLUMNS} FROM audit_log WHERE tenant = %s ORDER BY seq", (tenant,)).fetchall()
-            checked += len(rows)
-            if args.command == "verify":
-                result = _check(rows)
-                failed |= not result["ok"]
-                state = "ok" if result["ok"] else f"BROKEN at seq {result['first_bad_seq']}: {result['problem']}"
-                print(f"{tenant}: {result['rows']} rows checked, {state}")
-            else:
-                for r in rows[-args.n:]:
-                    print(f"{tenant} #{r[1]} {r[2]:%Y-%m-%d %H:%M:%S} {r[3]} {r[6]} {json.dumps(r[7])[:160]}")
+        tenants = [r[0] for r in conn.execute("SELECT DISTINCT tenant FROM audit_log ORDER BY tenant")]
+        return _show(args, [(tenant, conn.execute(_CHAIN, (tenant,)).fetchall()) for tenant in tenants])
+
+
+def _show(args: argparse.Namespace, chains: list[tuple[str, list[tuple]]]) -> int:
+    """Checks (verify) or prints the end of (tail) each tenant's chain. The exit code: 0 is fine, 1 is not."""
+    failed, checked = False, 0
+    for tenant, rows in chains:
+        checked += len(rows)
+        if args.command == "verify":
+            result = _check(rows)
+            failed |= not result["ok"]
+            state = "ok" if result["ok"] else f"BROKEN at seq {result['first_bad_seq']}: {result['problem']}"
+            print(f"{tenant}: {result['rows']} rows checked, {state}")
+        else:
+            for r in rows[-args.n:]:
+                print(f"{tenant} #{r[1]} {r[2]:%Y-%m-%d %H:%M:%S} {r[3]} {r[6]} {json.dumps(r[7])[:160]}")
     if args.command == "verify" and not checked:
         print("No audit rows found, so nothing was checked.")
         return 1

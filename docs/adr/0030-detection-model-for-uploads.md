@@ -1,6 +1,7 @@
 # ADR 0030: A small local model reads every uploaded chunk for planted instructions
 
-Status: accepted (2026-12-23). Measured with the real model; not yet run on AWS.
+Status: accepted (2026-12-23). Measured with the real model. On AWS since 2026-12-24: a harmless file was
+searchable, two files with instructions to the assistant were held.
 
 ## Context
 
@@ -54,8 +55,8 @@ texts.
 The model alone, on 135 pieces of public software documentation: no false alarm. On 161 pieces of this project's own
 docs, which quote attacks and tell people to run commands: 3.
 
-It takes 0.4 seconds per chunk on four CPU cores, and 1.2 GB of memory once the first upload has loaded it. A document
-of 50 pages takes about half a minute longer.
+It takes 0.4 seconds per chunk on four CPU cores (0.7 on the ARM machine on AWS), and 1.2 GB of memory once the first
+upload has loaded it. A document of 50 pages takes about half a minute longer (on AWS nearly a minute).
 
 ## Why
 

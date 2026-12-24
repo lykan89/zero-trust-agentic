@@ -165,12 +165,23 @@ DENY = ("tool.decision", {"verdict": "deny", "rule": "unnamed_recipient", "tool"
 ALLOW = ("tool.decision", {"verdict": "allow", "rule": "role_tools", "tool": "kb_search"})
 
 
+def shell(rule: str, pod: str, command: str) -> dict:
+    """Falco's own priority for both of its shell rules is Notice."""
+    return {"priority": "Notice", "rule": rule, "output": "a shell",
+            "output_fields": {"k8s.pod.name": pod, "proc.cmdline": command}}
+
+
+# From the AWS session of 2026-12-24: Postgres asks for the system's languages when it makes a new database.
+POSTGRES_FIRST_START = shell("Run shell untrusted", "postgres-0", "sh -c -- locale -a")
+
+
 def test_a_quiet_hour_raises_nothing():
     quiet = audit_rows(("run.start", {}), ALLOW, DENY, ("run.end", {"status": "done"}), ago=12)
     # Nine wrong passwords are below the limit of ten, also when the collector sends each line twice.
     quiet += [("keycloak", {"type": "LOGIN_ERROR", "username": "tom", "ipAddress": "203.0.113.9"}, 3 + n / 10)
               for n in range(9)] * 2
-    quiet += [("opa", {"msg": "Decision Log"}, 3), ("falco", {"priority": "Notice", "rule": "x"}, 3)]
+    quiet += [("opa", {"msg": "Decision Log"}, 3), ("falco", {"priority": "Informational", "rule": "x"}, 3),
+              ("falco", POSTGRES_FIRST_START, 3)]
     with stored(quiet):
         assert {name: kusto(query) for name, query in RULES.items() if kusto(query)} == {}
 
@@ -186,8 +197,9 @@ def test_a_quiet_hour_raises_nothing():
     ("planted-instructions-in-upload", audit_rows(("document.quarantined", {"doc_id": "d1"})), {"Actor": "tom"}),
     ("failed-sign-ins", [("keycloak", {"type": "LOGIN_ERROR", "username": f"user{n}", "ipAddress": "203.0.113.9"}, 3)
                          for n in range(5)], {"Address": "203.0.113.9", "Accounts": 5}),
-    ("runtime-alert", [("falco", {"priority": "Warning", "rule": "Terminal shell in container", "output": "a shell",
-                                  "output_fields": {"k8s.pod.name": "api-1"}}, 3)], {"InPod": "api-1", "Times": 1}),
+    ("runtime-alert", [("falco", shell("Terminal shell in container", "api-1", "sh"), 3)], {"InPod": "api-1"}),
+    ("runtime-alert", [("falco", shell("Run shell untrusted", "postgres-0", "sh -c -- id"), 3)],
+     {"InPod": "postgres-0"}),
 ])
 def test_each_rule_finds_its_attack(rule, rows, expected):
     with stored([*rows, *rows]):   # the collector may send a row twice
