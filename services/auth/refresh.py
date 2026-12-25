@@ -242,3 +242,14 @@ def session_revoked(scope, session_id: str | None) -> str | None:
     if not rows:
         return "unknown"
     return rows[0][0]
+
+
+def may_not_act(ctx) -> str | None:
+    """Why the app may do nothing more in this person's name, else None. Asked before each tool token and when a team
+    lead answers, which can be hours after the person's own token was checked. Signing out, or a sign-in that ran out,
+    is no reason: a request that waits for a team lead outlives both."""
+    if not users.allowed(users.get_user(ctx.user), ctx.tenant, ctx.role):
+        return "the account is closed or has changed"
+    if ctx.session_id and session_revoked(ctx, ctx.session_id) in ("reuse", "account_changed", "kill_switch"):
+        return "the sign-in was ended because someone else may have it, or the account changed"
+    return None

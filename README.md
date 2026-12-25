@@ -470,7 +470,8 @@ The graph has the 11 nodes of the target design: `open_run`, `screen_input`, `su
 - **Durable conversations.** LangGraph checkpoints live in Postgres (`CHECKPOINTER=postgres`, the
   default), so a conversation and a waiting approval survive an API restart. Row-level security on the
   checkpoint tables keeps each thread to its owner; approvals waiting for a team lead are in
-  `approval_queue`, not in the API's memory.
+  `approval_queue`, not in the API's memory. A team lead has 24 hours to answer (`APPROVAL_WAIT_HOURS`); a request
+  whose asker's account has changed since is dropped.
 
 ## Tool gateway, tool tokens and Vault (iteration 5)
 
@@ -493,8 +494,8 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   `uvicorn services.gateway.main:app --port 8510` and `TOOL_GATEWAY_URL=http://localhost:8510/mcp`.
 - **Tool tokens** (services/auth/tool_tokens.py): OAuth 2.0 Token Exchange (RFC 8693). Each tool call gets
   a token with `scope` `tool:<name>` (only a tool your role has), `act` naming the agent, a 60-second
-  lifetime, the access token it came from (so a kill switch reaches it) and, for send_email, the id of
-  the approval grant and the SHA-256 of the approved arguments. Only the API signs tool tokens: the gateway
+  lifetime, the access token it came from (so a kill switch reaches it), the SHA-256 of the call's arguments and, for
+  an approved call, the id of the approval grant. The account is checked again for every token. Only the API signs tool tokens: the gateway
   and the MCP servers can be given the public key alone (`JWT_PUBLIC_KEY_PATH`, as in the Helm chart), and then
   cannot mint a token for any tool, user or tenant.
 - **Approval grants** (services/approval_grants.py, seed/017). When the last approver says yes, the agent writes

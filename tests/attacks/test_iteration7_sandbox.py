@@ -14,7 +14,7 @@ import uuid
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from services import audit, config, policy, sandbox
+from services import approval_grants, audit, config, policy, sandbox
 from services.agent.graph import build_graph
 from services.agent.model import ScriptedChatModel
 from services.auth import tool_tokens
@@ -32,7 +32,8 @@ for p in (".env", ".keys/jwt-ed25519.pem", "/run/secrets", "/var/run/docker.sock
 
 
 def _tool(code: str):
-    r = _post(_tool_token(tool="run_python"), "run_python", {"code": code})
+    digest = approval_grants.args_digest("run_python", {"code": code})  # a token is for one program (B-125)
+    r = _post(_tool_token(tool="run_python", args_sha256=digest), "run_python", {"code": code})
     assert r.status_code == 200, r.text
     return r.json()["result"]["structuredContent"]
 

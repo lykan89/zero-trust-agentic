@@ -12,7 +12,7 @@ from services import config, db
 from services.agent.tools import search_kb
 from services.kb import chunks, embeddings
 from services.kb.index import index_articles
-from tests.helpers import as_tool_server, security_context
+from tests.helpers import as_tool_server, someone, throwaway_accounts
 
 TITLE = "Warehouse operations handbook"
 TOPICS = ["forklift", "loading dock", "pallet racking", "cold room", "shift rota", "inventory count", "dispatch bay"]
@@ -65,7 +65,8 @@ def long_article():
         conn.execute("INSERT INTO kb_articles (id, tenant, space, title, body, visible_to) "
                      "VALUES (%s, %s, 'internal', %s, %s, '{manager}')", (article_id, tenant, TITLE, _handbook()))
     index_articles()
-    yield tenant, article_id
+    with throwaway_accounts(tenant, "manager", "developer"):
+        yield tenant, article_id
     with psycopg.connect(config.DATABASE_URL) as conn:
         conn.execute("DELETE FROM kb_articles WHERE id = %s", (article_id,))
 
@@ -79,7 +80,7 @@ def test_the_end_of_a_long_article_is_found_by_meaning(long_article):
     tenant, article_id = long_article
     assert _chunk_count(article_id) >= 2
     question = "what happens to belongings a driver discovers after a drop-off"   # no keyword in common
-    text, artifact = search_kb(security_context("t", tenant, "manager"), question)
+    text, artifact = search_kb(someone(tenant, "manager"), question)
     found = {a["id"]: a for a in artifact["articles"]}
     assert article_id in found and found[article_id]["similarity"] is not None    # the meaning half found it
     assert found[article_id]["similarity"] >= config.KB_MIN_SIMILARITY
@@ -95,13 +96,13 @@ def test_chunks_follow_the_articles_row_level_security(long_article):
     tenant, article_id = long_article
     sql = "SELECT count(*) FROM kb_article_chunks WHERE article_id = %s"
     n = _chunk_count(article_id)
-    assert db.scoped_rows(security_context("t", tenant, "manager"), sql, (article_id,))[0][0] == n
-    server = as_tool_server(security_context("t", tenant, "manager"), "kb-search")
+    assert db.scoped_rows(someone(tenant, "manager"), sql, (article_id,))[0][0] == n
+    server = as_tool_server(someone(tenant, "manager"), "kb-search")
     assert db.scoped_rows(server, sql, (article_id,), login="kb-search")[0][0] == n
-    assert db.scoped_rows(security_context("t", tenant, "developer"), sql, (article_id,))[0][0] == 0  # not their section
-    assert db.scoped_rows(security_context("t", "foodcart", "manager"), sql, (article_id,))[0][0] == 0  # other tenant
+    assert db.scoped_rows(someone(tenant, "developer"), sql, (article_id,))[0][0] == 0  # not their section
+    assert db.scoped_rows(someone("foodcart", "manager"), sql, (article_id,))[0][0] == 0  # other tenant
     # nor do they lift the article into a developer's search results
-    assert article_id not in search_kb(security_context("t", tenant, "developer"), "lost wallet courier")[0]
+    assert article_id not in search_kb(someone(tenant, "developer"), "lost wallet courier")[0]
 
 
 def test_editing_or_deleting_an_article_drops_its_chunks(long_article):

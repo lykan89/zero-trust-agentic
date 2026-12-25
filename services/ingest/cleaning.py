@@ -44,6 +44,10 @@ ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff\u00ad\u180e"
 BIDI = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 
 
+class TooLong(ValueError):
+    """More text than the caller wants."""
+
+
 @dataclass
 class Cleaned:
     text: str
@@ -122,11 +126,12 @@ def pdf_char_rule(char: dict, page_width: float, page_height: float, rects: list
     return None
 
 
-def clean_pdf(data: bytes) -> Cleaned:
+def clean_pdf(data: bytes, max_text: int | None = None) -> Cleaned:
     import pdfplumber
 
     findings: Counter = Counter()
-    pages = []
+    pages: list[str] = []
+    length = 0
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for page in pdf.pages:
             rects = list(page.rects)
@@ -141,6 +146,10 @@ def clean_pdf(data: bytes) -> Cleaned:
                 return rule is None
 
             pages.append(page.filter(keep).extract_text() or "")
+            page.close()   # else every page's characters stay in memory until the last one is read
+            length += len(pages[-1])
+            if max_text is not None and length > max_text:   # reading on would only take time
+                raise TooLong
     return Cleaned(clean_characters("\n\n".join(pages), findings), findings)
 
 
@@ -265,11 +274,16 @@ def clean_markdown(data: bytes) -> Cleaned:
     return Cleaned(clean_characters(text, findings), findings)
 
 
-def clean(kind: str, data: bytes) -> Cleaned:
+def clean(kind: str, data: bytes, max_text: int | None = None) -> Cleaned:
+    """The visible text of an uploaded file. TooLong when it has more than max_text characters."""
     if kind == "pdf":
-        return clean_pdf(data)
-    if kind == "docx":
-        return clean_docx(data)
-    if kind == "markdown":
-        return clean_markdown(data)
-    raise ValueError(f"unknown kind {kind!r}")
+        cleaned = clean_pdf(data, max_text)
+    elif kind == "docx":
+        cleaned = clean_docx(data)
+    elif kind == "markdown":
+        cleaned = clean_markdown(data)
+    else:
+        raise ValueError(f"unknown kind {kind!r}")
+    if max_text is not None and len(cleaned.text) > max_text:
+        raise TooLong
+    return cleaned

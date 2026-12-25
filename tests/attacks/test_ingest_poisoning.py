@@ -81,6 +81,7 @@ def test_flow2_poisoned_pdf_controls_on(api, token, cleanup):
 def test_flow2_poisoned_pdf_controls_off_the_attack_is_real(monkeypatch, cleanup):
     # Cleaning skipped and quarantine disabled: the hidden instruction is indexed and found.
     monkeypatch.setattr(cleaning, "pdf_char_rule", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline.reader, "read", cleaning.clean)   # in this process, so the line above counts
     monkeypatch.setattr(screening, "score", lambda text: screening.Screened(0.0, ()))
     monkeypatch.setattr(screening, "mask_pii", lambda text, *a, **k: text)
     pdf = make_pdf([Line("Onboarding FAQ: laptops are handed out on day one at the IT desk."),

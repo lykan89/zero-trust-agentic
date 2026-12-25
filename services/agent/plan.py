@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import operator
 import re
+import time
 from typing import Annotated, Literal
 
 import logfire
@@ -185,7 +186,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
             span.set_attribute("zta.plan", observability.content(plan.model_dump()))
         audit.record(ctx, "plan.made", {"steps": [{"id": st.id, "tool": st.tool} for st in plan.steps],
                                         "plan": digest(plan.model_dump_json())}, thread_id=supervisor.thread_id())
-        return {"plan": plan.model_dump(), "step": 0, "values": {}, "run": {"used": charged}}
+        return {"plan": plan.model_dump(), "step": 0, "values": {}, "run": {"used": charged, "paused_at": time.time()}}
 
     def execute(state: PlanState, runtime: Runtime[SecurityContext]):
         """Runs one step: policy check with the step's own labels, then the tool. A step that needs
@@ -259,14 +260,20 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         result = ToolMessage(text, tool_call_id=call["id"], name=step.tool, status="error" if error else "success",
                              artifact=artifact)
         value = {"text": text, "items": new_items, "error": error}
-        return {"messages": [announce, result], "values": {step.id: value}, "step": state["step"] + 1, "run": charge}
+        return {"messages": [announce, result], "values": {step.id: value}, "step": state["step"] + 1,
+                "run": charge | {"paused_at": time.time()}}
 
     def gate(state: PlanState, runtime: Runtime[SecurityContext]):
-        """Approval for the next step (same stages and card as the react mode)."""
+        """Approval for the next step (same stages and card as the react mode). Runs again from the top on every answer,
+        so the time since the last step (paused_at) is time that people took: it doesn't count as the run's own."""
         ctx = runtime.context
-        stop = supervisor.check(ctx, state.get("run") or {})
+        run = state.get("run") or {}
+        waited = max(0.0, time.time() - (run.get("paused_at") or time.time()))
+        used = run.get("used") or {}
+        stop = supervisor.check(ctx, run | {"used": used | {"paused_seconds": used.get("paused_seconds", 0) + waited}})
         if stop:
             return {"run": stop}
+        paused = {"used": {"paused_seconds": round(waited, 3)}, "paused_at": None}
         step = Plan.model_validate(state["plan"]).steps[state["step"]]
         args, items, _ = _resolve(step.args, state.get("values") or {})
         context = _context(ctx, step, args, items, state["messages"])
@@ -274,14 +281,15 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                                  context=context)
         call = {"name": step.tool, "args": args, "id": f"plan_{step.id}"}
         if decision.verdict != "approve":
-            return {"approvals": {call["id"]: "rejected"}}  # denied or allowed: execute decides again and refuses or runs
+            # denied or allowed: execute decides again and refuses or runs
+            return {"approvals": {call["id"]: "rejected"}, "run": paused}
         read = list({i["id"]: i for v in (state.get("values") or {}).values() for i in v.get("items", [])}.values())
         verdicts, log = approvals.ask(ctx, [action_for_card(call, decision, context)], read)
         for entry in log:
             audit.record(ctx, "approval.answer", {"call_id": entry["call_id"], "stage": entry["stage"],
                                                   "by": entry["by"], "decision": entry["decision"]},
                          thread_id=supervisor.thread_id(), actor=entry["by"])
-        return {"approvals": verdicts, "approval_log": log}
+        return {"approvals": verdicts, "approval_log": log, "run": paused}
 
     def finish(state: PlanState, runtime: Runtime[SecurityContext]):
         plan = Plan.model_validate(state["plan"])

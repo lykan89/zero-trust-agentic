@@ -1,17 +1,19 @@
 """Small helpers shared by test files (fixtures live in conftest.py)."""
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
-from services import db, policy
+from services import config, db, policy
 from services.auth.models import SecurityContext
 from services.mcp_servers.common import ToolCaller
 
@@ -36,6 +38,26 @@ def security_context(user="alice", tenant="foodcart", role="developer") -> Secur
     """What the API edge builds from a verified token."""
     return SecurityContext(user=user, tenant=tenant, role=role, display_name=user.title(), token_id=uuid.uuid4(),
                            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+
+
+def someone(tenant: str, role: str) -> SecurityContext:
+    """The person with this role in the tenant: a demo user, or one that throwaway_accounts() made."""
+    return security_context(USER_FOR.get((tenant, role), f"{role}-{tenant}"), tenant, role)
+
+
+@contextmanager
+def throwaway_accounts(tenant: str, *roles: str) -> Iterator[None]:
+    """One account per role in a made-up tenant, removed afterwards. Only people in the directory get tool tokens."""
+    names = [f"{role}-{tenant}" for role in roles]
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        for name, role in zip(names, roles, strict=True):
+            conn.execute("INSERT INTO app_users (username, tenant, role, display_name) VALUES (%s, %s, %s, %s)",
+                         (name, tenant, role, name))
+    try:
+        yield
+    finally:
+        with psycopg.connect(config.DATABASE_URL) as conn:
+            conn.execute("DELETE FROM app_users WHERE username = ANY(%s)", (names,))
 
 
 def as_tool_server(ctx: SecurityContext, server: str) -> ToolCaller:

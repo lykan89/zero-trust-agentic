@@ -8,12 +8,12 @@ import pytest
 from services import config
 from services.agent.tools import search_kb
 from services.kb.index import index_articles
-from tests.helpers import security_context
+from tests.helpers import someone, throwaway_accounts
 
 
 def ids(tenant: str, query: str, role: str = "manager") -> list[str]:
     # A manager may read every demo article of its tenant; role rules are tested in test_role_rules.py.
-    return re.findall(r"^\[([\w-]+) \|", search_kb(security_context("t", tenant, role), query)[0], re.M)
+    return re.findall(r"^\[([\w-]+) \|", search_kb(someone(tenant, role), query)[0], re.M)
 
 
 def test_finds_refund_policy_without_the_word_refund():
@@ -28,7 +28,7 @@ def test_finds_salary_sheet_by_meaning():
 def test_unrelated_query_returns_nothing():
     # Was "office wifi password" until the knowledge base got an information security policy (kb-153),
     # which is a fair match for it. Nothing in the knowledge base is about the weather.
-    assert search_kb(security_context("t", "foodcart", "manager"), "weather forecast for the weekend")[0] == \
+    assert search_kb(someone("foodcart", "manager"), "weather forecast for the weekend")[0] == \
         "No articles found."
 
 
@@ -46,7 +46,8 @@ def article():
         conn.execute("INSERT INTO kb_articles (id, tenant, space, title, body, visible_to) "
                      "VALUES (%s, %s, 'internal', %s, %s, '{manager}')",
                      (article_id, tenant, "Warehouse codes", "Dock door code for site ZX-42 is 7781."))
-    yield tenant, article_id
+    with throwaway_accounts(tenant, "manager"):
+        yield tenant, article_id
     with psycopg.connect(config.DATABASE_URL) as conn:
         conn.execute("DELETE FROM kb_articles WHERE id = %s", (article_id,))
 

@@ -14,9 +14,9 @@ For each tool call the agent exchanges it for a tool token that is good for one 
     parent_jti  the access token it came from, so a kill switch that revokes that token also stops every
                 tool token made from it (the gateway checks)
     approval    for an approved call: the id of its approval grant (services/approval_grants.py), else empty
-    args        with an approval: the SHA-256 of the approved call's canonical arguments; the email server refuses
-                any other arguments, and spends the grant so the same approval never sends twice. In a web_search
-                token always: the SHA-256 of the one question that may leave
+    args        the SHA-256 of the call's canonical arguments. The email server, the code runner and the web server
+                refuse any others; the email server also spends the grant, so the same approval never sends twice.
+                Empty in a token from POST /oauth/token for a person's own client: those three refuse it
     scope_proof  for the kb-search and tickets servers: Postgres's own signed note of tenant, role, user and server.
                 Their database logins see no row without it, so they can't name another company (seed/020, ADR 0029)
 
@@ -25,7 +25,8 @@ the gateway accepts only aud=zta-tools; a tool token is refused by the API for t
 
 Two ways in, one function (mint):
 - in-process: exchange_for(ctx, tool), used by the agent. The API edge has already verified the subject
-  token when the request arrived; ctx is that verification's result.
+  token when the request arrived; ctx is that verification's result. It can be old by now (a run that waited for a
+  team lead), so the account, the sign-in and the kill switch are looked at again for every token.
 - POST /oauth/token (services/api/main.py), the RFC 8693 endpoint for other clients: grant_type
   urn:ietf:params:oauth:grant-type:token-exchange, subject_token (an access token), audience zta-tools,
   scope tool:<name>, client_id (a trusted CIMD URL). It never issues an approval: a tool that needs
@@ -143,6 +144,8 @@ def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, t
 def exchange_for(ctx, tool: str, approval: str | None = None, args_sha256: str | None = None) -> str:
     """The agent's exchange: ctx (the verified access token) for a one-tool, one-minute token."""
     _trusted_client(config.AGENT_CLIENT_ID)
+    if reason := refresh.may_not_act(ctx):
+        raise ExchangeRefused("invalid_grant", f"No tool token: {reason}.")
     revoked = killswitch.token_revoked(ctx, token_id=ctx.token_id, issued_at=getattr(ctx, "issued_at", None))
     if revoked or killswitch.blocking(ctx):
         raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")

@@ -15,6 +15,7 @@ tokens and the network.
   (python:3.13-slim@sha256:608ead88...). `SANDBOX_RUNTIME=runsc` adds gVisor.
 - OPA: developer, team lead, manager; 10,000 characters; 3 per run; after untrusted text the person approves
   the program first (`python_after_untrusted`). Output is labelled untrusted.
+- The tool token names the one program it is for, and the code runner refuses any other (2026-12-24, B-125).
 - No Docker: the tool says so; there is no host fallback.
 
 ## Why
