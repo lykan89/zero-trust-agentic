@@ -77,6 +77,9 @@ on and fail with it off.
 - test_architecture_review.py: F27-F31, the 2026-12-22 architecture review. OPA refuses writes and logs decisions
   without their contents; nothing survives a sandbox run and each person has their own Lambda environment; the AWS
   roles trust this repository's ids, and the pull request role cannot read a secret; one exact sign-in return address.
+- test_security_audit.py: B-125 to B-130, the 2026-12-24 outside audit. A token for one program runs no other; no token
+  for an account that changed; a request for a team lead ends in time and survives a failed run, but counts once; small
+  files that unpack to gigabytes are refused without harm to the API.
 - test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
   errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
   in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.

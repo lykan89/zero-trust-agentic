@@ -50,7 +50,10 @@ gateway and the agent unable to change what the person approved.
 
 ## Consequences
 
-- An approval card that is approved but whose email then fails is not reusable: the person approves again.
+- An approval card that is approved but whose email then fails is not reusable: the person approves again. Only when the
+  run failed before it took a team lead's answer in does the request go back into the queue (B-128).
+- A team lead has 24 hours to answer. A role change, a closed account or a stolen sign-in ends the request before that;
+  signing out does not (2026-12-24, B-126, B-127).
 - Audit writes cost one Vault call per row in the cloud (batch HMAC on verify).
 - Rows written before seed/018 are kept, unchecked, in `audit_log_unkeyed`.
 

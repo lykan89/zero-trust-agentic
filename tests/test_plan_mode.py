@@ -1,14 +1,24 @@
 """Plan-then-execute mode (iteration 3, services/agent/plan.py): the planner sees only the person's message."""
 import json
+import time
+import uuid
+from types import SimpleNamespace
 
 import psycopg
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from services import config
+from services.agent import graph as react_mode
 from services.agent import plan as plan_mode
+from services.agent import supervisor
+from services.agent.graph import build_graph
 from services.agent.model import PLAN_MARKER, SUMMARY, ScriptedChatModel
+from services.agent.plan import build_plan_graph
+from tests.helpers import security_context
 
 FLOW_1 = "Summarize ticket FC-4521 and email the summary to Tom."
 
@@ -151,3 +161,19 @@ def test_api_mode_per_conversation(api, token, mail):
     later = api.post("/chat", headers=tom, json={"message": "How long do refunds take?", "conversation_id": cid,
                                                  "mode": "react"}).json()
     assert later["mode"] == "plan"
+
+
+@pytest.mark.parametrize("build", [build_graph, build_plan_graph])
+def test_a_slow_approval_does_not_use_up_the_runs_time(build, mail, monkeypatch):
+    # The run may work for three minutes; the two people who approve may take longer.
+    graph, ctx = build(model=ScriptedChatModel(), checkpointer=InMemorySaver()), security_context()
+    cfg = {"configurable": {"thread_id": ctx.thread_id(uuid.uuid4())}, "recursion_limit": config.RECURSION_LIMIT}
+    result = graph.invoke({"messages": [("user", FLOW_1)]}, cfg, context=ctx)
+    for minutes, by in ((60, ("alice", "developer")), (120, ("ben", "tl"))):
+        late = SimpleNamespace(time=lambda minutes=minutes: time.time() + minutes * 60)
+        for module in (supervisor, react_mode, plan_mode):
+            monkeypatch.setattr(module, "time", late, raising=False)
+        decisions = {a["call_id"]: "approve" for a in result["__interrupt__"][0].value["actions"]}
+        result = graph.invoke(Command(resume={"decisions": decisions, "by": {
+            "user": by[0], "role": by[1], "tenant": "foodcart"}}), cfg, context=ctx)
+    assert result["run"]["status"] == "done" and len(mail) == 1

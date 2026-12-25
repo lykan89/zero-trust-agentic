@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-23 (nightly red team, kill-switch and Burp Suite guides). Done items are ticked and struck out.
+Updated 2026-12-24 (outside source-code audit). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -23,17 +23,19 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   (F20 to F26, ADRs 0022 and 0023; `infrastructure` stays unmarked, decided 2026-12-22). 2026-12-22: the
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
-  cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029).
+  cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
+  outside source-code audit, its first two steps (B-122 to B-132, docs/security-audit-2026-12-24.md).
 - **NEXT STEP** (proposed, not decided): make the migrations and the knowledge base indexer work without a database
   superuser, so that the database can move to Amazon RDS before real data goes in. The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
 - Faults open: none. Password spraying from one address is slowed down on AWS by the firewall, not locally (xfail test).
   Open findings of the outside audit: docs/security-audit-2026-12-24.md. Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-23, cloud container, with the F35 and F36 fixes; Docker services up, Vault on, Keycloak,
-  sandbox image, real embedding model): 1118 tests: 1101 passed, 2 failed (both fixed and passed when run again, see
-  B-81), 1 expected failure (password spraying per address), 14 skipped (most need helm; the chart tests passed in a run
-  of their own). Signed manifest: OK. Policy rules unchanged since the 65 policy unit tests passed.
+- Last full test run (2026-12-24, cloud container, with the fixes B-122 to B-132; Docker services up, Vault on, Keycloak,
+  sandbox image, real embedding model): 1354 tests: 1329 passed, 18 failed (fixed and passed when run again: 14 were
+  older tests, see B-126, and 4 came from a test database that held rows written with another audit key), 1 expected
+  failure (password spraying per address), 6 skipped (release key, deepeval, detection model, shellcheck and gitleaks
+  were not there). Signed manifest: OK. Policy unit tests: 65 of 65 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
 

@@ -67,6 +67,7 @@ observability.setup("zta-api")
 
 import json  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
 from typing import Annotated, Literal  # noqa: E402
 from urllib.parse import parse_qs  # noqa: E402
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5  # noqa: E402
@@ -473,6 +474,20 @@ def _approval_id(thread_id: str, approval: dict) -> str:
     return str(uuid5(NAMESPACE_URL, f"zta:{thread_id}:{approval['stage']}:{calls}"))
 
 
+def _enqueue(requester: SecurityContext, conversation_id: UUID | str, mode: str, approval: dict,
+             created_at: datetime | None = None) -> str:
+    """Puts an approval where a second approver finds it. Returns its id."""
+    thread_id = requester.thread_id(conversation_id)
+    approval_id = _approval_id(thread_id, approval)
+    db.scoped_rows(requester, "INSERT INTO approval_queue (approval_id, tenant, thread_id, conversation_id, mode, "
+                              "requester, stage, approval, created_at) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, "
+                              "%s::jsonb, coalesce(%s::timestamptz, now())) "
+                              "ON CONFLICT (approval_id) DO NOTHING RETURNING approval_id",
+                   (approval_id, requester.tenant, thread_id, str(conversation_id), mode, requester.model_dump_json(),
+                    approval["stage"], json.dumps(approval, default=str), created_at))
+    return approval_id
+
+
 def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message: str):
     """Runs (or resumes) the conversation's graph until it ends, stops or pauses for an approval."""
     g = GRAPHS[mode]
@@ -531,12 +546,7 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
                 return {"status": "approval_required", "approval": approval, "answer": None, "trace": trace,
                         "conversation_id": str(conversation_id)} | extra
             # Waiting for someone else (a team lead): queue it where they can find it (Postgres, iteration 4).
-            approval_id = _approval_id(thread_id, approval)
-            db.scoped_rows(ctx, "INSERT INTO approval_queue (approval_id, tenant, thread_id, conversation_id, mode, "
-                                "requester, stage, approval) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s::jsonb) "
-                                "ON CONFLICT (approval_id) DO NOTHING RETURNING approval_id",
-                           (approval_id, ctx.tenant, thread_id, str(conversation_id), mode,
-                            ctx.model_dump_json(), approval["stage"], json.dumps(approval, default=str)))
+            approval_id = _enqueue(ctx, conversation_id, mode, approval)
             logfire.info("approval {approval_id} waits for a {stage}", approval_id=approval_id,
                          stage=approval["stage"], requested_by=ctx.user)
             return {"status": "waiting_for_approver", "approval": approval | {"approval_id": approval_id},
@@ -566,11 +576,17 @@ def chat(req: ChatRequest, ctx: Context):
     conversation_id = req.conversation_id or uuid4()
     _refuse_if_stopped(ctx, conversation_id)
     mode = _mode_of(ctx, conversation_id, req.mode)
+    # A new message now would leave the paused tool calls without results: they are answered first.
     if (approval := _pending(GRAPHS[mode], _config(ctx, conversation_id))) is not None:
-        # A new message now would leave the paused tool calls without results: answer them first.
-        return JSONResponse(status_code=409, content={
-            "error": "This conversation is waiting for an approval. It must be answered first.",
-            "approval": approval, "conversation_id": str(conversation_id), "mode": mode})
+        if not _over(ctx, conversation_id, mode, approval):
+            return JSONResponse(status_code=409, content={
+                "error": "This conversation is waiting for an approval. It must be answered first.",
+                "approval": approval, "conversation_id": str(conversation_id), "mode": mode})
+        # Nobody answered in time: the paused run ends with a no, given by no person.
+        ended = _run(ctx, conversation_id, mode, Command(resume={
+            "decisions": {}, "by": {"user": "nobody", "role": "", "tenant": ""}}), "[approval] no answer in time")
+        if isinstance(ended, JSONResponse) or ended["status"] not in ("done", "stopped"):
+            return ended
     return _run(ctx, conversation_id, mode, {"messages": [HumanMessage(req.message)]}, req.message)
 
 
@@ -597,16 +613,41 @@ def approve(req: ApprovalRequest, ctx: Context):
 
 
 def _queued(ctx: SecurityContext, approval_id: str | None = None) -> list[dict]:
-    """Approvals waiting in the caller's tenant (row-level security), oldest first."""
-    sql = ("SELECT approval_id, thread_id, conversation_id, mode, requester, approval FROM approval_queue "
-           "WHERE tenant = %s")
-    params: list = [ctx.tenant]
+    """Approvals waiting in the caller's tenant (row-level security), oldest first. After APPROVAL_WAIT_HOURS a request
+    no longer counts."""
+    sql = ("SELECT approval_id, conversation_id, mode, requester, approval, created_at FROM approval_queue "
+           "WHERE tenant = %s AND created_at > now() - make_interval(hours => %s)")
+    params: list = [ctx.tenant, settings.APPROVAL_WAIT_HOURS]
     if approval_id:
         sql += " AND approval_id = %s"
         params.append(approval_id)
     rows = db.scoped_rows(ctx, sql + " ORDER BY created_at", tuple(params))
-    return [{"approval_id": str(r[0]), "thread_id": r[1], "conversation_id": str(r[2]), "mode": r[3],
-             "requester": SecurityContext.model_validate(r[4]), "approval": r[5]} for r in rows]
+    return [{"approval_id": str(r[0]), "conversation_id": str(r[1]), "mode": r[2],
+             "requester": SecurityContext.model_validate(r[3]), "approval": r[4], "created_at": r[5]} for r in rows]
+
+
+LAST_ANSWER = timedelta(minutes=10)   # far longer than a run may take: see _over
+
+
+def _over(ctx: SecurityContext, conversation_id: UUID, mode: str, approval: dict) -> bool:
+    """Can nobody answer this paused run any more? Then it has left the queue and the time to answer is over. Both: an
+    approval leaves the queue as soon as someone answers it, while the run is still going on. An answer in the last
+    minute gets LAST_ANSWER to be carried out."""
+    if approval["stage"] == "requester" or _queued(ctx, _approval_id(ctx.thread_id(conversation_id), approval)):
+        return False
+    paused_at = GRAPHS[mode].get_state(_config(ctx, conversation_id)).created_at
+    return (paused_at is not None and datetime.now(timezone.utc) - datetime.fromisoformat(paused_at)
+            >= timedelta(hours=settings.APPROVAL_WAIT_HOURS) + LAST_ANSWER)
+
+
+def _put_back(item: dict) -> None:
+    """Back into the queue, as old as it was, when the run failed before it took the approver's answer. A run that got
+    past it does not wait for this approval any more, so an answer counts once."""
+    waiting = _pending(GRAPHS[item["mode"]], _config(item["requester"], item["conversation_id"]))
+    if waiting is None:
+        return
+    if _approval_id(item["requester"].thread_id(item["conversation_id"]), waiting) == item["approval_id"]:
+        _enqueue(item["requester"], item["conversation_id"], item["mode"], waiting, item["created_at"])
 
 
 def _may_answer(ctx: SecurityContext, item: dict) -> bool:
@@ -640,11 +681,20 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: Context):
                           (str(approval_id),)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No approval with that id is waiting for you")
     requester: SecurityContext = item["requester"]
+    if reason := refresh.may_not_act(requester):
+        logfire.warn("approval {approval_id} refused: {reason}", approval_id=str(approval_id), reason=reason,
+                     requested_by=requester.user)
+        audit.record(requester, "approval.refused", {"approval_id": str(approval_id), "reason": reason},
+                     thread_id=requester.thread_id(item["conversation_id"]), actor=ctx.user, required=False)
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This request no longer counts: {reason}. Nothing was done.")
     logfire.info("approval {approval_id} answered by {user} ({role})", approval_id=str(approval_id),
                  user=ctx.user, role=ctx.role, requested_by=requester.user)
     answer = {"decisions": req.decisions, "by": {"user": ctx.user, "role": ctx.role, "tenant": ctx.tenant}}
-    result = _run(requester, UUID(item["conversation_id"]), item["mode"], Command(resume=answer),
-                  f"[approval by {ctx.user}] " + ", ".join(f"{k}={v}" for k, v in req.decisions.items()))
+    try:
+        result = _run(requester, UUID(item["conversation_id"]), item["mode"], Command(resume=answer),
+                      f"[approval by {ctx.user}] " + ", ".join(f"{k}={v}" for k, v in req.decisions.items()))
+    finally:
+        _put_back(item)
     if isinstance(result, JSONResponse):
         return result
     # The approver sees the outcome, not the requester's conversation.
@@ -737,12 +787,15 @@ def conversation(conversation_id: UUID, ctx: Context):
     mode = _mode_of(ctx, conversation_id)
     config = _config(ctx, conversation_id)
     state = GRAPHS[mode].get_state(config).values
+    pending = _pending(GRAPHS[mode], config)
+    over = pending is not None and _over(ctx, conversation_id, mode, pending)
     return {
         "conversation_id": str(conversation_id),
         "user": ctx.user,
         "tenant": ctx.tenant,
         "mode": mode,
-        "pending_approval": _pending(GRAPHS[mode], config),
+        "pending_approval": None if over else pending,
+        "approval_over": over,   # it waited for someone else, and nobody answered in time
         "approval_log": state.get("approval_log", []),
         "run": {k: v for k, v in (state.get("run") or {}).items() if k in ("status", "end_reason", "limits", "used")},
         "messages": [{"role": m.type, "content": str(m.content)} for m in state.get("messages", [])

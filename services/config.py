@@ -246,6 +246,8 @@ class Settings(BaseSettings):
     AUDIT_STDOUT: OnOff = "off"        # print each stored row as a line of JSON, for a log collector (the cloud)
     # An approval is good for one send of exactly the approved arguments, within this many seconds.
     APPROVAL_GRANT_TTL_SECONDS: int = Field(600, ge=30, le=86400)
+    # A request that waits for a team lead is over after this many hours: nobody can approve it any more.
+    APPROVAL_WAIT_HOURS: int = Field(24, ge=1, le=720)
 
     # Redis: the semantic answer cache. Empty REDIS_URL: no cache. Set but unreachable: the cache is skipped
     # (a cache miss is always safe). Sign-in lockout (F14) is Keycloak's brute-force detection, not Redis.
@@ -507,6 +509,7 @@ AUDIT_KEY: str = settings.AUDIT_KEY
 AUDIT_KEY_PATH: str = settings.AUDIT_KEY_PATH
 AUDIT_STDOUT: bool = settings.AUDIT_STDOUT == "on"
 APPROVAL_GRANT_TTL_SECONDS: int = settings.APPROVAL_GRANT_TTL_SECONDS
+APPROVAL_WAIT_HOURS: int = settings.APPROVAL_WAIT_HOURS
 DB_OWNER_ROLE: str = settings.DB_OWNER_ROLE
 REDIS_URL: str = settings.REDIS_URL
 SEMANTIC_CACHE: bool = settings.SEMANTIC_CACHE == "on"

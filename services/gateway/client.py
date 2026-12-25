@@ -4,8 +4,8 @@
 
 For every call it:
 1. exchanges the user's verified access token (ctx) for a tool token good for this one tool for one minute
-   (services/auth/tool_tokens.py, RFC 8693); for an approved call the token also carries its approval grant and
-   the digest of the approved arguments (services/approval_grants.py);
+   (services/auth/tool_tokens.py, RFC 8693). The token also carries the digest of the call's arguments and, for an
+   approved call, its approval grant (services/approval_grants.py);
 2. sends one stateless MCP 2026-07-28 request: no initialize, no session; the protocol version, client
    capabilities and client info ride in the request's _meta, and the Mcp-Method / Mcp-Name headers repeat
    the method and the tool's name so the gateway can decide on them;
@@ -108,12 +108,10 @@ def call_tool(ctx, name: str, arguments: dict[str, Any], approval: str | None = 
     """Runs one tool through the gateway for the person in ctx. Returns its structured result. approval: the id of
     the tool call the graph approved; the token then carries that call's approval grant for exactly these arguments
     (services/approval_grants.py), or no token is made."""
-    grant = digest = None
-    if approval:
-        digest = approval_grants.args_digest(name, arguments)
-        grant = approved_grant(ctx, name, arguments, approval)
+    grant = approved_grant(ctx, name, arguments, approval) if approval else None
     try:
-        token = tool_tokens.exchange_for(ctx, name, approval=grant, args_sha256=digest)
+        token = tool_tokens.exchange_for(ctx, name, approval=grant,
+                                         args_sha256=approval_grants.args_digest(name, arguments))
     except tool_tokens.ExchangeRefused as exc:
         raise ToolCallFailed(f"Refused: {exc.description}") from exc
     return call_with_token(token, name, arguments)

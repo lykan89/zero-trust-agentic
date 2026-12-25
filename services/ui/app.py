@@ -563,6 +563,11 @@ def refresh_conversation(conversation_id: str) -> None:
         st.toast("Still waiting.", icon=":material/hourglass_top:")
         return
     st.session_state.pending.pop(conversation_id, None)
+    if data.get("approval_over"):
+        st.session_state.history.setdefault(conversation_id, []).append(
+            {"role": "assistant", "content": "_Nobody approved it in time, so it was not done. Ask again if you still "
+                                             "need it._", "trace": []})
+        st.rerun()
     last = data["messages"][-1] if data["messages"] else None
     if last and last["role"] == "ai":
         who = " and ".join(f"{e['by']} {'approved' if e['decision'] == 'approve' else 'rejected'}"
@@ -593,7 +598,8 @@ def approvals_for_me() -> None:
                     sent = res.json().get("sent") or []
                     st.session_state.flash_ok = ("Sent: " + "; ".join(sent)) if sent else "Answered; nothing was sent."
                 else:
-                    st.session_state.flash_ok = f"Could not answer it: HTTP {res.status_code}"
+                    why = res.json().get("detail") if res.status_code == 409 else f"HTTP {res.status_code}"
+                    st.session_state.flash_ok = f"Could not answer it: {why}"
                 st.rerun()
 
             decision_buttons(item["actions"], choices, item["approval_id"], on_answer)

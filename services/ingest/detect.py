@@ -6,6 +6,10 @@ or a macro-enabled .docm called .docx is refused. The original file name is neve
 document is stored under its UUID) and is cut to a plain title for display.
 
 No python-magic: libmagic is awkward on Windows, and three formats need three small checks.
+
+This runs before anyone checked whether the person may upload, so it unpacks next to nothing: the sizes a zip claims
+are added up first, and of its one part that is read here only the first MAX_TYPES bytes are unpacked, whatever its
+header claims. The claims can be lies; reader.py is what holds when the whole file is read.
 """
 from __future__ import annotations
 
@@ -13,6 +17,8 @@ import io
 import re
 import zipfile
 
+MAX_UNPACKED = 200 * 1024 * 1024   # a zip whose parts claim more is refused
+MAX_TYPES = 1024 * 1024            # [Content_Types].xml: a few kB in a real document
 EXTENSIONS = {".pdf": "pdf", ".docx": "docx", ".md": "markdown", ".markdown": "markdown"}
 
 
@@ -44,11 +50,15 @@ def sniff(data: bytes) -> str:
                 names = set(z.namelist())
                 if "word/document.xml" not in names or "[Content_Types].xml" not in names:
                     raise Refused("upload_kind", "This zip file is not a Word document.")
-                types = z.read("[Content_Types].xml").decode("utf-8", "replace")
+                if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:   # zip bomb
+                    raise Refused("upload_size", f"The document expands to more than {MAX_UNPACKED // 1024 ** 2} MB.")
+                with z.open("[Content_Types].xml") as part:
+                    head = part.read(MAX_TYPES + 1)
+                if len(head) > MAX_TYPES:
+                    raise Refused("upload_size", "The document's list of parts is too long for a Word document.")
+                types = head.decode("utf-8", "replace")
                 if "macroEnabled" in types or any(n.lower().endswith("vbaproject.bin") for n in names):
                     raise Refused("upload_macro", "Macro-enabled Word files are not accepted.")
-                if sum(i.file_size for i in z.infolist()) > 200 * 1024 * 1024:
-                    raise Refused("upload_size", "The document expands to more than 200 MB.")  # zip bomb
         except zipfile.BadZipFile as exc:
             raise Refused("upload_kind", "The file is a damaged zip archive.") from exc
         return "docx"

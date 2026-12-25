@@ -32,7 +32,7 @@ Each of these has an audit event, with time (UTC), actor, organisation, result a
 | A signed-in person asks for something their role may not do | `access.refused` |
 | A chat turn starts and ends | `run.start`, `run.end` |
 | Every tool call: the rule engine's verdict, the gateway's verdict, the outcome | `tool.decision`, `gateway.decision`, `tool.result` |
-| An approval is asked for and answered | `approval.requested`, `approval.answer` |
+| An approval is asked for, answered, or refused because the asker's account or sign-in changed | `approval.requested`, `approval.answer`, `approval.refused` |
 | The kill switch is pressed or lifted | `kill.pressed`, `kill.lifted` |
 | A document is added, refused, held back, released or deleted | `document.*`, `ingest.restored`, `ingest.discarded` |
 | Somebody reads the audit log or the texts held back | `audit.read`, `quarantine.read` |

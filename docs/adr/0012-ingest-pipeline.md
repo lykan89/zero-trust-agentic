@@ -10,7 +10,10 @@ file in comments, any file in zero-width or tag characters.
 ## Decision
 
 - `POST /documents` (OPA rule `upload`: role per section, kinds pdf/docx/markdown, 20 MB). Sniff the real
-  type (HTML/SVG/XML refused, macros refused, zip-bomb guard).
+  type (HTML/SVG/XML refused, macros refused).
+- The file is read in a process of its own: 60 seconds, 1 GB of memory (Linux only), one file at a time, none of the
+  app's settings (services/ingest/reader.py; 2026-12-24, B-129, B-130). A file's own word about its size proves nothing,
+  and a limit inside the API's process could not stop a library that is busy unpacking.
 - Cleaning drops hidden PDF text (colour vs background, size, position), hidden DOCX runs, comments and
   hidden HTML in Markdown, after NFKC; strips zero-width, bidi, tag and control characters. Counts are findings.
 - At most 500,000 characters of text, about 200 pages: every check below reads all of it, and the upload page waits

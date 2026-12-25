@@ -7,6 +7,7 @@
       3. the raw file is kept under UPLOAD_DIR/raw/<tenant>/<doc_id>, never under its own name (once step 8 worked).
       4. cleaning.py: hidden text, tiny text, off-page text, HTML comments and hidden elements, zero-width,
          bidi and tag characters are removed; NFKC normalisation. Each removal is counted (ingest_findings).
+         It runs in a process of its own with a time limit and a memory limit (reader.py).
          More than MAX_TEXT characters are refused: the checks below read every one of them.
       5. screening.py: PII of the masked types becomes <TYPE> before anything is embedded.
       6. chunking.py: about 260-word chunks, 40 words of overlap, id = uuid5(tenant, doc_id, ordinal).
@@ -39,7 +40,7 @@ import logfire
 from services import audit, config, db, policy
 from services.kb import embeddings
 
-from . import chunking, cleaning, detect, detector, screening
+from . import chunking, cleaning, detect, detector, reader, screening
 
 # About 200 pages, or 360 chunks: three to four minutes with the detection model. The upload page waits for five.
 MAX_TEXT = 500_000
@@ -134,10 +135,14 @@ def reingest(ctx, doc_id: str) -> Result:
 
 def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, sha256: str, tier: str,
              threshold: float, new: bool = False) -> Result:
-    cleaned = cleaning.clean(kind, data)
-    if len(cleaned.text) > MAX_TEXT:
+    try:
+        cleaned = reader.read(kind, data, MAX_TEXT)
+    except cleaning.TooLong as exc:
         raise IngestRefused("upload_length", f"The text is longer than {MAX_TEXT:,} characters (about 200 pages). "
-                                             "Upload it in parts.", 413)
+                                             "Upload it in parts.", 413) from exc
+    except reader.ReadRefused as exc:
+        logfire.warn("upload not read: {rule} ({error})", rule=exc.rule, error=exc.log or exc.rule, size=len(data))
+        raise IngestRefused(exc.rule, str(exc), exc.status) from exc
     findings: Counter = cleaned.findings
     text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
     chunks = chunking.split(text, ctx.tenant, doc_id)
