@@ -24,7 +24,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   architecture review's first five topics (F27 to F31, ADR 0024), the logging review (F32, ADR 0025,
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
-  outside source-code audit, its first two steps (B-122 to B-132, docs/security-audit-2026-12-24.md).
+  outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP** (proposed, not decided): make the migrations and the knowledge base indexer work without a database
   superuser, so that the database can move to Amazon RDS before real data goes in. The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.

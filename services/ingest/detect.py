@@ -52,6 +52,9 @@ def sniff(data: bytes) -> str:
                     raise Refused("upload_kind", "This zip file is not a Word document.")
                 if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:   # zip bomb
                     raise Refused("upload_size", f"The document expands to more than {MAX_UNPACKED // 1024 ** 2} MB.")
+                if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
+                    # Word uses nothing else, and older Python versions unpack bzip2 and LZMA without any limit
+                    raise Refused("upload_kind", "The file is packed in a way that Word doesn't use.")
                 with z.open("[Content_Types].xml") as part:
                     head = part.read(MAX_TYPES + 1)
                 if len(head) > MAX_TYPES:
@@ -59,7 +62,9 @@ def sniff(data: bytes) -> str:
                 types = head.decode("utf-8", "replace")
                 if "macroEnabled" in types or any(n.lower().endswith("vbaproject.bin") for n in names):
                     raise Refused("upload_macro", "Macro-enabled Word files are not accepted.")
-        except zipfile.BadZipFile as exc:
+        except Refused:
+            raise
+        except Exception as exc:  # noqa: BLE001 - damaged, locked or strange: zipfile raises many kinds of errors
             raise Refused("upload_kind", "The file is a damaged zip archive.") from exc
         return "docx"
     if b"\x00" in data[:8192]:

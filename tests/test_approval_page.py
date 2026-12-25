@@ -46,7 +46,7 @@ def test_a_request_nobody_answered_makes_room_for_the_next_message(page):
     next(b for b in at.button if b.label == "Check again").click().run()
     assert not at.exception and not at.chat_input[0].disabled
     shown = " ".join(m.value for m in at.markdown)
-    assert "Nobody approved it in time" in shown and "I will send it." not in shown
+    assert "It was not approved" in shown and "I will send it." not in shown
 
 
 def test_a_team_lead_reads_why_a_request_no_longer_counts(page):

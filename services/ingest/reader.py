@@ -28,6 +28,7 @@ MAX_SECONDS = 60
 MAX_MEMORY = 1024 ** 3   # bytes
 ENVIRONMENT = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "HOME", "LD_LIBRARY_PATH")
 ROOT = Path(__file__).resolve().parents[2]
+CANT_NOW = "The file can't be read just now. Try again in a minute."
 _one_at_a_time = threading.Lock()
 
 
@@ -51,6 +52,8 @@ def read(kind: str, data: bytes, max_text: int) -> cleaning.Cleaned:
     except subprocess.TimeoutExpired as exc:
         raise ReadRefused("upload_time", f"Reading the file takes longer than {MAX_SECONDS} seconds. "
                                         "Upload it in parts.", 413) from exc
+    except OSError as exc:   # no memory or no process left to start it
+        raise ReadRefused("upload_busy", CANT_NOW, 503, log=type(exc).__name__) from exc
     finally:
         _one_at_a_time.release()
     if done.returncode != 0:
@@ -58,7 +61,10 @@ def read(kind: str, data: bytes, max_text: int) -> cleaning.Cleaned:
         raise ReadRefused("upload_unreadable", "The file can't be read: it is damaged, or it unpacks to more than a "
                                               "document should.", 422,
                          log=error if error.isidentifier() else f"exit code {done.returncode}")
-    answer = json.loads(done.stdout)
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError as exc:   # a library wrote between the lines
+        raise ReadRefused("upload_busy", CANT_NOW, 503, log=type(exc).__name__) from exc
     if answer["too_long"]:
         raise cleaning.TooLong
     return cleaning.Cleaned(answer["text"], Counter(answer["findings"]))

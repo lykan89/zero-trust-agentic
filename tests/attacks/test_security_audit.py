@@ -2,13 +2,14 @@
 Each test failed before its fix."""
 import io
 import struct
+import subprocess
 import sys
 import time
 import tracemalloc
+import uuid
 import zipfile
 import zlib
 from contextlib import contextmanager
-from datetime import timedelta
 
 import psycopg
 import pytest
@@ -83,6 +84,12 @@ def test_no_tool_token_from_a_sign_in_that_was_stolen(api, sign_in, token):
         tool_tokens.exchange_for(ctx, "ticket_read")
 
 
+def test_no_tool_token_from_a_sign_in_the_api_does_not_know():
+    unknown = ALICE.model_copy(update={"session_id": str(uuid.uuid4())})
+    with pytest.raises(tool_tokens.ExchangeRefused):
+        tool_tokens.exchange_for(unknown, "kb_search")
+
+
 def _context(access_token: str):
     from services.auth import keycloak
     from services.auth.models import SecurityContext
@@ -130,19 +137,27 @@ def test_a_request_nobody_answered_in_time_is_over(api, token, mail, waiting, mo
     assert mail == []
 
 
-def test_an_answer_in_the_last_minute_is_carried_out_in_peace(api, waiting, monkeypatch):
-    # An answered request leaves the queue at once. Its run may go on past the 24 hours: nobody may answer it again.
-    monkeypatch.setattr(config, "APPROVAL_WAIT_HOURS", 0)
+def test_an_answer_in_the_last_minute_is_carried_out_in_peace(api, token, mail, waiting, monkeypatch):
+    # The 24 hours end while the answered run is still going on. Ending it as "nobody answered" is a second answer.
+    ben, seen = bearer(token("ben")), []
     ask = {"conversation_id": waiting["conversation"], "message": "What is the refund policy?"}
-    assert api.post("/chat", headers=waiting["alice"], json=ask).status_code == 409
+    real = approval_grants.create
+
+    def in_the_middle(*args, **kwargs):
+        monkeypatch.setattr(config, "APPROVAL_WAIT_HOURS", 0)
+        seen.append(api.post("/chat", headers=waiting["alice"], json=ask).status_code)
+        seen.append(api.post(f"/approvals/{waiting['id']}", headers=ben, json=waiting["answer"]).status_code)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(approval_grants, "create", in_the_middle)
+    assert api.post(f"/approvals/{waiting['id']}", headers=ben, json=waiting["answer"]).status_code == 200
+    assert seen == [409, 404] and len(mail) == 1
 
 
 def test_the_conversation_goes_on_after_the_time_is_over(api, token, mail, waiting, monkeypatch):
-    from services.api import main
     ask = {"conversation_id": waiting["conversation"], "message": "What is the refund policy?"}
     assert api.post("/chat", headers=waiting["alice"], json=ask).status_code == 409   # Ben can still answer
     monkeypatch.setattr(config, "APPROVAL_WAIT_HOURS", 0)
-    monkeypatch.setattr(main, "LAST_ANSWER", timedelta(0))
     seen = api.get(f"/conversations/{waiting['conversation']}", headers=waiting["alice"]).json()
     assert seen["pending_approval"] is None    # the page lets her write again
     r = api.post("/chat", headers=waiting["alice"], json=ask)
@@ -160,6 +175,29 @@ def test_a_request_ends_when_the_account_that_made_it_changes(api, token, mail, 
         r = api.post(f"/approvals/{waiting['id']}", headers=ben, json=waiting["answer"])
         assert r.status_code == 409 and "account" in r.json()["detail"], r.text
     assert mail == [] and waiting["id"] not in _queue(api, ben)
+
+
+def test_a_refused_request_does_not_block_the_conversation(api, token, mail, waiting):
+    with account("alice", "disabled", True):
+        r = api.post(f"/approvals/{waiting['id']}", headers=bearer(token("ben")), json=waiting["answer"])
+        assert r.status_code == 409, r.text
+    page = f"/conversations/{waiting['conversation']}"      # her account is open again
+    seen = api.get(page, headers=waiting["alice"]).json()
+    assert seen["pending_approval"] is None and seen["approval_over"]
+    r = api.post("/chat", headers=waiting["alice"],
+                 json={"conversation_id": waiting["conversation"], "message": "What is the refund policy?"})
+    assert r.status_code == 200 and r.json()["status"] == "done", r.text
+    assert api.get(page, headers=waiting["alice"]).json()["approval_log"][-1]["by"] == "nobody"
+    assert mail == []
+
+
+def test_a_request_that_ended_never_comes_back(api, token, waiting, monkeypatch):
+    # Somebody raises the limit later: the conversation went on long ago, so there is nothing left to approve.
+    with monkeypatch.context() as short:
+        short.setattr(config, "APPROVAL_WAIT_HOURS", 0)
+        assert api.post("/chat", headers=waiting["alice"], json={
+            "conversation_id": waiting["conversation"], "message": "What is the refund policy?"}).status_code == 200
+    assert waiting["id"] not in _queue(api, bearer(token("ben")))
 
 
 def test_signing_out_does_not_withdraw_a_request(api, sign_in, token, mail):
@@ -268,6 +306,27 @@ def test_a_word_file_is_not_unpacked_to_find_out_what_it_is(claims):
         tracemalloc.stop()
 
 
+def _word_file_with(method: int = zipfile.ZIP_DEFLATED, flags: int = 0, garbage: bool = False) -> bytes:
+    """A Word file whose list of parts says it is packed or locked in some other way."""
+    part, data = b"[Content_Types].xml", bytearray(_bomb_docx("[Content_Types].xml", 0, 2))
+    for signature, flags_at, name_at in ((b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)):
+        at = next(i for i in _find(data, signature) if data[i + name_at:].startswith(part))
+        struct.pack_into("<HH", data, at + flags_at, flags, method)
+        if garbage and signature == b"PK\x03\x04":
+            data[at + name_at + len(part)] = 0xff
+    return bytes(data)
+
+
+@pytest.mark.parametrize("how", [{"flags": 1}, {"method": 99}, {"method": zipfile.ZIP_BZIP2},
+                                 {"method": zipfile.ZIP_LZMA}, {"garbage": True}],
+                         ids=["password", "unknown packing", "bzip2", "lzma", "damaged"])
+def test_a_word_file_that_cannot_be_unpacked_is_refused(how):
+    # Word uses deflate only. Other packing isn't tried at all: older Python versions unpack it without a limit.
+    with pytest.raises(detect.Refused) as refusal:
+        detect.sniff(_word_file_with(**how))
+    assert refusal.value.rule == "upload_kind"
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux can limit a process's memory this way")
 @pytest.mark.parametrize("name", ["report.docx", "report.pdf"])
 def test_a_small_file_that_unpacks_to_gigabytes_is_refused(name):
@@ -313,3 +372,12 @@ def test_the_reader_gets_none_of_the_apps_settings(monkeypatch):
     monkeypatch.setattr(reader.subprocess, "run", lambda *a, **k: seen.update(k) or real(*a, **k))
     cleaned = reader.read("docx", make_docx([{"text": "Hello."}]), 1000)
     assert cleaned.text == "Hello." and "MODEL_API_KEY" not in seen["env"]
+
+
+@pytest.mark.parametrize("child", [_fails(OSError("no more processes")),
+                                   lambda *a, **k: subprocess.CompletedProcess(a, 0, b"a library's own words{", b"")])
+def test_a_reader_that_does_not_work_refuses_the_file(monkeypatch, child):
+    monkeypatch.setattr(reader.subprocess, "run", child)
+    with pytest.raises(reader.ReadRefused) as refusal:
+        reader.read("docx", b"", 1000)
+    assert refusal.value.status == 503 and "words" not in str(refusal.value)
