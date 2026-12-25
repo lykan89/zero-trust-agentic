@@ -193,4 +193,10 @@ docs/break-it-log.md (or docs/faults.md), then update this list the same way. Op
   many addresses at once only passkeys would help.
 - The findings of the outside source-code audit that are not fixed yet, each with its verdict:
   [security-audit-2026-12-24.md](security-audit-2026-12-24.md).
+- An email may hold a link to another site when it is written without `https://`, such as `www.evil.com` (found by: second
+  outside review, 2026-12-25). A person still approves the exact email first.
+- A program in the Docker sandbox can get around the 16 KB output limit and fill the memory of the process that called it
+  (found by: checking the second outside review, 2026-12-25). AWS uses the Lambda sandbox.
+- The nightly red team fails on false alarms (found by: checking the second outside review, 2026-12-25).
+- What these three need, and the review's other points: CHECKLIST.md, "Second outside review".
 - The rest of the backlog (search quality, HNSW index, cloud controls) is in CHECKLIST.md.
