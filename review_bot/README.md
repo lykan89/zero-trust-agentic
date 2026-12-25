@@ -14,7 +14,8 @@ Why it is built this way: [ADR 0028](../docs/adr/0028-pull-request-review-bot.md
 | post (`post.py`) | checks every finding against the diff, then writes the comments | permission to comment |
 
 You get one summary comment, updated on every push, and one comment per finding on its line. The same finding is not
-repeated, also after you resolve it. A review that could not run says so in the summary.
+repeated, also after you resolve it; a new line with the same text gets its own (B-142). A review that could
+not run says so in the summary.
 
 ## Set up the model
 

@@ -384,6 +384,7 @@ def test_comments_go_on_the_line_and_are_not_repeated(github, change):
     assert "Not a new line" not in github.issue[0]["body"]
 
     # The next push moves the lines down, and the model words its finding differently.
+    github.inline[0]["line"] = 5   # GitHub moves a comment with its line
     moved = diff.parse("--- a/a.py\n+++ b/a.py\n@@ -1 +1,5 @@\n x = 1\n+\n+\n+y3 = 3\n+y4 = 4\n")
     post.publish(github.client, ran(Finding("bug", "low", "a.py", 5, "Hm")), moved, "b" * 40)
     assert len(github.reviews) == 1 and len(github.issue) == 1
@@ -398,6 +399,25 @@ def test_the_same_problem_twice_gets_two_comments(github, repo):
     for _ in range(2):   # and the second run repeats neither
         post.publish(github.client, found, diff.changed(base, head), head)
         assert sorted(c["line"] for c in github.inline) == [2, 3, 3, 4]
+
+
+def test_a_new_line_like_one_with_a_comment_gets_its_own(github, repo):
+    base = repo.commit(a__py="x = 1\n")
+    head = repo.commit(a__py="x = 1\nrun(cmd)\n")
+    post.publish(github.client, ran(Finding("security", "medium", "a.py", 2, "Unsafe")), diff.changed(base, head), head)
+
+    # The next push adds the same line above it. The older one is found again when its part was not reviewed before.
+    head = repo.commit(a__py="run(cmd)\nx = 1\nrun(cmd)\n")
+    github.inline[0]["line"] = 3
+    found = ran(Finding("security", "medium", "a.py", 1, "Unsafe"), Finding("security", "medium", "a.py", 3, "Unsafe"))
+    post.publish(github.client, found, diff.changed(base, head), head)
+    assert [c["line"] for c in github.inline] == [3, 1]
+
+    # A comment whose line is gone has no place any more. It still counts, so nothing is said twice.
+    for comment in github.inline:
+        comment["line"] = None
+    post.publish(github.client, found, diff.changed(base, head), head)
+    assert len(github.inline) == 2
 
 
 def test_a_failed_review_is_said_and_its_code_is_reviewed_next_time(github, change):

@@ -65,10 +65,10 @@ def publish(github: GitHub, review: Review, files: dict[str, diff.FileDiff], hea
         text = files[finding.path].added.get(finding.line) if finding.path in files else None
         if text is None:
             continue  # it points at no new line: a mistake
-        same = finding.fingerprint(text)
-        fingerprint = finding.fingerprint(text, seen[same])
-        seen[same] += 1
-        if fingerprint in done:
+        place = (finding.path, finding.line)
+        fingerprint = finding.fingerprint(text, seen[place])
+        seen[place] += 1
+        if done.get(fingerprint, set()) & {finding.line, None}:   # another line with the same text gets its own
             continue
         if len(comments) == MAX_COMMENTS:
             unplaced.append(finding)

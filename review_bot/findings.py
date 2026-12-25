@@ -21,7 +21,7 @@ class Finding:
 
     def fingerprint(self, line_text: str, nth: int = 0) -> str:
         """The same for as long as the line stays the same, wherever it moves. A model words and names one problem
-        differently each time, so only the line counts. `nth` tells apart the findings of one run that share it."""
+        differently each time, so only the line counts. `nth` tells apart the findings of one run on one line."""
         parts = [self.path, " ".join(line_text.split()), str(nth)]
         return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 

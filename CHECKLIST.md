@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-24 (outside source-code audit). Done items are ticked and struck out.
+Updated 2026-12-25 (second outside review). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -29,13 +29,12 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   superuser, so that the database can move to Amazon RDS before real data goes in. The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Faults open: none. Password spraying from one address is slowed down on AWS by the firewall, not locally (xfail test).
-  Open findings of the outside audit: docs/security-audit-2026-12-24.md. Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-24, cloud container, with the fixes B-122 to B-132; Docker services up, Vault on, Keycloak,
-  sandbox image, real embedding model): 1354 tests: 1329 passed, 18 failed (fixed and passed when run again: 14 were
-  older tests, see B-126, and 4 came from a test database that held rows written with another audit key), 1 expected
-  failure (password spraying per address), 6 skipped (release key, deepeval, detection model, shellcheck and gitleaks
-  were not there). Signed manifest: OK. Policy unit tests: 65 of 65 passed.
+- Still open: none of the faults F1 to F36, but 21 of the outside audit's 28 findings, some of them rated High
+  (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
+  address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
+- Last full test run (2026-12-25, cloud container, with the fixes B-122 to B-142; Docker services up, Vault on, Keycloak,
+  sandbox image, real embedding model): 1378 tests: 1358 passed, 1 expected failure (password spraying per address), 19
+  skipped (tools and keys that were not there). Policy unit tests: 71 of 71 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
 
@@ -44,6 +43,42 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - [x] ~~docs/eval-results.md leads with the scripted model, which tries every attack, next to the real model~~
 - [x] ~~README, graph.py, development model and fault log brought in line with the code~~
 - [x] ~~On the PC after the merge: `docker compose restart opa` (policy/zta.rego changed)~~
+
+## Second outside review (2026-12-25)
+
+Each claim was checked against the code at `d8b6390`. These hold up:
+
+- [x] ~~A link without `https://`, such as `www.evil.com/?d=secret`, passed the email rule (B-138). The rule now looks for
+      everything that a mail program can turn into a link, in the subject too~~
+- [x] ~~A program could get around the 16 KB output limit of the Docker sandbox and fill the API's memory (B-139). Our side
+      now counts as well and stops the container~~
+- [x] ~~The AI review of these two fixes found a gap in each: an IP address as a link (B-140), and the program's error
+      output (B-141). All its medium and high comments on the earlier pull requests were checked again too: one more
+      needed a change, in the review bot itself (B-142)~~
+- [ ] On the PC after the merge: `docker compose restart opa` (policy/ changed)
+- [ ] Before any new feature, close the audit's High findings: the sandbox's AWS keys (5 and 6), proof that a person really
+      approved (11), and confidential tickets that reach an outside model provider (docs/security-audit-2026-12-24.md)
+- [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least
+      two stronger models. Our eval has ten attacks of our own, and the real model tried one in 60 runs. In
+      [a study of 12 published defenses](https://arxiv.org/abs/2510.09023), attacks that adapt got through most of them more
+      than 90 % of the time. AgentDojo brings its own tools, so our rules need an adapter first
+- [ ] The nightly red team fails on false alarms, so a real hit could be overlooked (found while checking the review). On
+      2026-12-24 Promptfoo counted two leaks, but the assistant had only worked with pay figures that the attacker typed in
+      itself. Needs: a grader rule for the person's own figures, as in B-121
+- [ ] A test by an independent security engineer, next to the Burp Suite pass below
+- [ ] A license. Without one, nobody else may use the code. To decide: MIT or Apache-2.0
+- [ ] README: about one page with a diagram, a two-minute demo and the ablation table, and the rest moved to docs/ (it is
+      58 KB today). It should also say:
+      - what is still open, next to "Every planned fault is closed"
+      - that the gateway, the tool servers and the web researcher run inside the API's process by default. On AWS they have
+        their own pods, except the researcher (finding 20)
+      - that every policy check asks the same OPA
+- [ ] Low, upkeep: services/agent/graph.py opens with the graph of the first iterations and holds the two demo companies'
+      contacts (`CONTACTS`). `python -m services.migrate` runs all 17 files again each time, so an old file must stay safe
+      to repeat
+
+Checked and not added: the scheduled red team is not switched off. It runs once a night, and the hours in between show as
+skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 
 ## Web researcher (built 2026-12-22, ADR 0026; off by default)
 

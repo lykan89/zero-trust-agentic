@@ -30,11 +30,18 @@ be reached.
 
 For send_email the rules are checked in this order, and the first that matches decides:
 `email_recipient` (one address, inside the organisation), `email_size`, `email_links` (links only to the
-organisation's hosts), `taint_recipient` (after reading documents, tickets or pasted text, only people the user asked to email in
-their own words, docs/adr/0027),
+organisation's hosts, in the subject and the body), `taint_recipient` (after reading documents, tickets or pasted text,
+only people the user asked to email in their own words, docs/adr/0027),
 `taint_confidential` (the recipient may read every confidential item read), then `approve` with the
 approvers (`requester`, plus `tl` for a developer). Postgres checks the same approvers again (F35): after a change to
 `second_approver` or `needs_approval`, change the table `second_approvers` in seed/017_approval_grants.sql too.
+
+`email_links` counts everything that a mail program can turn into a link (B-138), not only `https://...`: a name after two
+slashes, a name that starts with `www.`, `mailto:`, an IP address (B-140), and a name with an ending from the table
+`link_endings`. That table holds the endings that exist on the internet, from the npm package `tlds` 1.261.0, plus `test` and
+`example` for the demo. So a file name such as `README.md` or `db.py` is refused too, and so is a number such as `1.2.3.4`. An
+ending that is newer than the table passes when it stands alone, without `www.` or slashes. A plain email address in the text
+is allowed.
 
 For research (one question for the public web) the order is: `web_question_form` (plain words, at most 200
 characters, no address, no search operator, no word over 40 characters), `web_question_ids` (our ticket numbers and

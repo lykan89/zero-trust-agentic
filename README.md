@@ -402,7 +402,8 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
   text, and confidential sections keep the list of roles that may read them. Before an email, OPA
   checks: did the person name the recipient in their own words (`taint_recipient`), and may the
   recipient read every confidential item the run read (`taint_confidential`)? Links in an email body
-  must point to the organisation's own hosts (`email_links`). The approval card shows the labels.
+  must point to the organisation's own hosts (`email_links`), also when they are written without `https://`.
+  The approval card shows the labels.
 - The model sees article and ticket text inside `<untrusted_data>` tags, with a system prompt that
   says it is data. That makes obeying less likely; the labels make it harmless.
 - Safe output (`services/agent/render.py`): no images, raw HTML shown as text, links only to the
@@ -617,7 +618,7 @@ refusing (development only). ADR 0013.
 Developers, team leads and managers can ask the assistant to run a short Python program ("use python to
 work out 17% of 2340"). Each program runs in a new container (`python:3.13-slim` pinned by digest) with no
 network, a read-only system, user nobody, no capabilities, 256 MB, 64 processes, 10 seconds and 16 KB of
-output, and nothing of ours inside. After the conversation read an article or ticket, the person approves
+output (also counted outside the container), and nothing of ours inside. After the conversation read an article or ticket, the person approves
 the program first. Without Docker the tool says so and nothing runs. `SANDBOX_RUNTIME=runsc` adds gVisor
 on Linux. ADR 0014.
 

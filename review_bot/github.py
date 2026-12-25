@@ -47,10 +47,14 @@ class GitHub:
         match = _AI_SEEN.search((self.summary() or {}).get("body", ""))
         return match[1] if match else ""
 
-    def commented(self) -> set[str]:
-        """Fingerprints of everything already commented on, resolved or not."""
-        comments = self._own_comments(f"/pulls/{self.number}/comments")
-        return {mark for c in comments for mark in _FINDING.findall(c["body"])}
+    def commented(self) -> dict[str, set[int | None]]:
+        """The fingerprint of everything already commented on, resolved or not, and the lines where those comments
+        stand now: GitHub moves a comment with its line. None is a comment whose line is gone."""
+        found: dict[str, set[int | None]] = {}
+        for c in self._own_comments(f"/pulls/{self.number}/comments"):
+            for mark in _FINDING.findall(c["body"]):
+                found.setdefault(mark, set()).add(c.get("line"))
+        return found
 
     def write_summary(self, body: str) -> None:
         if existing := self.summary():
