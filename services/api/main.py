@@ -582,10 +582,14 @@ def chat(req: ChatRequest, ctx: Context):
             return JSONResponse(status_code=409, content={
                 "error": "This conversation is waiting for an approval. It must be answered first.",
                 "approval": approval, "conversation_id": str(conversation_id), "mode": mode})
-        # Nobody answered in time: the paused run ends with a no, given by no person.
+        # Nobody answered in time, or the request was refused: the paused run ends with a no, given by no person.
         ended = _run(ctx, conversation_id, mode, Command(resume={
-            "decisions": {}, "by": {"user": "nobody", "role": "", "tenant": ""}}), "[approval] no answer in time")
-        if isinstance(ended, JSONResponse) or ended["status"] not in ("done", "stopped"):
+            "decisions": {}, "by": {"user": "nobody", "role": "", "tenant": ""}}), "[approval] over")
+        if isinstance(ended, JSONResponse):
+            return ended
+        db.scoped_rows(ctx, "DELETE FROM approval_queue WHERE approval_id = %s RETURNING approval_id",
+                       (_approval_id(ctx.thread_id(conversation_id), approval),))
+        if ended["status"] not in ("done", "stopped"):
             return ended
     return _run(ctx, conversation_id, mode, {"messages": [HumanMessage(req.message)]}, req.message)
 
@@ -627,14 +631,20 @@ def _queued(ctx: SecurityContext, approval_id: str | None = None) -> list[dict]:
 
 
 LAST_ANSWER = timedelta(minutes=10)   # far longer than a run may take: see _over
+REFUSED = datetime(1970, 1, 1, tzinfo=timezone.utc)   # a request this old is over, whatever APPROVAL_WAIT_HOURS says
 
 
 def _over(ctx: SecurityContext, conversation_id: UUID, mode: str, approval: dict) -> bool:
-    """Can nobody answer this paused run any more? Then it has left the queue and the time to answer is over. Both: an
-    approval leaves the queue as soon as someone answers it, while the run is still going on. An answer in the last
-    minute gets LAST_ANSWER to be carried out."""
-    if approval["stage"] == "requester" or _queued(ctx, _approval_id(ctx.thread_id(conversation_id), approval)):
+    """Can nobody answer this paused run any more? A request whose time is over, or that was refused, is still in the
+    queue, where no approver sees it. One that isn't there was answered, and its run may still be going on: that run
+    counts as lost (the API stopped in the middle of it) only when the time and LAST_ANSWER have passed."""
+    if approval["stage"] == "requester":
         return False
+    rows = db.scoped_rows(ctx, "SELECT created_at <= now() - make_interval(hours => %s) FROM approval_queue "
+                               "WHERE approval_id = %s",
+                          (settings.APPROVAL_WAIT_HOURS, _approval_id(ctx.thread_id(conversation_id), approval)))
+    if rows:
+        return rows[0][0]
     paused_at = GRAPHS[mode].get_state(_config(ctx, conversation_id)).created_at
     return (paused_at is not None and datetime.now(timezone.utc) - datetime.fromisoformat(paused_at)
             >= timedelta(hours=settings.APPROVAL_WAIT_HOURS) + LAST_ANSWER)
@@ -682,6 +692,8 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: Context):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No approval with that id is waiting for you")
     requester: SecurityContext = item["requester"]
     if reason := refresh.may_not_act(requester):
+        # Back, but over: no approver sees it, and the asker's conversation can go on.
+        _enqueue(requester, item["conversation_id"], item["mode"], item["approval"], REFUSED)
         logfire.warn("approval {approval_id} refused: {reason}", approval_id=str(approval_id), reason=reason,
                      requested_by=requester.user)
         audit.record(requester, "approval.refused", {"approval_id": str(approval_id), "reason": reason},
@@ -795,7 +807,7 @@ def conversation(conversation_id: UUID, ctx: Context):
         "tenant": ctx.tenant,
         "mode": mode,
         "pending_approval": None if over else pending,
-        "approval_over": over,   # it waited for someone else, and nobody answered in time
+        "approval_over": over,   # it waited for someone else, and nobody can answer it any more
         "approval_log": state.get("approval_log", []),
         "run": {k: v for k, v in (state.get("run") or {}).items() if k in ("status", "end_reason", "limits", "used")},
         "messages": [{"role": m.type, "content": str(m.content)} for m in state.get("messages", [])

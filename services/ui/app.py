@@ -565,8 +565,8 @@ def refresh_conversation(conversation_id: str) -> None:
     st.session_state.pending.pop(conversation_id, None)
     if data.get("approval_over"):
         st.session_state.history.setdefault(conversation_id, []).append(
-            {"role": "assistant", "content": "_Nobody approved it in time, so it was not done. Ask again if you still "
-                                             "need it._", "trace": []})
+            {"role": "assistant", "trace": [],
+             "content": "_It was not approved, so it was not done. Ask again if you still need it._"})
         st.rerun()
     last = data["messages"][-1] if data["messages"] else None
     if last and last["role"] == "ai":
