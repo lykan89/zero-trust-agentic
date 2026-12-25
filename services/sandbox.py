@@ -61,7 +61,8 @@ _slots = threading.BoundedSemaphore(int(config.env("SANDBOX_CONCURRENCY") or "2"
 
 # Runs inside the container: python with a hard time limit, all output to a file in the tmpfs, then the first
 # MAX_OUTPUT bytes of it and the exit code on a last line (the program cannot print after it). A program can still
-# write to the container's real output, which this shell holds open in /proc/1/fd, so _run_container counts too.
+# write to the container's real output and error output, which this shell holds open in /proc/1/fd, so _run_container
+# counts both too.
 _SHELL = ('timeout -s KILL "$0" python -I - >/tmp/out 2>&1; rc=$?; head -c "$1" /tmp/out; '
           'printf "\\n%s%s" "$2" "$rc"')
 
@@ -103,28 +104,24 @@ def command(name: str) -> list[str]:
 
 
 def _run_container(name: str, code: str) -> tuple[int, bytes, bytes, bool]:
-    """Exit code of Docker, output, the end of the error output, and whether the container was killed for writing
-    more than it may. Holds no more than that in memory, whatever the program does. Raises subprocess.TimeoutExpired."""
+    """Exit code of Docker, output, error output, and whether the container was killed for writing more than it may.
+    Holds no more than that in memory, whatever the program does. Raises subprocess.TimeoutExpired."""
     limit = MAX_OUTPUT + len(f"\n{EXIT_MARK}255")
     output, errors = bytearray(), bytearray()
-    too_much = threading.Event()
+    too_much, one_at_a_time = threading.Event(), threading.Lock()
     killer = threading.Thread(target=_kill, args=(name,), daemon=True)
 
-    def read_output(stream) -> None:
+    def read(stream, kept: bytearray) -> None:
         while chunk := stream.read1(65_536):
-            output.extend(chunk[:limit + 1 - len(output)])
-            if len(output) > limit and not too_much.is_set():
-                too_much.set()
-                killer.start()   # while we read on: `docker kill` waits until all output is read
-
-    def read_errors(stream) -> None:
-        while chunk := stream.read1(65_536):
-            errors.extend(chunk)
-            del errors[:-4096]
+            kept.extend(chunk[:limit + 1 - len(kept)])
+            with one_at_a_time:
+                if len(kept) > limit and not too_much.is_set():
+                    killer.start()   # while we read on: `docker kill` waits until all output is read
+                    too_much.set()
 
     with subprocess.Popen(command(name), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-        readers = [threading.Thread(target=read_output, args=(proc.stdout,), daemon=True),
-                   threading.Thread(target=read_errors, args=(proc.stderr,), daemon=True)]
+        readers = [threading.Thread(target=read, args=(proc.stdout, output), daemon=True),
+                   threading.Thread(target=read, args=(proc.stderr, errors), daemon=True)]
         for reader in readers:
             reader.start()
         try:
@@ -139,8 +136,10 @@ def _run_container(name: str, code: str) -> tuple[int, bytes, bytes, bool]:
             proc.kill()
             raise
         finally:
-            for thread in [*readers, killer] if too_much.is_set() else readers:
-                thread.join(timeout=5)
+            for reader in readers:
+                reader.join(timeout=5)
+            if too_much.is_set():
+                killer.join(timeout=5)
     return proc.returncode, bytes(output), bytes(errors), too_much.is_set()
 
 

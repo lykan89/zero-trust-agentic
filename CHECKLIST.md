@@ -32,10 +32,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - Still open: none of the faults F1 to F36, but 21 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-25, cloud container, with the fixes B-122 to B-139; Docker services up, Vault on, Keycloak,
-  sandbox image, real embedding model): 1375 tests: 1354 passed, 1 failed (two new log fields were not in
-  docs/logging-standard.md; fixed and passed when run again), 1 expected failure (password spraying per address), 19
-  skipped (tools and keys that were not there). Policy unit tests: 70 of 70 passed.
+- Last full test run (2026-12-25, cloud container, with the fixes B-122 to B-142; Docker services up, Vault on, Keycloak,
+  sandbox image, real embedding model): 1378 tests: 1358 passed, 1 expected failure (password spraying per address), 19
+  skipped (tools and keys that were not there). Policy unit tests: 71 of 71 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
 
@@ -53,6 +52,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       everything that a mail program can turn into a link, in the subject too~~
 - [x] ~~A program could get around the 16 KB output limit of the Docker sandbox and fill the API's memory (B-139). Our side
       now counts as well and stops the container~~
+- [x] ~~The AI review of these two fixes found a gap in each: an IP address as a link (B-140), and the program's error
+      output (B-141). All its medium and high comments on the earlier pull requests were checked again too: one more
+      needed a change, in the review bot itself (B-142)~~
 - [ ] On the PC after the merge: `docker compose restart opa` (policy/ changed)
 - [ ] Before any new feature, close the audit's High findings: the sandbox's AWS keys (5 and 6), proof that a person really
       approved (11), and confidential tickets that reach an outside model provider (docs/security-audit-2026-12-24.md)

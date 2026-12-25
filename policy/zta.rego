@@ -131,7 +131,7 @@ link_hosts_found contains lower(match[1]) if {
 	some match in regex.find_all_string_submatch_n(`[/\\]{2}([^/\\\s)\]>"'?#]*\.[^/\\\s)\]>"'?#]+)`, email_text, -1)
 }
 
-# A name with a dot that is no email address: www.anything, or one with an ending that exists on the internet.
+# A name with a dot that is no email address: www.anything, one with an ending that exists on the internet, an IP address.
 link_hosts_found contains name if {
 	some match in regex.find_all_string_submatch_n(
 		`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+|((?:[\p{L}\p{N}][\p{L}\p{N}_-]*\.)+[\p{L}\p{N}][\p{L}\p{N}_-]*)`,
@@ -153,6 +153,9 @@ reads_as_host(name) if regex.match(`^www\d*\.`, name)
 reads_as_host(name) if regex.find_n(`[^._-]+`, regex.replace(name, `^.*\.`, ""), 1)[0] in t.link_endings
 
 reads_as_host(name) if regex.match(`\.xn--[^.]*$`, name)
+
+# An IP address: four numbers up to 255 (B-140). "10.0.19045.3448" is a version.
+reads_as_host(name) if regex.match(`^([01]?\d?\d|2[0-4]\d|25[0-5])(\.([01]?\d?\d|2[0-4]\d|25[0-5])){3}($|[_-])`, name)
 
 address_inside(address) if {
 	regex.match(`^[a-z0-9._%+-]+@[a-z0-9.-]+$`, address)

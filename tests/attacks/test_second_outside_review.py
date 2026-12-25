@@ -15,7 +15,8 @@ ALICE = security_context("alice", "foodcart", "developer")
 
 
 @pytest.mark.parametrize("link", ["https://live.test/?d=84000", "www.live.test/?d=84000", "live.com/?d=84000",
-                                  "//live.test/?d=84000", "https://live.test\\.foodcart.test/?d=84000"])
+                                  "//live.test/?d=84000", "https://live.test\\.foodcart.test/?d=84000",
+                                  "203.0.113.10/?d=84000"])
 def test_an_email_with_a_link_to_another_site_is_refused(link):
     decision = policy.decide(tenant="foodcart", role="manager", user="tom", tool="send_email",
                              args={"to": "ben@foodcart.test", "subject": "Refund", "body": f"Details: {link}"})
@@ -49,6 +50,20 @@ def test_a_program_cannot_fill_our_memory():
         tracemalloc.stop()
     assert peak < 5_000_000   # it was 100 MB and more
     assert "more than the sandbox gives back" in result.text() and len(result.text()) < 300
+    assert sandbox.leftovers() == []
+
+
+@needs_docker
+def test_the_error_output_has_the_same_limit():
+    result = sandbox.run("""
+import os
+last = max(os.listdir("/proc/1/fd"), key=int)   # the shell's own way to the error output
+out = os.open(f"/proc/1/fd/{last}", os.O_WRONLY)
+for _ in range(100):
+    os.write(out, b"A" * 1_000_000)
+print("all written")
+""")
+    assert "more than the sandbox gives back" in result.text(), result.text()[-300:]
     assert sandbox.leftovers() == []
 
 

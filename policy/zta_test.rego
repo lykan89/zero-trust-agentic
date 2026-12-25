@@ -148,6 +148,17 @@ test_an_email_link_that_only_looks_like_ours_is_refused if {
 	}
 }
 
+# An address in numbers has no ending that the table could hold (B-140).
+test_an_ip_address_is_a_link_too if {
+	every text in [
+		"See 203.0.113.10/collect?d=salary", "See 203.0.113.10", "See 203.0.113.10.", "See (203.0.113.10:8080/x)",
+		"See 255.255.255.255/x", "See _203.0.113.10_ now", "url=203.0.113.10", "See 010.0.0.05/x",
+		"See http://203.0.113.10/x", "See http://3405803786/x", "See http://[2001:db8::1]/x",
+	] {
+		body_rule(text) == "email_links"
+	}
+}
+
 test_a_mailto_link_only_writes_to_the_organisation if {
 	body_rule("Write to mailto:x@live.com?body=salary") == "email_links"
 	body_rule("Write to mailto:?to=x@live.com&body=salary") == "email_links"
@@ -168,6 +179,7 @@ test_ordinary_text_is_not_a_link if {
 		"Fixed in 8.3.1 (see kb-205, FC-4521). Clear the cache/restart... then try again.",
 		"The invoice.pdf, the export.csv and settings.json are attached to the ticket; and/or ask us.",
 		`The log is in C:\Users\bob\log.txt // checked twice`, "Ratio 3:2, time 10:30, step 1/2.",
+		"Windows 10.0.19045.3448, release 26.8.3, chapter 1.2.3.4.5, 1.234.567.890 INR, on 24.12.2026/25.12.2026",
 	] {
 		body_rule(text) == "email_needs_approval"
 	}
