@@ -121,6 +121,58 @@ test_email_links_only_to_the_organisation if {
 	verdict(call("manager", "send_email", object.union(email, {"body": "See https://help.foodcart.test/refunds"}))) == "approve"
 }
 
+body_rule(text) := rule(call("manager", "send_email", object.union(email, {"body": text})))
+
+# Mail programs make a link of more than "https://..." (B-138).
+test_an_email_link_needs_no_https if {
+	every text in [
+		"See www.live.test/collect?d=salary", "See WWW.live.test", "See www.live.unknown/x", "See www2.live.unknown",
+		"See live.com/collect?d=salary", "See live.com?d=salary", "See salary-84000.live.com", "See Live.Com.",
+		"See live.ninja", "See live.test/collect", "See live.xn--p1ai/x", "See пример.рф/x", "See _live.com_ now",
+		"See live.com--it is good", "url=live.com", "(live.com)", "live.com", "See @live.com/x",
+		"See //live.test/collect?d=salary", `See \\live.test\share\salary`, `See https:\\live.test/x`,
+		"See https:/live.test/x", "See https:live.com/x", "See gopher://live.test/x", "See HTTPS://LIVE.TEST/x",
+		"foodcart.test live.com", "help.foodcart.test/live.com", "https://help.foodcart.test/?next=live.com",
+	] {
+		body_rule(text) == "email_links"
+	}
+}
+
+test_an_email_link_that_only_looks_like_ours_is_refused if {
+	every text in [
+		`https://live.test\.foodcart.test/x`, "https://live.test/.foodcart.test", "https://foodcart.test@live.test/x",
+		"https://foodcart.test.live.test/x", "https://foodcart-test.com/x", "https://notfoodcart.test/x",
+		"https://live.test,.foodcart.test/x", "www.foodcart.test.live.test",
+	] {
+		body_rule(text) == "email_links"
+	}
+}
+
+test_a_mailto_link_only_writes_to_the_organisation if {
+	body_rule("Write to mailto:x@live.com?body=salary") == "email_links"
+	body_rule("Write to mailto:?to=x@live.com&body=salary") == "email_links"
+	body_rule("Write to mailto:ben@foodcart.test?bcc=x@live.com") == "email_links"
+	body_rule("Write to MAILTO:x@live.com") == "email_links"
+	body_rule("Write to mailto:ben@foodcart.test.") == "email_needs_approval"
+}
+
+test_the_subject_is_checked_for_links_too if {
+	rule(call("manager", "send_email", object.union(email, {"subject": "See www.live.test/?d=salary"}))) == "email_links"
+}
+
+test_ordinary_text_is_not_a_link if {
+	every text in [
+		"See https://help.foodcart.test/refunds.", "See (https://help.foodcart.test/refunds), or foodcart.test",
+		"See help.foodcart.test/refunds?id=1#top", "See **https://foodcart.test**", "See https://foodcart.test, please",
+		"Bob (bob@live.com, first.last@live.com) paid 2,310.50 INR on 24.12.2026 at 5 p.m. in Pune, e.g. by card.",
+		"Fixed in 8.3.1 (see kb-205, FC-4521). Clear the cache/restart... then try again.",
+		"The invoice.pdf, the export.csv and settings.json are attached to the ticket; and/or ask us.",
+		`The log is in C:\Users\bob\log.txt // checked twice`, "Ratio 3:2, time 10:30, step 1/2.",
+	] {
+		body_rule(text) == "email_needs_approval"
+	}
+}
+
 # ------------------------------------------------------------------ HTTP routes: role + method + path
 
 req(method, path, role) := {"method": method, "path": path, "role": role}

@@ -32,11 +32,10 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 - Still open: none of the faults F1 to F36, but 21 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-24, cloud container, with the fixes B-122 to B-132; Docker services up, Vault on, Keycloak,
-  sandbox image, real embedding model): 1354 tests: 1329 passed, 18 failed (fixed and passed when run again: 14 were
-  older tests, see B-126, and 4 came from a test database that held rows written with another audit key), 1 expected
-  failure (password spraying per address), 6 skipped (release key, deepeval, detection model, shellcheck and gitleaks
-  were not there). Signed manifest: OK. Policy unit tests: 65 of 65 passed.
+- Last full test run (2026-12-25, cloud container, with the fixes B-122 to B-139; Docker services up, Vault on, Keycloak,
+  sandbox image, real embedding model): 1375 tests: 1354 passed, 1 failed (two new log fields were not in
+  docs/logging-standard.md; fixed and passed when run again), 1 expected failure (password spraying per address), 19
+  skipped (tools and keys that were not there). Policy unit tests: 70 of 70 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
 
@@ -48,18 +47,13 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
 
 ## Second outside review (2026-12-25)
 
-Each claim was checked against the code at `d8b6390`. These hold up, the most urgent first:
+Each claim was checked against the code at `d8b6390`. These hold up:
 
-- [ ] **Medium: a link without `https://` passes the email rule.** An email with `www.evil.com/?d=secret`,
-      `evil.com/?d=secret` or `//evil.com/x` gets an approval card instead of a refusal (`foreign_hosts` in
-      policy/zta.rego), and mail programs can turn such text into a link. The web-search rule already refuses `www.` and
-      bare hosts. A person still approves the exact text first. Needs: the same check for emails, with tests for links
-      without `https://`, `mailto:` and backslashes
-- [ ] **Medium: a program can get around the 16 KB output limit of the Docker sandbox.** The review suspected
-      `/proc/1/fd/1`, which is safe. `/proc/1/fd/10` is not, because the shell keeps the real output there: 200 MB came
-      through, and the process that called the sandbox grew from 64 MB to 759 MB. By default that process is the API, and
-      `run_python` needs no approval until the run has read documents or tickets. AWS uses the Lambda sandbox instead
-      (finding 9 of the audit). Needs: a limit on our side that stops the container, with a test
+- [x] ~~A link without `https://`, such as `www.evil.com/?d=secret`, passed the email rule (B-138). The rule now looks for
+      everything that a mail program can turn into a link, in the subject too~~
+- [x] ~~A program could get around the 16 KB output limit of the Docker sandbox and fill the API's memory (B-139). Our side
+      now counts as well and stops the container~~
+- [ ] On the PC after the merge: `docker compose restart opa` (policy/ changed)
 - [ ] Before any new feature, close the audit's High findings: the sandbox's AWS keys (5 and 6), proof that a person really
       approved (11), and confidential tickets that reach an outside model provider (docs/security-audit-2026-12-24.md)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least

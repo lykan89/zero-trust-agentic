@@ -11,7 +11,8 @@ runs in the API's or a tool server's process. Each call starts a fresh, throw-aw
 The code comes in on stdin; no host folder is mounted, no environment variable is passed (so no database URL,
 Vault token or API key), and there is no network at all, not even DNS. Python runs with -I (isolated mode:
 no PYTHONPATH, no user site-packages). A wall-clock limit kills the program (SANDBOX_TIMEOUT_SECONDS, default
-10); the host side kills the container too if Docker itself hangs. Output is capped at 16 KB.
+10); the host side kills the container too if Docker itself hangs. Output is capped at 16 KB, inside the container
+and again on our side: a program can write past the first cap (B-139), and is stopped when it does.
 
 SANDBOX_RUNTIME=runsc runs the container under gVisor (Linux with gVisor installed): the program then talks to
 gVisor's user-space kernel, not the host kernel, so a kernel exploit has far less to reach. Docker Desktop on
@@ -59,7 +60,8 @@ EXIT_MARK = "__zta_sandbox_exit__"
 _slots = threading.BoundedSemaphore(int(config.env("SANDBOX_CONCURRENCY") or "2"))
 
 # Runs inside the container: python with a hard time limit, all output to a file in the tmpfs, then the first
-# MAX_OUTPUT bytes of it and the exit code on a last line (the program cannot print after it).
+# MAX_OUTPUT bytes of it and the exit code on a last line (the program cannot print after it). A program can still
+# write to the container's real output, which this shell holds open in /proc/1/fd, so _run_container counts too.
 _SHELL = ('timeout -s KILL "$0" python -I - >/tmp/out 2>&1; rc=$?; head -c "$1" /tmp/out; '
           'printf "\\n%s%s" "$2" "$rc"')
 
@@ -74,8 +76,11 @@ class Result:
     output: str
     timed_out: bool
     seconds: float
+    too_much: bool = False   # it got around the output limit and was stopped
 
     def text(self) -> str:
+        if self.too_much:
+            return f"Stopped: the program wrote more than the sandbox gives back ({MAX_OUTPUT} bytes)."
         if self.timed_out:
             return f"Stopped: the program ran longer than {TIMEOUT_SECONDS} seconds.\n{self.output}".strip()
         if self.exit_code == 137:
@@ -95,6 +100,55 @@ def command(name: str) -> list[str]:
     if RUNTIME:
         cmd += ["--runtime", RUNTIME]
     return cmd + [IMAGE, "sh", "-c", _SHELL, str(TIMEOUT_SECONDS), str(MAX_OUTPUT), EXIT_MARK]
+
+
+def _run_container(name: str, code: str) -> tuple[int, bytes, bytes, bool]:
+    """Exit code of Docker, output, the end of the error output, and whether the container was killed for writing
+    more than it may. Holds no more than that in memory, whatever the program does. Raises subprocess.TimeoutExpired."""
+    limit = MAX_OUTPUT + len(f"\n{EXIT_MARK}255")
+    output, errors = bytearray(), bytearray()
+    too_much = threading.Event()
+    killer = threading.Thread(target=_kill, args=(name,), daemon=True)
+
+    def read_output(stream) -> None:
+        while chunk := stream.read1(65_536):
+            output.extend(chunk[:limit + 1 - len(output)])
+            if len(output) > limit and not too_much.is_set():
+                too_much.set()
+                killer.start()   # while we read on: `docker kill` waits until all output is read
+
+    def read_errors(stream) -> None:
+        while chunk := stream.read1(65_536):
+            errors.extend(chunk)
+            del errors[:-4096]
+
+    with subprocess.Popen(command(name), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        readers = [threading.Thread(target=read_output, args=(proc.stdout,), daemon=True),
+                   threading.Thread(target=read_errors, args=(proc.stderr,), daemon=True)]
+        for reader in readers:
+            reader.start()
+        try:
+            try:
+                proc.stdin.write(code.encode())
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass   # Docker ended before it read the program: its exit code and errors say why
+            proc.wait(timeout=TIMEOUT_SECONDS + 60)
+        except BaseException:
+            _kill(name)
+            proc.kill()
+            raise
+        finally:
+            for thread in [*readers, killer] if too_much.is_set() else readers:
+                thread.join(timeout=5)
+    return proc.returncode, bytes(output), bytes(errors), too_much.is_set()
+
+
+def _kill(name: str) -> None:
+    try:
+        subprocess.run([DOCKER, "kill", name], capture_output=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        logfire.warn("the sandbox container {container} did not stop", container=name)
 
 
 def available() -> bool:
@@ -120,17 +174,18 @@ def run(code: str, owner: tuple[str, str] | None = None) -> Result:
     started = time.monotonic()
     with _slots, logfire.span("sandbox run", runtime=RUNTIME or "runc", image=IMAGE.split("@")[0]) as span:
         try:
-            done = subprocess.run(command(name), input=code.encode(), capture_output=True,
-                                  timeout=TIMEOUT_SECONDS + 60)
+            returncode, output, errors, too_much = _run_container(name, code)
         except subprocess.TimeoutExpired:
-            subprocess.run([DOCKER, "kill", name], capture_output=True, timeout=30)
             return Result(137, "", True, time.monotonic() - started)
         seconds = time.monotonic() - started
-        raw = done.stdout.decode("utf-8", "replace")
+        span.set_attribute("too_much_output", too_much)
+        if too_much:
+            return Result(137, "", False, seconds, too_much=True)
+        raw = output.decode("utf-8", "replace")
         body, mark, rc = raw.rpartition("\n" + EXIT_MARK)
         if not mark:
-            err = done.stderr.decode("utf-8", "replace").strip()[-500:]
-            raise SandboxUnavailable(f"the sandbox did not start (docker exit {done.returncode}): {err}")
+            err = errors.decode("utf-8", "replace").strip()[-500:]
+            raise SandboxUnavailable(f"the sandbox did not start (docker exit {returncode}): {err}")
         exit_code = int(rc.strip() or "1")
         timed_out = exit_code == 137 and seconds >= TIMEOUT_SECONDS
         span.set_attribute("exit_code", exit_code)

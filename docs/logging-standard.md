@@ -95,11 +95,11 @@ In the last column: *word* is one of our own fixed words, *id* an identifier we 
 | `conversation_id`, `approval_id`, `ticket_id`, `doc_id`, `article_ids`, `embedded`, `id`, `kill_id`, `token_id`, `family`, `client_id` | Which record. `family` is the sign-in, `token_id` the token's id (not the token), `client_id` ours or "not one of ours" | id |
 | `method`, `path`, `space` | HTTP method; the route's template, OPA rule or Vault path; the section, if it looks like one | word |
 | `url`, `host`, `port` | One of our own services, without password and query | word |
-| `count`, `chunks`, `chunked`, `held`, `dropped`, `quarantined`, `comments`, `candidates`, `size`, `seconds`, `ttl`, `used`, `exit_code`, `timed_out`, `untrusted`, `rebuild`, `rerank` | How many, how large, how long, yes or no; `used`: calls, tokens and cost of the run | number |
+| `count`, `chunks`, `chunked`, `held`, `dropped`, `quarantined`, `comments`, `candidates`, `size`, `seconds`, `ttl`, `used`, `exit_code`, `timed_out`, `too_much_output`, `untrusted`, `rebuild`, `rerank` | How many, how large, how long, yes or no; `used`: calls, tokens and cost of the run | number |
 | `similarity`, `score`, `rerank_score` | How well the articles matched | number |
 | `found`, `findings` | Personal data found, counted per kind; for a ticket, whether it exists | number |
 | `args`, `result`, `zta.plan` | Tool arguments, tool result, the model's plan | digest |
-| `model`, `gen_ai.response.model`, `embedding_model`, `image`, `runtime` | Model (the second one: the model that answered, which may be the fallback), container image, sandbox type | word |
+| `model`, `gen_ai.response.model`, `embedding_model`, `image`, `runtime`, `container` | Model (the second one: the model that answered, which may be the fallback), container image, sandbox type, the random name we gave a sandbox container | word |
 | `identity`, `policies`, `username` | Which service read which secret from Vault; `username` is the short-lived database login Vault made, not a person | word, id |
 | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `zta.usage_estimated` | Tokens used | number |
 | `gen_ai.response.finish_reasons`, `zta.status`, `zta.tool_calls`, `zta.tools_called`, `zta.tools_offered`, `zta.plan_tools`, `zta.invalid_tool_call` | How a turn or call ended, tool names | word |

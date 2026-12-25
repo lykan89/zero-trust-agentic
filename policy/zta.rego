@@ -117,21 +117,59 @@ bad_body if trim_space(body) == ""
 
 bad_body if count(body) > t.email_limits.max_body
 
-# Links and images in an email are a way out too (the same trick as F7): only the organisation's hosts.
+# Links and images in an email are a way out too (the same trick as F7): only the organisation's hosts. Mail programs
+# make a link of more than "https://...", so this looks for everything that can become one (B-138), in the subject too.
+email_text := concat("\n", [subject, body])
+
+# What follows "https:", or any other name, and slashes of either kind.
+link_hosts_found contains lower(match[1]) if {
+	some match in regex.find_all_string_submatch_n(`(?i)[a-z][a-z0-9+.-]+:[/\\]+([^/\\\s)\]>"'?#]+)`, email_text, -1)
+}
+
+# What follows two slashes alone: //host.name, \\host.name
+link_hosts_found contains lower(match[1]) if {
+	some match in regex.find_all_string_submatch_n(`[/\\]{2}([^/\\\s)\]>"'?#]*\.[^/\\\s)\]>"'?#]+)`, email_text, -1)
+}
+
+# A name with a dot that is no email address: www.anything, or one with an ending that exists on the internet.
+link_hosts_found contains name if {
+	some match in regex.find_all_string_submatch_n(
+		`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+|((?:[\p{L}\p{N}][\p{L}\p{N}_-]*\.)+[\p{L}\p{N}][\p{L}\p{N}_-]*)`,
+		email_text, -1,
+	)
+	name := lower(match[1])
+	reads_as_host(name)
+}
+
+# mailto: opens a finished message to anyone, with any text in it.
+link_hosts_found contains "mailto" if {
+	some match in regex.find_all_string_submatch_n(`(?i)mailto:([^\s<>()\[\]"']*)`, email_text, -1)
+	address := trim_right(lower(match[1]), ".,;:!")
+	not address_inside(address)
+}
+
+reads_as_host(name) if regex.match(`^www\d*\.`, name)
+
+reads_as_host(name) if regex.find_n(`[^._-]+`, regex.replace(name, `^.*\.`, ""), 1)[0] in t.link_endings
+
+reads_as_host(name) if regex.match(`\.xn--[^.]*$`, name)
+
+address_inside(address) if {
+	regex.match(`^[a-z0-9._%+-]+@[a-z0-9.-]+$`, address)
+	endswith(address, concat("", ["@", domain]))
+}
+
 foreign_hosts contains host if {
-	some match in regex.find_all_string_submatch_n(`(?i)(?:https?|ftp)://([^/\s)\]>"'?#]+)`, body, -1)
-	host := lower(match[1])
+	some host in link_hosts_found
 	not link_allowed(host)
 }
 
+# Only a plain name can be ours: a browser reads https://other.com\.ours.com as other.com.
 link_allowed(host) if {
+	name := trim_right(host, ".,;:!*`_")
+	regex.match(`^[a-z0-9.-]+$`, name)
 	some allowed in object.get(t.link_hosts, input.tenant, [])
-	host == allowed
-}
-
-link_allowed(host) if {
-	some allowed in object.get(t.link_hosts, input.tenant, [])
-	endswith(host, concat("", [".", allowed]))
+	endswith(concat("", [".", name]), concat("", [".", allowed]))
 }
 
 ctx := object.get(input, "context", {})
@@ -187,7 +225,7 @@ email := deny("email_recipient", sprintf("%q is not one email address.", [to])) 
 )) if {
 	bad_body
 } else := deny("email_links", sprintf(
-	"The email links to another site (%s). Links and images may only point to %s.",
+	"The email links to another site (%s). Links and images may only point to %s. Mail programs also make a link of a name like www.example.com or example.com.",
 	[concat(", ", sort(foreign_hosts)), concat(", ", object.get(t.link_hosts, input.tenant, []))],
 )) if {
 	count(foreign_hosts) > 0
