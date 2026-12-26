@@ -1,10 +1,12 @@
-# PostgreSQL 17 + pgvector, the same image as docker-compose. In the cluster, not RDS: the app needs a real
-# superuser ("app") for its migrations, row-level security tests and the indexer, which RDS does not allow.
-# First start runs seed/*.sql (and creates Keycloak's database); data lives on an encrypted EBS volume.
+# PostgreSQL 17 + pgvector, the same image as docker-compose. In the cluster, not RDS, because a session's data ends with
+# the session and this costs less; the app itself needs no superuser (ADR 0033), so RDS would work.
+# The first start makes Keycloak's database, the owner "app" and Vault's login, and loads seed/*.sql as the owner
+# (postgres/first-start.sh). Only this pod knows the superuser's password, and no program logs in with it later. "app" has
+# no password: it acts only through the 15-minute logins that Vault makes. Data lives on an encrypted EBS volume.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: postgres-seed
+  name: postgres-first-start
 data:
   000_keycloak.sh: |
     #!/bin/sh
@@ -13,6 +15,20 @@ data:
     CREATE ROLE keycloak LOGIN PASSWORD '${KEYCLOAK_DB_PASSWORD}';
     CREATE DATABASE keycloak OWNER keycloak;
     SQL
+  first-start.sh: {{ .Values.files.postgresFirstStart | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-roles
+data:
+  roles.sql: {{ .Values.files.postgresRoles | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-seed
+data:
 {{- range $name, $body := .Values.files.seed }}
   {{ $name }}: {{ $body | quote }}
 {{- end }}
@@ -59,27 +75,35 @@ spec:
           image: {{ .Values.images.postgres }}
           {{- include "zta.containerSecurity" . | nindent 10 }}
           env:
-            - {name: POSTGRES_USER, value: app}
+            - {name: POSTGRES_USER, value: postgres}
             - {name: POSTGRES_DB, value: zta}
             - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
             - name: POSTGRES_PASSWORD
               valueFrom: {secretKeyRef: {name: zta-secrets, key: postgres-password}}
             - name: KEYCLOAK_DB_PASSWORD
               valueFrom: {secretKeyRef: {name: zta-secrets, key: keycloak-db-password}}
+            - name: VAULT_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-db-password}}
           ports:
             - containerPort: 5432
           readinessProbe:
-            exec: {command: ["pg_isready", "-U", "app", "-d", "zta"]}
+            exec: {command: ["pg_isready", "-U", "postgres", "-d", "zta"]}
             periodSeconds: 5
           resources:
             requests: {cpu: 100m, memory: 512Mi}
             limits: {memory: 1Gi}
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql/data}
-            - {name: seed, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: first-start, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: roles, mountPath: /database-setup, readOnly: true}
+            - {name: seed, mountPath: /seed, readOnly: true}
             - {name: run, mountPath: /var/run/postgresql}
             - {name: tmp, mountPath: /tmp}
       volumes:
+        - name: first-start
+          configMap: {name: postgres-first-start}
+        - name: roles
+          configMap: {name: postgres-roles}
         - name: seed
           configMap: {name: postgres-seed}
         - name: run

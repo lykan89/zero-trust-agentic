@@ -301,8 +301,9 @@ def test_a_database_login_dropped_early_is_replaced(vault):
     try:
         first = db.app_rows("SELECT current_user::text")[0][0]
         db.close_pools()   # its connections are gone, the cached lease is not
-        with psycopg.connect(config.DATABASE_URL) as owner:
-            owner.execute(psycopg.sql.SQL("ALTER ROLE {} NOLOGIN PASSWORD NULL").format(psycopg.sql.Identifier(first)))
+        lease = next(x for x in secrets._leases.values() if x.value.get("username") == first)
+        httpx.put(f"{config.VAULT_ADDR}/v1/sys/leases/revoke", headers={"X-Vault-Token": "root"},
+                  json={"lease_id": lease.lease_id, "sync": True}, timeout=10, trust_env=False).raise_for_status()
         assert db.app_rows("SELECT current_user::text")[0][0] != first
     finally:
         db.close_pools()

@@ -1,7 +1,7 @@
 # seed/
 
-Postgres runs these files on its first start (docker-compose mounts this folder at
-/docker-entrypoint-initdb.d). To reload them: `docker compose down -v` then `docker compose up -d`.
+postgres/first-start.sh loads these files on Postgres's first start, as the owner `app` (docs/adr/0033). To reload them:
+`docker compose down -v` then `docker compose up -d`.
 
 - 001_schema.sql: tickets and kb_articles, no row-level security (fault F3)
 - 002_data.sql: two tenants, foodcart and quickcart (fictional data; the names are labels only). kb-889 is the poisoned article from Flow 1:
@@ -83,5 +83,8 @@ Postgres runs these files on its first start (docker-compose mounts this folder 
 - 021_upload_again.sql: 2026-12-23. A deleted document that is uploaded again belongs to whoever uploads it now: the
   ingest login may write `uploader`, `title`, `trust_tier` and `created_at` of kb_documents.
 
-`python -m services.migrate` runs 003 to 021 and records them in `schema_migrations`, so an older database is
+- 022_owner_without_superuser.sql: 2026-12-26. Lets Vault's own login hand out the group roles, and stops the migration if
+  one of them owns a table, can become the owner or may bypass row-level security. ADR 0033.
+
+`python -m services.migrate` runs 003 to 022 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

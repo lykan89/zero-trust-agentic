@@ -1,6 +1,6 @@
 -- Iteration 4: conversations saved in Postgres (langgraph-checkpoint-postgres), with row-level security.
 -- services/agent/checkpoint.py creates the saver's own tables first (PostgresSaver.setup(), as the
--- superuser), then runs this file. On Postgres's first start (docker-entrypoint-initdb.d) the tables do not
+-- owner), then runs this file. On Postgres's first start (postgres/first-start.sh) the tables do not
 -- exist yet, so it does nothing then.
 --
 -- The saver's tables have no tenant column; the thread id is "tenant:user:conversation_id", built by the
@@ -21,7 +21,7 @@ BEGIN
     GRANT SELECT ON checkpoint_migrations TO zta_app;
     FOREACH t IN ARRAY ARRAY['checkpoints', 'checkpoint_blobs', 'checkpoint_writes'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+        EXECUTE format('ALTER TABLE %I NO FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('DROP POLICY IF EXISTS owner_only ON %I', t);
         EXECUTE format('CREATE POLICY owner_only ON %I USING (%s) WITH CHECK (%s)', t, owner_prefix, owner_prefix);
     END LOOP;

@@ -41,14 +41,14 @@ GRANT UPDATE (revoked_at, revoked_reason) ON refresh_sessions TO zta_app;
 GRANT UPDATE (used_at) ON refresh_tokens TO zta_app;
 
 ALTER TABLE refresh_sessions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE refresh_sessions FORCE ROW LEVEL SECURITY;
+ALTER TABLE refresh_sessions NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_sessions ON refresh_sessions;
 CREATE POLICY own_sessions ON refresh_sessions
     USING (tenant = current_setting('app.tenant_id', true) AND username = current_setting('app.user_id', true))
     WITH CHECK (tenant = current_setting('app.tenant_id', true) AND username = current_setting('app.user_id', true));
 
 ALTER TABLE refresh_tokens ENABLE ROW LEVEL SECURITY;
-ALTER TABLE refresh_tokens FORCE ROW LEVEL SECURITY;
+ALTER TABLE refresh_tokens NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_tokens ON refresh_tokens;
 CREATE POLICY own_tokens ON refresh_tokens
     USING (tenant = current_setting('app.tenant_id', true) AND username = current_setting('app.user_id', true))
