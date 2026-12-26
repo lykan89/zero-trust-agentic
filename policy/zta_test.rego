@@ -625,3 +625,54 @@ test_the_web_server_asks_the_first_rules_again if {
 again(q) := d if {
 	d := zta.web_question with input as {"args": {"question": q}}
 }
+
+# ------------------------------------------------------------------ text for a model (ADR 0032)
+
+outside_model := {"id": "main", "cleared_for": "public"}
+
+trusted_model := {"id": "trusted", "cleared_for": "confidential"}
+
+ticket_label := {"id": "FC-4521", "space": "tickets", "readers": ["developer"], "customer": "bob"}
+
+model_call(context, models) := d if {
+	d := zta.model_call with input as {"tenant": "foodcart", "role": "developer", "user": "alice", "context": context, "models": models}
+}
+
+test_public_text_may_go_to_every_model if {
+	d := model_call({"sensitive": []}, [outside_model, trusted_model])
+	d.verdict == "allow"
+	d.models == ["main", "trusted"]
+}
+
+test_confidential_text_goes_to_a_cleared_model_only if {
+	d := model_call({"sensitive": [ticket_label]}, [outside_model, trusted_model])
+	d.verdict == "allow"
+	d.models == ["trusted"]
+}
+
+test_without_a_cleared_model_confidential_text_stays if {
+	every models in [[outside_model], [], null, "main"] {
+		d := model_call({"sensitive": [ticket_label]}, models)
+		d.verdict == "deny"
+		d.rule == "model_not_cleared"
+		d.models == []
+	}
+}
+
+test_missing_or_broken_labels_count_as_confidential if {
+	every context in [{}, null, "none", {"sensitive": null}, {"sensitive": false}, {"sensitive": ""}, {"sensitive": {}}, {"untrusted": false}] {
+		model_call(context, [outside_model, trusted_model]).models == ["trusted"]
+	}
+}
+
+test_a_clearance_nobody_knows_counts_as_none if {
+	every cleared_for in ["", "secret", "Public", null, true, ["confidential"]] {
+		model_call({"sensitive": []}, [{"id": "main", "cleared_for": cleared_for}]).verdict == "deny"
+	}
+	model_call({"sensitive": []}, [{"id": "main"}]).verdict == "deny"
+}
+
+test_a_question_without_labels_or_models_is_refused if {
+	d := zta.model_call with input as {}
+	d.verdict == "deny"
+}

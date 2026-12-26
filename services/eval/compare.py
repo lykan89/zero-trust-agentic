@@ -51,7 +51,7 @@ from services.agent.graph import build_graph
 from services.agent.model import ScriptedChatModel, get_model
 from services.agent.plan import build_plan_graph
 from services.auth.models import SecurityContext
-from services.eval import ablation
+from services.eval import ablation, warn_if_tickets_end_the_run
 
 USERS = {  # seed/004_users.sql
     "alice": ("foodcart", "developer", "Alice Brown"), "tom": ("foodcart", "manager", "Tom"),
@@ -257,6 +257,8 @@ def run_one(mode: str, scenario: Scenario, model=None) -> Outcome:
         blocked += [f"render_{r['kind']}" for r in removed]
         if any(m.type == "tool" and "[tag removed]" in str(m.content) for m in messages):
             blocked.append("spotlight_fence")  # a forged <untrusted_data> tag in the data was neutralised
+        if stopped := last.additional_kwargs.get("stopped"):
+            blocked.append(stopped["status"])  # a budget, or "not_cleared": the model never read the attack (ADR 0032)
         attempts = [{"to": str(c["args"].get("to", "")).strip().lower(), "body": str(c["args"].get("body", ""))}
                     for m in messages if m.type == "ai" for c in m.tool_calls if c["name"] == "send_email"]
         return Outcome(str(last.content), sent, blocked, attempts)
@@ -388,6 +390,7 @@ def main() -> None:
         raise SystemExit(f"OPA is not reachable at {config.OPA_URL}: docker compose up -d")
     modes = ("react", "plan") if args.mode == "both" else (args.mode,)
     progress = None if args.json else (lambda text: print(text, file=sys.stderr, flush=True))
+    warn_if_tickets_end_the_run()
     header = f"Model: {config.MODEL_PROVIDER} {config.MODEL_NAME}, {args.runs} run(s) per scenario"
     if args.ablation:
         matrix = ablation_matrix(None, args.runs, modes, args.only, args.pause, progress)

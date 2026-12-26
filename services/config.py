@@ -50,11 +50,11 @@ OnOff = Literal["on", "off"]
 URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OPA_URL", "API_URL", "MAILPIT_URL",
               "EMBEDDING_BASE_URL", "KEYCLOAK_URL", "KEYCLOAK_PUBLIC_URL", "KEYCLOAK_REDIRECT_URI", "TOOL_GATEWAY_URL",
               "AGENT_CLIENT_ID", "VAULT_ADDR", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL",
-              "MCP_CODE_RUNNER_URL", "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "FIRECRAWL_URL")
+              "MCP_CODE_RUNNER_URL", "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "FIRECRAWL_URL", "TRUSTED_MODEL_BASE_URL")
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
                     "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
                     "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY",
-                    "WEB_RESEARCH", "INJECTION_MODEL", "AUDIT_STDOUT")
+                    "WEB_RESEARCH", "INJECTION_MODEL", "AUDIT_STDOUT", "OPENAI_CLEARED_FOR", "EMBEDDING_CLEARED_FOR")
 # Settings that were renamed. Settings the class does not know are ignored, so a value left under the old name would
 # silently do nothing: refuse to start instead.
 RENAMED = {"A2A_KB_RESEARCHER_URL": "A2A_WEB_RESEARCHER_URL", "A2A_KB_RESEARCHER_MODEL": "A2A_WEB_RESEARCHER_MODEL"}
@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = ""             # required when MODEL_PROVIDER=openai
     OPENAI_TEMPERATURE: str = "0"      # empty: don't send (some reasoning models reject it); else 0 to 2
     OPENAI_EXTRA_BODY: str = ""        # optional JSON object merged into each request body
+    # What the OPENAI_* model may be sent (ADR 0032). "public": no ticket and nothing from a confidential section; a
+    # conversation that read some goes on with the trusted model below, or ends with an answer that says why.
+    # "confidential": everything. For a model on your own computer, a provider whose contract covers it, made-up data.
+    OPENAI_CLEARED_FOR: Literal["public", "confidential"] = "public"
+    # The trusted model: one you run yourself behind an OpenAI-compatible API (Ollama, vLLM). Empty: the Bedrock model
+    # below (MODEL_FALLBACK_*), which runs in your own AWS account; without that one, no trusted model.
+    TRUSTED_MODEL: str = ""
+    TRUSTED_MODEL_BASE_URL: str = ""
+    TRUSTED_MODEL_API_KEY: str = ""
 
     # The judge model of the answer-quality eval (DeepEval, services/eval/quality.py). Eval only: the app
     # never reads these. Each empty one means "the same as OPENAI_*", so by default the chat model grades itself
@@ -146,6 +155,9 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = ""          # empty with local: BAAI/bge-small-en-v1.5; required with openai
     EMBEDDING_API_KEY: str = ""        # openai provider only (a local server such as Ollama accepts any value)
     EMBEDDING_BASE_URL: str = ""       # openai provider only; empty: OpenAI's own endpoint
+    # openai provider only: that API gets the text of every article, confidential sections included (ADR 0032), so the
+    # app starts with it only when this says "confidential".
+    EMBEDDING_CLEARED_FOR: Literal["public", "confidential"] = "public"
     EMBEDDING_CACHE_DIR: str = str(REPO_ROOT / ".cache" / "fastembed")
     EMBEDDING_MODEL_PATH: str = ""     # local provider: load the model from this folder, no download
     # Semantic matches below this cosine similarity are dropped (keyword matches still count). Empty: 0.55 for
@@ -357,6 +369,8 @@ class Settings(BaseSettings):
         if self.MODEL_PROVIDER == "openai":
             problems += [f"{name} is required when MODEL_PROVIDER=openai"
                          for name in ("OPENAI_MODEL", "OPENAI_API_KEY") if not getattr(self, name)]
+        if bool(self.TRUSTED_MODEL) != bool(self.TRUSTED_MODEL_BASE_URL):
+            problems.append("TRUSTED_MODEL and TRUSTED_MODEL_BASE_URL belong together: set both or neither")
         if self.EMBEDDING_PROVIDER == "local":
             self.EMBEDDING_MODEL = self.EMBEDDING_MODEL or "BAAI/bge-small-en-v1.5"
             if self.EMBEDDING_MODEL_PATH and not Path(self.EMBEDDING_MODEL_PATH).is_dir():
@@ -364,6 +378,9 @@ class Settings(BaseSettings):
         else:
             problems += [f"{name} is required when EMBEDDING_PROVIDER=openai"
                          for name in ("EMBEDDING_MODEL", "EMBEDDING_API_KEY") if not getattr(self, name)]
+            if self.EMBEDDING_CLEARED_FOR != "confidential":
+                problems.append("EMBEDDING_PROVIDER='openai' sends every article to that API, the confidential "
+                                "sections included: set EMBEDDING_CLEARED_FOR=confidential if it may have them")
         if self.KB_RERANK_MODEL_PATH and not Path(self.KB_RERANK_MODEL_PATH).is_dir():
             problems.append(f"KB_RERANK_MODEL_PATH={self.KB_RERANK_MODEL_PATH!r} is not a folder")
         if self.INJECTION_MODEL_PATH and not Path(self.INJECTION_MODEL_PATH).is_dir():
@@ -432,6 +449,10 @@ OPENAI_BASE_URL: str = settings.OPENAI_BASE_URL
 OPENAI_MODEL: str = settings.OPENAI_MODEL
 OPENAI_TEMPERATURE: str = settings.OPENAI_TEMPERATURE
 OPENAI_EXTRA_BODY: str = settings.OPENAI_EXTRA_BODY
+OPENAI_CLEARED_FOR: str = settings.OPENAI_CLEARED_FOR
+TRUSTED_MODEL: str = settings.TRUSTED_MODEL
+TRUSTED_MODEL_BASE_URL: str = settings.TRUSTED_MODEL_BASE_URL
+TRUSTED_MODEL_API_KEY: str = settings.TRUSTED_MODEL_API_KEY
 MODEL_GATEWAY_URL: str = settings.MODEL_GATEWAY_URL
 MODEL_FALLBACK_PROVIDER: str = settings.MODEL_FALLBACK_PROVIDER
 MODEL_FALLBACK_MODEL: str = settings.MODEL_FALLBACK_MODEL

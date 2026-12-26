@@ -136,9 +136,20 @@ variable "firecrawl_api_key_parameter" {
 }
 
 variable "fallback_model_id" {
-  description = "Bedrock model Portkey falls back to when the primary model fails. Empty = no fallback."
+  description = "Bedrock model: answers when the primary model fails, and gets the confidential text the primary may not have (ADR 0032). Empty = neither."
   type        = string
   default     = "openai.gpt-oss-120b-1:0"
+}
+
+variable "model_cleared_for" {
+  description = "What the primary model may be sent: \"public\" (tickets and confidential sections go to the Bedrock model instead) or \"confidential\" (everything)."
+  type        = string
+  default     = "public"
+
+  validation {
+    condition     = contains(["public", "confidential"], var.model_cleared_for)
+    error_message = "model_cleared_for must be \"public\" or \"confidential\"."
+  }
 }
 
 variable "enable_waf" {

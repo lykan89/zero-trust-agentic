@@ -148,12 +148,13 @@ def invoke_agent_span(ctx, conversation_id: str, mode: str) -> Iterator[Any]:
 
 
 @contextmanager
-def chat_span(ctx, purpose: str = "agent") -> Iterator[Any]:
-    """One model call. Usage and finish reason are set by record_chat()."""
+def chat_span(ctx, purpose: str = "agent", model: str = "") -> Iterator[Any]:
+    """One call of `model` (empty: the main one). Usage and finish reason are set by record_chat()."""
+    model = model or config.MODEL_NAME
     attrs = {"gen_ai.operation.name": "chat", "gen_ai.provider.name": provider_name(),
-             "gen_ai.request.model": config.MODEL_NAME, "gen_ai.agent.id": ctx.agent_id, "zta.purpose": purpose,
+             "gen_ai.request.model": model, "gen_ai.agent.id": ctx.agent_id, "zta.purpose": purpose,
              "zta.tenant": ctx.tenant, "zta.user": ctx.user}
-    with logfire.span("chat {gen_ai.request.model}", _span_name=f"chat {config.MODEL_NAME}",
+    with logfire.span("chat {gen_ai.request.model}", _span_name=f"chat {model}",
                       _span_kind=SpanKind.CLIENT, **attrs) as span:
         yield span
 
@@ -168,10 +169,12 @@ def _answering_model(response) -> str:
     return name if isinstance(name, str) and _MODEL_NAME.fullmatch(name) else ""
 
 
-def record_chat(span, messages_in: list, response, usage: dict[str, int]) -> None:
+def record_chat(span, messages_in: list, response, usage: dict[str, int], asked_for: str = "") -> None:
+    """asked_for: the model the call went to (empty: the main one)."""
     if model := _answering_model(response):
         span.set_attribute("gen_ai.response.model", model)
-        if model == config.MODEL_FALLBACK_MODEL:   # a line of its own: the primary model is failing
+        # A line of its own: the primary model is failing. Not when this model was the one asked (confidential text).
+        if model == config.MODEL_FALLBACK_MODEL != asked_for:
             logfire.warn("the fallback model answered: {model}", model=model)
     span.set_attribute("gen_ai.usage.input_tokens", usage.get("input_tokens", 0))
     span.set_attribute("gen_ai.usage.output_tokens", usage.get("output_tokens", 0))

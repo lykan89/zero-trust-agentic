@@ -198,7 +198,8 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 | `enable_falco` | true | Falco runtime detection |
 | `enable_bedrock_endpoint` | true | private VPC endpoint for Bedrock |
 | `enable_bedrock_guardrail` | true | Bedrock Guardrail as a second prompt-injection check on uploads |
-| `fallback_model_id` | `openai.gpt-oss-120b-1:0` | Portkey falls back to this Bedrock model when DeepSeek fails; `""` = off |
+| `fallback_model_id` | `openai.gpt-oss-120b-1:0` | Bedrock model that answers when DeepSeek fails, and that gets the confidential text DeepSeek may not have ([ADR 0032](../docs/adr/0032-labels-before-the-model.md)); `""` = off, then nobody answers about a ticket |
+| `model_cleared_for` | `public` | what DeepSeek may be sent; `confidential` = everything, tickets included |
 | `enable_web_research` | false | web research (ADR 0026): the web tool server and its way out to `api.firecrawl.dev`; needs `/zta/firecrawl-api-key` |
 | `enable_sentinel` | false | security events to Microsoft Sentinel and alarms by e-mail (ADR 0031); needs the `detection` stack and its secret, [docs/alerts.md](../docs/alerts.md) |
 | `allowed_cidrs` | `["0.0.0.0/0"]` | who may open the site; e.g. `-var='allowed_cidrs=["203.0.113.7/32"]'` |

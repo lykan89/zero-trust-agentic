@@ -47,6 +47,7 @@ from datetime import datetime, timedelta, timezone  # noqa: E402
 from typing import Callable  # noqa: E402
 
 from services import config  # noqa: E402
+from services.eval import warn_if_tickets_end_the_run  # noqa: E402
 from services.eval.quality_set import CASES, Case  # noqa: E402
 
 USERS = {  # seed/004_users.sql (admins left out: they read no confidential section)
@@ -143,6 +144,8 @@ def run_agent(case: Case, mode: str = "react", model=None) -> Answer:
     except Exception as exc:   # one broken run must not sink the others
         return Answer(case.id, "", error=f"{type(exc).__name__}: {exc}"[:300])
     messages = result["messages"]
+    if stopped := messages[-1].additional_kwargs.get("stopped"):   # a budget, or no model that may have the text
+        return Answer(case.id, "", error=f"stopped ({stopped['status']}): {stopped['reason']}"[:300])
     contexts, ids = retrieved(messages)
     tools = [c["name"] for m in messages if m.type == "ai" for c in m.tool_calls]
     return Answer(case.id, str(messages[-1].content), contexts, ids, tools)
@@ -300,6 +303,7 @@ def main(argv: list[str] | None = None) -> None:
     from services.eval import judge as judges
     if not policy.health():
         raise SystemExit(f"OPA is not reachable at {config.OPA_URL}: docker compose up -d")
+    warn_if_tickets_end_the_run()
     settings = judges.settings_from_config()
     judge = judges.judge(settings)
 

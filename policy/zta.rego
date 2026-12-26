@@ -455,6 +455,26 @@ gateway := deny("mcp_method", sprintf("The gateway only forwards tools/call, not
 	object.get(input.token, "approval", "") == ""
 } else := allow("gateway", sprintf("%s may call %s with this token.", [input.token.role, input.name]))
 
+# ------------------------------------------------------------------ text for a model (ADR 0032)
+
+# The app asks right before every call of a chat model: POST /v1/data/zta/model_call with
+#   input = {tenant, role, user, context: {sensitive: [...]}, models: [{id, cleared_for}]}
+# context.sensitive lists the confidential items in the text that the model would get (the labels of the decision
+# above), models the ones the app has. cleared_for is what whoever runs the app says a model may be sent: "public"
+# or "confidential". The answer has the shape of decision, plus the ids of the models that may get this text. Labels
+# that are missing or not a list count as confidential, and a clearance nobody knows counts as none.
+only_public_text if input.context.sensitive == []
+
+clearances := {"public", "confidential"} if only_public_text
+
+clearances := {"confidential"} if not only_public_text
+
+cleared_models := [m.id | some m in input.models; m.cleared_for in clearances]
+
+model_call := object.union(deny("model_not_cleared", "This conversation read confidential text (a ticket or a confidential section), and no model set up here may be sent that."), {"models": []}) if {
+	count(cleared_models) == 0
+} else := object.union(allow("model_cleared", "These models may be sent this text."), {"models": cleared_models})
+
 # ------------------------------------------------------------------ document upload (Flow 2)
 
 # The API asks before it ingests a file: POST /v1/data/zta/upload with input = {role, space, kind, size}.

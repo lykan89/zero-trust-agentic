@@ -52,7 +52,7 @@ Found by our own review of the same day.
 | Keycloak's built-in client `admin-cli` took passwords directly, past the sign-in page | Medium | Fixed (B-123) |
 | A made-up address in the same header got around the alarm for failed sign-ins | Medium | Fixed (B-124) |
 | In plan mode an email was dropped when the approval took longer than three minutes | Medium | Fixed (B-131) |
-| Nothing checks the labels before text goes to the model: confidential tickets reach an outside provider | High with real data | Open |
+| Nothing checks the labels before text goes to the model: confidential tickets reach an outside provider | High with real data | Fixed (B-143, ADR 0032) |
 | The migrations and the indexer need a database superuser, which Amazon RDS doesn't give | Medium | Open |
 
 ## The order
@@ -60,5 +60,5 @@ Found by our own review of the same day.
 1. The sign-in (B-122 to B-124).
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
-4. Before real customer data: labels before the model; the superuser, 7 and 21; uploads: 16, 17, 19.
+4. Before real customer data: labels before the model (done, B-143); the superuser, 7 and 21; uploads: 16, 17, 19.
 5. After that: approvals and token signing (10, 11, 12, 15); 3, 4, 20, 24; the rest.

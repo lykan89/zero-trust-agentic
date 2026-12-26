@@ -26,6 +26,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 from services import config
 
+from . import model_gateway
 from .labels import unfence
 
 Step = Callable[[list[BaseMessage]], AIMessage]
@@ -348,23 +349,48 @@ def get_model() -> BaseChatModel:
     if not config.OPENAI_API_KEY:
         raise RuntimeError("MODEL_PROVIDER=openai but OPENAI_API_KEY is empty in .env "
                            "(a local server such as Ollama accepts any value)")
-    from langchain_openai import ChatOpenAI
-
     kwargs: dict[str, Any] = {"model": config.OPENAI_MODEL, "api_key": config.OPENAI_API_KEY}
     if config.MODEL_GATEWAY_URL:
         # Cloud: through the model gateway, which routes to OPENAI_BASE_URL and falls back (model_gateway.py).
-        from services.agent import model_gateway
-
-        kwargs["base_url"] = config.MODEL_GATEWAY_URL
-        kwargs.update(model_gateway.http_clients())
+        kwargs |= _through_the_gateway(model_gateway.routing_config)
     elif config.OPENAI_BASE_URL:
         kwargs["base_url"] = config.OPENAI_BASE_URL
-    if config.OPENAI_TEMPERATURE.strip():
-        kwargs["temperature"] = float(config.OPENAI_TEMPERATURE)
     if config.OPENAI_EXTRA_BODY.strip():
         # Provider-specific request fields, e.g. DeepSeek's {"thinking": {"type": "disabled"}}.
         try:
             kwargs["extra_body"] = json.loads(config.OPENAI_EXTRA_BODY)
         except json.JSONDecodeError as exc:
             raise RuntimeError(f"OPENAI_EXTRA_BODY in .env is not valid JSON: {exc}") from exc
+    return _client(kwargs)
+
+
+def _through_the_gateway(routing: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    return {"base_url": config.MODEL_GATEWAY_URL, **model_gateway.http_clients(routing)}
+
+
+def _client(kwargs: dict[str, Any]) -> BaseChatModel:
+    from langchain_openai import ChatOpenAI
+
+    if config.OPENAI_TEMPERATURE.strip():
+        kwargs["temperature"] = float(config.OPENAI_TEMPERATURE)
     return ChatOpenAI(**kwargs)
+
+
+def trusted_model_name() -> str:
+    """The model that may be sent confidential text when the OPENAI_* model may not (ADR 0032); "" without one."""
+    if config.MODEL_PROVIDER == "scripted":   # runs in this process: nothing leaves, no other model is needed
+        return ""
+    if config.TRUSTED_MODEL:
+        return config.TRUSTED_MODEL
+    return config.MODEL_FALLBACK_MODEL if config.MODEL_GATEWAY_URL and config.MODEL_FALLBACK_PROVIDER else ""
+
+
+def get_trusted_model() -> BaseChatModel | None:
+    """One you run yourself (TRUSTED_MODEL_*), or else the Bedrock model in your own AWS account."""
+    name = trusted_model_name()
+    if not name:
+        return None
+    if config.TRUSTED_MODEL:
+        return _client({"model": name, "base_url": config.TRUSTED_MODEL_BASE_URL,
+                        "api_key": config.TRUSTED_MODEL_API_KEY or "none"})   # Ollama takes any value
+    return _client({"model": name, "api_key": "none", **_through_the_gateway(model_gateway.bedrock_config)})

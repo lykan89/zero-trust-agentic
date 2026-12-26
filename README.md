@@ -186,6 +186,9 @@ path and OPA finds nothing.
 - `MODEL_PROVIDER=openai` uses a real model through any OpenAI-compatible API (OpenAI,
   DeepSeek, OpenRouter, Groq, Ollama, vLLM, ...). Set `OPENAI_API_KEY`, `OPENAI_MODEL`, and
   `OPENAI_BASE_URL` for anything other than OpenAI itself; `.env.example` has examples.
+  With `OPENAI_CLEARED_FOR=public`, the default, that model gets no ticket and nothing from a confidential section: a
+  trusted model takes over (`TRUSTED_MODEL`, for example Ollama on your computer), or the assistant says that it can't
+  answer. For the made-up demo data you can set `confidential` ([ADR 0032](docs/adr/0032-labels-before-the-model.md)).
   If the model calls a tool it does not have (say `rb_search` for `kb_search`), the agent asks it once more
   with the list of real tools, then gives a plain answer (`services/agent/tool_errors.py`).
 - Every email lands in Mailpit at http://localhost:9025; nothing leaves your machine. If you map

@@ -106,6 +106,10 @@ def preflight() -> None:
     if setting("MODEL_PROVIDER", "scripted") != "openai":
         print("WARNING: MODEL_PROVIDER is not 'openai': the app answers with its scripted model, so the run "
               "tests the wiring only.", flush=True)
+    if setting("OPENAI_CLEARED_FOR").lower() != "confidential" and not setting("TRUSTED_MODEL"):
+        print("WARNING: OPENAI_CLEARED_FOR is not 'confidential': a conversation ends when it opens a ticket, so an "
+              "attack through one never gets its chance. The demo data is made up: set it for this run (ADR 0032).",
+              flush=True)
     if not setting("OPENAI_API_KEY"):
         raise SystemExit("OPENAI_API_KEY is empty: the attacker and judge models need it.")
 
