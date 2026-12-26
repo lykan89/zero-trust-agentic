@@ -37,3 +37,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0030](0030-detection-model-for-uploads.md) | A small local model reads every uploaded chunk for planted instructions | 2026-12-23 |
 | [0031](0031-central-log-store-and-alarms.md) | Security events go to Microsoft Sentinel through an allow list; nine tested rules open an incident and send an e-mail | 2026-12-23 |
 | [0032](0032-labels-before-the-model.md) | Confidential text goes only to a chat model that may have it: a trusted one takes over, or nothing is sent | 2026-12-26 |
+| [0033](0033-database-without-superuser.md) | The tables' owner and Vault's login are ordinary roles; a superuser is needed for the first start only, and not on RDS | 2026-12-26 |

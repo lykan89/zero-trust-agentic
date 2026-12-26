@@ -1,7 +1,8 @@
 """Database connections: row-level security by tenant (iteration 1) and by role (iteration 2).
 
 Two roles, two URLs:
-- DATABASE_URL, the superuser "app": migrations (seed/*.sql) and the knowledge base indexer only. With Vault on,
+- DATABASE_URL, the owner "app": migrations (seed/*.sql) and the knowledge base indexer only. No superuser
+  (postgres/roles.sql, ADR 0033), but row-level security does not hold for the owner of a table. With Vault on,
   only the migrate identity gets an owner login (`python -m services.migrate`); the API checks that the schema is
   current (schema_ready) and never migrates itself.
 - APP_DATABASE_URL, the runtime role "zta_app": every query a request makes. Not a superuser, no
@@ -38,7 +39,8 @@ MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql
               "008_ticket_comments.sql", "009_run_supervisor.sql", "011_ingest.sql", "012_tool_roles.sql",
               "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql",
               "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql",
-              "019_web_research.sql", "020_scope_proof.sql", "021_upload_again.sql"]
+              "019_web_research.sql", "020_scope_proof.sql", "021_upload_again.sql",
+              "022_owner_without_superuser.sql"]
 # Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
 STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)
@@ -49,7 +51,7 @@ def _digest(name: str) -> str:
 
 
 def migrate() -> None:
-    """Brings an existing database up to date, as the owner: the static superuser, or with Vault a
+    """Brings an existing database up to date, as the owner: the static login of "app", or with Vault a
     15-minute login of the migrate identity that acts as the owner (services/secrets.py). Then the checkpoint
     tables (iteration 4). Records each file's SHA-256 in schema_migrations."""
     with psycopg.connect(secrets.admin_database_url()) as conn:
@@ -64,6 +66,30 @@ def migrate() -> None:
                          "SET sha256 = EXCLUDED.sha256, applied_at = now()", (name, _digest(name)))
     from services.agent import checkpoint
     checkpoint.setup()
+
+
+def check_runtime_logins() -> None:
+    """Row-level security keeps the companies apart, and it does not hold for a superuser, for BYPASSRLS, or for whoever
+    owns the tables. So the API does not start with such a login (APP_DATABASE_URL set to the owner's, say). The logins
+    that Vault makes are members of group roles, which every migration checks in the same way (seed/022)."""
+    settings = {"runtime": "APP_DATABASE_URL"} | ({} if secrets.vault_enabled() else {"ingest": "INGEST_DATABASE_URL"})
+    for login, setting in settings.items():
+        with runtime_connection(login) as conn:
+            name, bypasses, owns = conn.execute(
+                "SELECT rolname, rolsuper OR rolbypassrls, EXISTS (SELECT FROM pg_class WHERE relrowsecurity "
+                "AND pg_has_role(relowner, 'MEMBER')) FROM pg_roles WHERE rolname = current_user").fetchone()
+        if bypasses or owns:
+            why = "is a superuser or has BYPASSRLS" if bypasses else "owns the tables, or can become their owner"
+            raise RuntimeError(f"The database login {name} {why}, so row-level security would not hold for it. "
+                               f"Check {setting} (.env.example).")
+
+
+def owner_is_superuser() -> bool:
+    """True for a database that was made before the owner became an ordinary role (ADR 0033). Asked as the owner: the
+    migration job has no other login."""
+    with psycopg.connect(secrets.admin_database_url()) as conn:
+        secrets.assume_owner_role(conn)
+        return conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()[0]
 
 
 def schema_problems() -> list[str]:

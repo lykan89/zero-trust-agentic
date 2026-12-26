@@ -291,8 +291,8 @@ POST /chat  Authorization: Bearer <JWT>  {"message": "...", "conversation_id": "
 
 ## Row-level security (iteration 1)
 
-Two database roles: `app` (superuser) runs migrations and the knowledge base indexer; `zta_app`
-(no superuser, no BYPASSRLS, read-only except adding ticket comments) runs every query a request makes. `services/db.py` sets
+Two database roles: `app` (owns the tables, no superuser: [ADR 0033](docs/adr/0033-database-without-superuser.md)) runs
+migrations and the knowledge base indexer; `zta_app` (owns nothing, no BYPASSRLS, read-only except adding ticket comments) runs every query a request makes. `services/db.py` sets
 `app.tenant_id` from the signed-in user's token for each transaction, and the policies in
 `seed/005_row_level_security.sql` hide every other tenant's tickets and articles. No tenant set: no rows.
 
@@ -673,7 +673,7 @@ docs/red-team-results.md.
 
 ```
 services/config.py          every setting, typed and checked at startup (pydantic-settings; python -m services.config)
-services/db.py              connections: superuser for migrations, runtime logins with tenant, role and user set (RLS)
+services/db.py              connections: the owner for migrations, runtime logins with tenant, role and user set (RLS)
 services/policy.py          asks OPA: routes per role, tools per role, decide() per tool call, may_approve(), budget(),
                             may_kill(), gateway(), upload rules; fails closed
 services/secrets.py         database and SMTP credentials: Vault (dynamic logins, one AppRole per tool server) or .env
@@ -736,6 +736,7 @@ policy/                     the OPA policy: zta.rego, data.json (tables), authz.
 manifests/                  release.json + signature, release public key, signed Agent Cards
 keycloak/realm-zta.json     the Keycloak realm: users, roles, client, token and lockout settings
 vault/init.sh               configures the dev Vault (run by docker compose's vault-init)
+postgres/                   the database's first start: roles.sql (the owner, Vault's login, extensions), then the seed files
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,
                             refresh tokens, Keycloak sessions, chunks, web research, scope proofs (seed/README.md)

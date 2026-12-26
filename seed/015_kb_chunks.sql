@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS kb_article_chunks (
 CREATE INDEX IF NOT EXISTS kb_article_chunks_tenant ON kb_article_chunks (tenant, embedding_model);
 
 ALTER TABLE kb_article_chunks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE kb_article_chunks FORCE ROW LEVEL SECURITY;
+ALTER TABLE kb_article_chunks NO FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation ON kb_article_chunks;
 CREATE POLICY tenant_isolation ON kb_article_chunks

@@ -29,6 +29,9 @@ def main() -> int:
     count = index_articles()
     print(f"Database up to date: {len(db.MIGRATIONS)} migrations; embedded {count} new article(s) with "
           f"{embeddings.model_id()}.")
+    if db.owner_is_superuser():
+        print("Note: this database was made before its owner stopped being a superuser. It works as before. How to "
+              "make a new one: docs/adr/0033-database-without-superuser.md")
     db.close_pools()
     return 0
 

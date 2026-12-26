@@ -22,7 +22,7 @@ REVOKE ALL ON ticket_comments FROM zta_app;
 GRANT SELECT, INSERT (ticket_id, body, tenant, author) ON ticket_comments TO zta_app;
 
 ALTER TABLE ticket_comments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ticket_comments FORCE ROW LEVEL SECURITY;
+ALTER TABLE ticket_comments NO FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation ON ticket_comments;
 CREATE POLICY tenant_isolation ON ticket_comments

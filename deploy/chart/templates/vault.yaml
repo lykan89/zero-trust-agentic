@@ -89,8 +89,8 @@ spec:
             - {name: HOME, value: /tmp}
             - name: VAULT_TOKEN
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-root-token}}
-            - name: PG_SUPERUSER_PASSWORD
-              valueFrom: {secretKeyRef: {name: zta-secrets, key: postgres-password}}
+            - name: PG_VAULT_PASSWORD
+              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-db-password}}
             - name: API_TOKEN_ID
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-api-token}}
             {{- range $name := list "kb-search" "tickets" "email" "ingest" "sandbox" "gateway" "migrate" "web" "researcher" }}

@@ -31,7 +31,7 @@ set -eu
 export VAULT_ADDR="${VAULT_ADDR:-http://vault:8200}"
 # The cloud deployment (deploy/chart) passes its own values; locally the dev defaults below apply.
 PG_HOST="${PG_HOST:-postgres}"
-PG_SUPERUSER_PASSWORD="${PG_SUPERUSER_PASSWORD:-app}"
+PG_VAULT_PASSWORD="${PG_VAULT_PASSWORD:-zta_vault}"
 API_TOKEN_ID="${API_TOKEN_ID:-zta-api-dev-token}"
 
 until vault status >/dev/null 2>&1; do sleep 1; done
@@ -40,22 +40,33 @@ until vault status >/dev/null 2>&1; do sleep 1; done
 vault audit list 2>/dev/null | grep -q '^file/' || vault audit enable file file_path=stdout
 
 vault secrets enable -path=database database 2>/dev/null || true
-# Vault connects as the superuser to create and drop logins. In production rotate this password at once
-# (vault write -f database/rotate-root/zta) so that only Vault knows it; dev mode would lose it on restart.
-vault write database/config/zta \
-  plugin_name=postgresql-database-plugin \
-  connection_url="postgresql://{{username}}:{{password}}@${PG_HOST}:5432/zta?sslmode=disable" \
-  allowed_roles='zta-runtime,zta-migrate,zta-kb-search,zta-tickets,zta-ingest,zta-email,zta-gateway,zta-web,zta-researcher' \
-  username=app password="$PG_SUPERUSER_PASSWORD" \
-  password_authentication=scram-sha-256
+# Vault connects as zta_vault to create and drop logins: no superuser, owns nothing, reads nothing (postgres/roles.sql).
+# In production rotate this password at once (vault write -f database/rotate-root/zta) so that only Vault knows it; dev
+# mode would lose it on restart.
+connect_as() {
+  vault write database/config/zta \
+    plugin_name=postgresql-database-plugin \
+    connection_url="postgresql://{{username}}:{{password}}@${PG_HOST}:5432/zta?sslmode=disable" \
+    allowed_roles='zta-runtime,zta-migrate,zta-kb-search,zta-tickets,zta-ingest,zta-email,zta-gateway,zta-web,zta-researcher' \
+    username="$1" password="$2" \
+    password_authentication=scram-sha-256
+}
+if ! connect_as zta_vault "$PG_VAULT_PASSWORD"; then
+  # Only docker-compose.yml sets this one: a data volume from before 2026-12-26 has no zta_vault, its superuser is "app".
+  [ -n "${PG_OLD_SUPERUSER_PASSWORD:-}" ] || exit 1
+  connect_as app "$PG_OLD_SUPERUSER_PASSWORD"
+  echo "WARNING: this database still works with the superuser \"app\" (docs/adr/0033): make its data volume again"
+fi
 
 vault write database/roles/zta-runtime db_name=zta default_ttl=1h max_ttl=4h \
   creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}' IN ROLE zta_app;" \
-  revocation_statements="REASSIGN OWNED BY \"{{name}}\" TO app; DROP OWNED BY \"{{name}}\"; DROP ROLE IF EXISTS \"{{name}}\";"
+  revocation_statements="SET LOCAL ROLE \"{{name}}\"; DROP OWNED BY \"{{name}}\"; RESET ROLE; DROP ROLE IF EXISTS \"{{name}}\";"
 
+# A migration acts as "app" (SET ROLE), so what it makes belongs to "app". Anything it made without that goes to "app"
+# before the login is dropped. Every clean-up runs as the login itself (SET LOCAL ROLE): zta_vault has none of its rights.
 vault write database/roles/zta-migrate db_name=zta default_ttl=15m max_ttl=1h \
   creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}' IN ROLE app;" \
-  revocation_statements="REASSIGN OWNED BY \"{{name}}\" TO app; DROP OWNED BY \"{{name}}\"; DROP ROLE IF EXISTS \"{{name}}\";"
+  revocation_statements="SET LOCAL ROLE \"{{name}}\"; REASSIGN OWNED BY \"{{name}}\" TO app; DROP OWNED BY \"{{name}}\"; RESET ROLE; DROP ROLE IF EXISTS \"{{name}}\";"
 
 # One login role per tool server. Same lifetime and clean-up as zta-runtime, different group.
 for pair in zta-kb-search:zta_kb_reader zta-tickets:zta_ticket_reader zta-ingest:zta_ingest \
@@ -64,7 +75,7 @@ for pair in zta-kb-search:zta_kb_reader zta-tickets:zta_ticket_reader zta-ingest
   name="${pair%%:*}"; group="${pair##*:}"
   vault write "database/roles/$name" db_name=zta default_ttl=1h max_ttl=4h \
     creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}' IN ROLE $group;" \
-    revocation_statements="REASSIGN OWNED BY \"{{name}}\" TO app; DROP OWNED BY \"{{name}}\"; DROP ROLE IF EXISTS \"{{name}}\";"
+    revocation_statements="SET LOCAL ROLE \"{{name}}\"; DROP OWNED BY \"{{name}}\"; RESET ROLE; DROP ROLE IF EXISTS \"{{name}}\";"
 done
 
 vault secrets enable -version=2 -path=secret kv 2>/dev/null || true

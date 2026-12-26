@@ -194,7 +194,7 @@ policy/zta_test.rego.
 - Vault: runtime queries log in as a new Postgres role from Vault's database engine (member of zta_app,
   valid one hour), migrations as one that is a member of the owner (15 minutes), and the SMTP login comes
   from Vault's key-value store. The API's Vault token reads those three paths only.
-- Still open: Vault's own token (the "secret zero") and the superuser password Vault uses are static in
+- Still open: Vault's own token (the "secret zero") and the password of Vault's own database login are static in
   dev; in the cloud the API would log in to Vault with its workload identity, and Vault would rotate its
   root password. The JWT signing key is still a local file. MCP Tasks are not used: no tool here runs long.
 
@@ -362,8 +362,8 @@ Closes F3. Tests: tests/attacks/test_iteration1_rls.py. Why and how: docs/adr/00
   SecurityContext (the verified token). Policies on tickets and kb_articles return only rows whose
   tenant matches. A query that forgets its WHERE clause still sees one tenant; a connection that
   never set a tenant sees nothing.
-- Still open: the superuser still runs migrations and the indexer, and `python -m services.kb.explain`
-  reads as the superuser (a local dev tool); all passwords are static (F10). Conversations are still
+- Still open: the owner of the tables runs migrations and the indexer (no superuser since 2026-12-26, ADR 0033), and
+  `python -m services.kb.explain` reads as the owner (a local dev tool); all passwords are static (F10). Conversations are still
   in memory, so RLS on checkpoints arrives with the Postgres checkpointer (iteration 4). RLS trusts
   the app to set the right tenant: it stops SQL bugs, not code that sets another tenant on purpose.
 

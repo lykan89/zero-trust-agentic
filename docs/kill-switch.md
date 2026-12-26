@@ -46,7 +46,7 @@ Then in Keycloak, http://localhost:8180/admin: realm `zta`, Users, the person, *
 On AWS (Keycloak's admin page is closed to the internet there):
 
 ```bash
-kubectl -n zta exec statefulset/postgres -- psql -U app -d zta -c "UPDATE app_users SET disabled = true WHERE username = 'liam'"
+kubectl -n zta exec statefulset/postgres -- psql -U postgres -d zta -c "UPDATE app_users SET disabled = true WHERE username = 'liam'"
 kubectl -n zta exec -i deploy/keycloak -- sh -s liam <<'EOF'
 set -e
 k() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kc.cfg; }
@@ -79,7 +79,7 @@ Back on: the same with `--replicas=1`. On your PC, stop the window that runs the
 
 ```bash
 infra/scripts/diag.sh
-kubectl -n zta exec statefulset/postgres -- psql -U app -d zta -c "\copy (SELECT * FROM audit_log ORDER BY tenant, seq) TO STDOUT CSV HEADER" > .local/diag/audit_log.csv
+kubectl -n zta exec statefulset/postgres -- psql -U postgres -d zta -c "\copy (SELECT * FROM audit_log ORDER BY tenant, seq) TO STDOUT CSV HEADER" > .local/diag/audit_log.csv
 ```
 
 The file names people. Keep it in `.local/` (git-ignored) and delete it when you are done.

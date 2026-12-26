@@ -111,7 +111,7 @@ DECLARE
 BEGIN
     FOREACH t IN ARRAY ARRAY['kb_documents', 'ingest_quarantine', 'ingest_findings'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+        EXECUTE format('ALTER TABLE %I NO FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
         EXECUTE format($p$CREATE POLICY tenant_isolation ON %I USING (tenant = current_setting('app.tenant_id', true))
                         WITH CHECK (tenant = current_setting('app.tenant_id', true))$p$, t);
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS acl_versions (
 );
 GRANT SELECT ON acl_versions TO zta_app;
 ALTER TABLE acl_versions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE acl_versions FORCE ROW LEVEL SECURITY;
+ALTER TABLE acl_versions NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON acl_versions;
 CREATE POLICY tenant_isolation ON acl_versions USING (tenant = current_setting('app.tenant_id', true));
 

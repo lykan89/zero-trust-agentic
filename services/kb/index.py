@@ -27,7 +27,8 @@ CHUNKS_SQL = (SEED / "015_kb_chunks.sql").read_text(encoding="utf-8")
 
 
 def ensure_schema(conn: psycopg.Connection) -> None:
-    # Iteration 0 connects as the database superuser (F10), which is what lets it run CREATE EXTENSION.
+    # As the owner, which may not add an extension: postgres/roles.sql did, and CREATE EXTENSION IF NOT EXISTS then
+    # does nothing (ADR 0033).
     conn.execute(SCHEMA_SQL)
     conn.execute(CHUNKS_SQL)
 

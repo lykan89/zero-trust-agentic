@@ -8,14 +8,20 @@ services:
   postgres:
     image: pgvector/pgvector:pg17   # Postgres 17 with the pgvector extension, for semantic search
     environment:
-      POSTGRES_USER: app          # superuser, for migrations and the indexer only; requests use zta_app
-                                  # (static passwords: fault F10, closed when the API uses Vault, iteration 5)
-      POSTGRES_PASSWORD: app
+      # The superuser, for the very first start only (postgres/first-start.sh). Migrations and the indexer log in as
+      # "app", which owns the tables and is no superuser; requests use zta_app (ADR 0033). A data volume from before
+      # 2026-12-26 keeps its superuser "app" and goes on working until it is made again (docker compose down -v).
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: zta
+      OWNER_PASSWORD: app             # static passwords: fault F10, closed when the API uses Vault (iteration 5)
+      VAULT_DB_PASSWORD: zta_vault    # Vault's own login: makes and drops the short-lived ones
     ports:
       - "127.0.0.1:5432:5432"   # only this machine
     volumes:
-      - ./seed:/docker-entrypoint-initdb.d:ro   # runs the .sql files on first start
+      - ./postgres/first-start.sh:/docker-entrypoint-initdb.d/first-start.sh:ro
+      - ./postgres/roles.sql:/database-setup/roles.sql:ro
+      - ./seed:/seed:ro               # first-start.sh loads the .sql files, as the owner
       - pgdata:/var/lib/postgresql/data
 
   mailpit:
@@ -59,6 +65,7 @@ services:
     environment:
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: root
+      PG_OLD_SUPERUSER_PASSWORD: app   # for a data volume from before 2026-12-26, which has no login for Vault
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}   # from .env; stored in Vault for the web tool server only
     volumes:
       - ./vault:/vault-init:ro
