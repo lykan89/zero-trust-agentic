@@ -185,6 +185,7 @@ resource "helm_release" "app" {
       priceOutputPerMtok = var.model_price_output_per_mtok
       apiKeyParameter    = var.model_api_key_parameter
       fallbackModel      = var.fallback_model_id
+      clearedFor         = var.model_cleared_for
     }
     webResearch = {
       enabled         = var.enable_web_research

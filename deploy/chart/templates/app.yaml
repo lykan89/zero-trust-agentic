@@ -53,6 +53,7 @@
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp" "VAULT_IDENTITY" "researcher")
         "secretEnv" (dict "VAULT_SECRET_ID_RESEARCHER" "vault-secret-id-researcher") }}
 {{- $modelEnv := dict "MODEL_PROVIDER" .Values.model.provider "OPENAI_BASE_URL" .Values.model.baseUrl "OPENAI_MODEL" .Values.model.name
+     "OPENAI_CLEARED_FOR" .Values.model.clearedFor
      "MODEL_PRICE_INPUT_PER_MTOK" (toString .Values.model.priceInputPerMtok)
      "MODEL_PRICE_OUTPUT_PER_MTOK" (toString .Values.model.priceOutputPerMtok)
      "OPENAI_EXTRA_BODY" .Values.model.extraBody "MODEL_GATEWAY_URL" "http://portkey:8787/v1"

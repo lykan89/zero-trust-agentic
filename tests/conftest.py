@@ -14,7 +14,8 @@ os.environ["MODEL_PROVIDER"] = "scripted"
 # Likewise the gateway, tool servers and researcher run inside the test process (tests replace parts of them), and
 # model calls go straight to the fake server, also when .env points at separate processes.
 for _name in ("TOOL_GATEWAY_URL", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL", "MCP_CODE_RUNNER_URL",
-              "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "A2A_WEB_RESEARCHER_MODEL", "MODEL_GATEWAY_URL"):
+              "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "A2A_WEB_RESEARCHER_MODEL", "MODEL_GATEWAY_URL",
+              "MODEL_FALLBACK_PROVIDER", "TRUSTED_MODEL", "TRUSTED_MODEL_BASE_URL", "OPENAI_CLEARED_FOR"):
     os.environ[_name] = ""
 # No test reaches the real web: research is off, there is no key, and the address is a closed port on this machine.
 # The `web` fixture switches it on against a fake Firecrawl.

@@ -86,6 +86,7 @@ from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 from services import config as settings  # noqa: E402
 from services.agent.graph import build_graph, web_sources  # noqa: E402
 from services.agent import checkpoint, labels  # noqa: E402
+from services.agent.model_choice import no_model_for_confidential_text  # noqa: E402
 from services.agent.plan import build_plan_graph  # noqa: E402
 from services.agent.tools import add_comment, switched_off  # noqa: E402
 from services import audit, db, integrity, killswitch, log_privacy, policy, redis_store, secrets  # noqa: E402
@@ -107,6 +108,9 @@ async def lifespan(_app: FastAPI):
         # Embed any knowledge base article that has no vector yet, so semantic search covers it.
         count = index_articles()
         logfire.info("knowledge base ready: embedded {count} new article(s)", count=count)
+    if no_model_for_confidential_text():
+        logfire.warn("no model here may be sent confidential text: a question about a ticket or a confidential section "
+                     "ends without an answer. Set TRUSTED_MODEL, or OPENAI_CLEARED_FOR (.env.example, ADR 0032)")
     tokens.public_key()     # load the key for tool and A2A tokens, or create it on first start
     audit.key_id()          # the audit key must be there before the first request (it fails closed)
     yield

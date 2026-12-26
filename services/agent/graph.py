@@ -44,12 +44,14 @@ Iteration 4: the 11-node graph of the target design, with the run supervisor (cl
     authorize_tools -> approval_gate -> execute_tools      (an action needs a person's approval)
     authorize_tools -> supervisor_gate                     (every call refused: the model is told why)
     open_run / supervisor_gate -> close_run                (kill switch, budget spent)
+    planner -> close_run                                   (no model may be sent what the run has read)
 
 - open_run (supervisor.py): limits from OPA, frozen in state; kill switch; audit run.start with the
   system prompt's digest (checked against a signature in iteration 6).
 - screen_input: Presidio counts PII in the person's message, as evidence (never blocks).
 - supervisor_gate: the hub. Kill switch and budgets at every pass; a stop goes to close_run.
-- planner: the model call (was "agent"), offered only the role's tools. Charges a model call and tokens.
+- planner: the model call (was "agent"), offered only the role's tools. Charges a model call and tokens. The labels
+  decide which model gets the conversation (model_choice.py, ADR 0032).
 - authorize_tools: OPA decides every call with the taint labels (was "gate"), the tool budget is applied,
   and each decision is audited. Charges a tool call per call.
 - approval_gate: interrupt() for the people who must approve (approvals.py).
@@ -86,7 +88,7 @@ from services.web.sources import cite_only
 
 from . import approvals, cache, evidence, labels, render, supervisor, tool_errors, tools
 from .labels import data_read  # noqa: F401  (the API and tests use it from here)
-from .model import get_model
+from .model_choice import Models
 from .tools import TOOLS
 
 CONTACTS = {"foodcart": "Tom (manager): tom@foodcart.test", "quickcart": "Murray (manager): murray@quickcart.test"}
@@ -178,7 +180,7 @@ def _turn(messages) -> list:
 
 
 def build_graph(model: BaseChatModel | None = None, checkpointer=None):
-    model = model or get_model()
+    models = Models(model)
 
     # ------------------------------------------------------------------ 1. open_run
     def open_run(state: State, runtime: Runtime[SecurityContext]):
@@ -222,12 +224,16 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
             audit.record(ctx, "integrity.tool_withheld", {"tools": withheld, "enforced": integrity.enforcing()},
                          thread_id=supervisor.thread_id())
         names = [t.name for t in offered]
-        bound = model.bind_tools(offered)
+        # The whole conversation goes to the model, so everything it has read so far counts (ADR 0032).
+        chosen, stop = models.for_text(ctx, labels.confidential(labels.data_read(state["messages"])))
+        if chosen is None:
+            return {"run": stop}
+        bound = chosen.model.bind_tools(offered)
         prompt = SYSTEM_PROMPT.format(
             tenant=ctx.tenant, user=ctx.user, name=ctx.display_name, role=ctx.role,
             tools=tool_errors.tool_list(names), contacts=CONTACTS.get(ctx.tenant, "none"))
         messages_in = [SystemMessage(prompt), *state["messages"]]
-        with observability.chat_span(ctx, "planner") as span:
+        with observability.chat_span(ctx, "planner", chosen.name) as span:
             span.set_attribute("zta.tools_offered", names)
             try:
                 response = bound.invoke(messages_in)
@@ -252,10 +258,12 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
                     response = AIMessage(content=tool_errors.give_up_answer(bad_again),
                                          additional_kwargs={"no_cache": True})
             used = supervisor.usage(messages_in, response)
-            observability.record_chat(span, messages_in, response, used)
+            observability.record_chat(span, messages_in, response, used, chosen.name)
         return {"messages": [response], "run": supervisor.charge_model_call(used)}
 
     def after_planner(state: State):
+        if (state.get("run") or {}).get("status") in supervisor.STOPPED:
+            return "close_run"
         last = state["messages"][-1]
         return "authorize_tools" if isinstance(last, AIMessage) and last.tool_calls else "screen_output"
 
@@ -445,7 +453,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
     builder.add_conditional_edges("open_run", after_open, ["screen_input", "close_run"])
     builder.add_edge("screen_input", "supervisor_gate")
     builder.add_conditional_edges("supervisor_gate", after_supervisor, ["planner", "close_run"])
-    builder.add_conditional_edges("planner", after_planner, ["authorize_tools", "screen_output"])
+    builder.add_conditional_edges("planner", after_planner, ["authorize_tools", "screen_output", "close_run"])
     builder.add_conditional_edges("authorize_tools", after_authorize,
                                   ["approval_gate", "execute_tools", "supervisor_gate"])
     builder.add_edge("approval_gate", "execute_tools")

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import httpx
 import pytest
 
 from services import config, sandbox
@@ -59,15 +60,42 @@ def test_routing_falls_back_to_bedrock_with_the_pods_current_credentials(monkeyp
     assert fallback["aws_session_token"] == "token"
 
 
-def test_every_request_gets_a_fresh_routing_header(monkeypatch):
-    import httpx
+def test_confidential_text_has_one_way_through_the_gateway(monkeypatch):
+    """ADR 0032: the trusted model's routing names Bedrock alone, so a failure there can't end at the outside model."""
+    from services import cloud
+    from services.agent import model
 
+    for name, value in {"MODEL_PROVIDER": "openai", "OPENAI_API_KEY": "sk-outside", "OPENAI_MODEL": "deepseek-flash",
+                        "OPENAI_BASE_URL": "https://api.deepseek.com/v1", "MODEL_GATEWAY_URL": "http://portkey:8787/v1",
+                        "MODEL_FALLBACK_PROVIDER": "bedrock", "MODEL_FALLBACK_MODEL": "openai.gpt-oss-120b-1:0",
+                        "TRUSTED_MODEL": "", "OPENAI_EXTRA_BODY": '{"thinking": {"type": "disabled"}}'}.items():
+        monkeypatch.setattr(config, name, value)
+    monkeypatch.setattr(cloud, "credentials", lambda: CREDS)
+    sent = []
+
+    def answer(request):
+        sent.append(request)
+        return httpx.Response(200, request=request, json={
+            "id": "1", "object": "chat.completion", "created": 0, "model": "x", "choices": [
+                {"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}]})
+
+    trusted = model.get_trusted_model()
+    monkeypatch.setattr(trusted.http_client, "_transport", httpx.MockTransport(answer))
+    assert trusted.invoke("a ticket").content == "ok"
+    [request] = sent
+    routing = json.loads(request.headers[model_gateway.HEADER])
+    assert routing["provider"] == "bedrock" and "targets" not in routing
+    assert routing["override_params"] == {"model": "openai.gpt-oss-120b-1:0"}
+    everything = f"{request.url} {dict(request.headers)} {request.content!r}"
+    assert "deepseek" not in everything and "sk-outside" not in everything and "thinking" not in everything
+
+
+def test_every_request_gets_a_fresh_routing_header(monkeypatch):
     calls = []
-    monkeypatch.setattr(model_gateway, "routing_config", lambda: calls.append(1) or {"n": len(calls)})
-    request = httpx.Request("POST", "http://portkey:8787/v1/chat/completions")
-    model_gateway._add_header(request)
-    model_gateway._add_header(request)
-    assert json.loads(request.headers[model_gateway.HEADER]) == {"n": 2}
+    client = model_gateway.http_clients(lambda: calls.append(1) or {"n": len(calls)})["http_client"]
+    monkeypatch.setattr(client, "_transport", httpx.MockTransport(lambda request: httpx.Response(200, request=request)))
+    sent = [client.post("http://portkey:8787/v1/chat/completions").request for _ in range(2)]
+    assert [json.loads(r.headers[model_gateway.HEADER]) for r in sent] == [{"n": 1}, {"n": 2}]
 
 
 # ------------------------------------------------------------------ Lambda sandbox: the client side

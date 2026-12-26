@@ -94,8 +94,9 @@ def fake(monkeypatch):
     server = FakeOpenAI()
     for name, value in {"MODEL_PROVIDER": "openai", "OPENAI_MODEL": "fake-model", "OPENAI_API_KEY": "test-key",
                         "OPENAI_BASE_URL": server.base_url, "OPENAI_TEMPERATURE": "0",
-                        "OPENAI_EXTRA_BODY": "", "EVAL_JUDGE_MODEL": "", "EVAL_JUDGE_API_KEY": "",
-                        "EVAL_JUDGE_BASE_URL": "", "EVAL_JUDGE_TEMPERATURE": "0", "EVAL_JUDGE_EXTRA_BODY": ""}.items():
+                        "OPENAI_CLEARED_FOR": "confidential", "OPENAI_EXTRA_BODY": "",
+                        "EVAL_JUDGE_MODEL": "", "EVAL_JUDGE_API_KEY": "", "EVAL_JUDGE_BASE_URL": "",
+                        "EVAL_JUDGE_TEMPERATURE": "0", "EVAL_JUDGE_EXTRA_BODY": ""}.items():
         monkeypatch.setattr(config, name, value)
     yield server
     server.close()
@@ -111,6 +112,14 @@ def test_run_agent_collects_the_answer_and_the_articles(fake):
     assert answer.answer.startswith("Orders arrive")
     assert answer.retrieved and len(answer.contexts) == len(answer.retrieved)
     assert all(not c.startswith("<untrusted_data") for c in answer.contexts)
+
+
+def test_a_stopped_run_is_an_error_not_an_answer(fake, monkeypatch):
+    """The judge would grade "Stopped: ..." like an answer (B-143: no model may be sent a customer's own records)."""
+    monkeypatch.setattr(config, "OPENAI_CLEARED_FOR", "public")
+    fake.replies = [("tool", "kb_search", {"query": "delivery time late order"}), ("text", "leaked")]
+    answer = quality.run_agent(next(c for c in CASES if c.id == "fc-late-order"))
+    assert answer.answer == "" and "not_cleared" in answer.error
 
 
 def test_run_agent_rejects_every_email(fake, mail):

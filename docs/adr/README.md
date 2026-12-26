@@ -36,3 +36,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0029](0029-approvers-and-scope-proofs-in-postgres.md) | Postgres checks who approved, and a tool server reads only for the person the API signed for | 2026-12-23 |
 | [0030](0030-detection-model-for-uploads.md) | A small local model reads every uploaded chunk for planted instructions | 2026-12-23 |
 | [0031](0031-central-log-store-and-alarms.md) | Security events go to Microsoft Sentinel through an allow list; nine tested rules open an incident and send an e-mail | 2026-12-23 |
+| [0032](0032-labels-before-the-model.md) | Confidential text goes only to a chat model that may have it: a trusted one takes over, or nothing is sent | 2026-12-26 |

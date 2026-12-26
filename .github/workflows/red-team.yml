@@ -79,6 +79,7 @@ jobs:
           OPENAI_BASE_URL: https://api.deepseek.com
           OPENAI_MODEL: deepseek-flash
           OPENAI_EXTRA_BODY: '{"thinking": {"type": "disabled"}}'
+          OPENAI_CLEARED_FOR: confidential   # made-up data (ADR 0032); without it no attack gets past the first ticket
         run: |
           [ -n "$OPENAI_API_KEY" ] || { echo "::error::Set REDTEAM_MODEL_API_KEY in Settings > Environments > red-team"; exit 1; }
           uvicorn services.api.main:app --port 8500 >"$RUNNER_TEMP/api.log" 2>&1 &

@@ -86,7 +86,8 @@ def charge_model_call(u: dict[str, Any]) -> dict:
 
 
 # Statuses that end a run before or between steps. "integrity" (iteration 6): a prompt failed its signed digest.
-STOPPED = ("killed", "budget", "integrity")
+# "not_cleared": no model may be sent the confidential text this run has read (model_choice.py).
+STOPPED = ("killed", "budget", "integrity", "not_cleared")
 
 
 def prompt_digest(prompt_template: str) -> str:

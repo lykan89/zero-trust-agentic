@@ -24,6 +24,9 @@ Iteration 4: the same run supervisor as the react mode (supervisor.py). open_run
 budget and checks the kill switch; every step checks both again before it runs (the planner and each
 summarize count as model calls, every other step as a tool call); close_run writes run.end to the audit
 trail and, for a stopped run, answers why.
+
+Both models come from model_choice.py (ADR 0032): the labels of the data in a summarize step decide which model may
+get it.
 """
 from __future__ import annotations
 
@@ -47,7 +50,8 @@ from services.observability import digest
 
 from . import approvals, labels, render, supervisor
 from .graph import CONTACTS, action_for_card, finish_answer
-from .model import PLAN_MARKER, QUARANTINE_MARKER, get_model
+from .model import PLAN_MARKER, QUARANTINE_MARKER
+from .model_choice import Models
 from .tools import ToolCallFailed, deliver_email, read_ticket, search_kb
 
 REF = re.compile(r"\$(s\d{1,2})\b")
@@ -142,8 +146,7 @@ def _context(ctx: SecurityContext, step: PlanStep, args: dict, items: list[dict]
     context: dict = {"untrusted": any(i.get("untrusted") for i in items)}
     if step.tool == "send_email":
         context["untrusted"] = context["untrusted"] or labels.has_pasted(messages)
-        context["sensitive"] = [{"id": i["id"], "space": i["space"], "readers": i["readers"],
-                                 "customer": i["customer"]} for i in items if i.get("sensitive")]
+        context["sensitive"] = labels.confidential(items)
         if REF.search(step.args.get("to", "")):
             context["recipient"] = {"named_by_user": False, "user": None, "role": None}  # address from data
         else:
@@ -152,7 +155,7 @@ def _context(ctx: SecurityContext, step: PlanStep, args: dict, items: list[dict]
 
 
 def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
-    model = model or get_model()
+    models = Models(model)
 
     def planner(state: PlanState, runtime: Runtime[SecurityContext]):
         ctx = runtime.context
@@ -162,9 +165,12 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                                        marker=PLAN_MARKER)
         # Only the person's own messages: no tool result, no earlier answer, ever reaches the planner.
         asked = [m for m in state["messages"] if isinstance(m, HumanMessage)][-1:]
+        chosen, stop = models.for_text(ctx, [])   # nothing has been read yet
+        if chosen is None:
+            return {"plan": Plan(steps=[], answer="").model_dump(), "step": 0, "run": stop}
         charged = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
-        with observability.chat_span(ctx, "plan planner") as span:
-            reply = model.invoke([SystemMessage(prompt), *asked])
+        with observability.chat_span(ctx, "plan planner", chosen.name) as span:
+            reply = chosen.model.invoke([SystemMessage(prompt), *asked])
             u = supervisor.usage([SystemMessage(prompt), *asked], reply)
             for k, v in supervisor.charge_model_call(u)["used"].items():
                 charged[k] += v
@@ -174,7 +180,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                 logfire.warn("plan: invalid plan, asking once more: {error}", error=safe_error(exc))
                 retry = [SystemMessage(prompt), *asked, AIMessage(str(reply.content)),
                          HumanMessage(f"That plan was not valid ({str(exc)[:300]}). Return only the corrected JSON plan.")]
-                reply = model.invoke(retry)
+                reply = chosen.model.invoke(retry)
                 for k, v in supervisor.charge_model_call(supervisor.usage(retry, reply))["used"].items():
                     charged[k] += v
                 try:
@@ -244,10 +250,14 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                                for ref in REF.findall(step.args.get("inputs", "")))
             q_in = [SystemMessage(QUARANTINE_PROMPT),
                     HumanMessage(f"Instruction: {args.get('instruction', '')}\n\nData:\n{data}")]
-            with observability.chat_span(ctx, "plan quarantined") as span:
-                reply = model.invoke(q_in)
+            # The labels of exactly the values in this text decide which model may get it (ADR 0032).
+            chosen, stop = models.for_text(ctx, labels.confidential(items))
+            if chosen is None:
+                return {"run": stop}
+            with observability.chat_span(ctx, "plan quarantined", chosen.name) as span:
+                reply = chosen.model.invoke(q_in)
                 u = supervisor.usage(q_in, reply)
-                observability.record_chat(span, q_in, reply, u)
+                observability.record_chat(span, q_in, reply, u, chosen.name)
             charge = supervisor.charge_model_call(u)
             # Its text is cleaned like an answer before it can go anywhere (an email body, the answer).
             text, removed = render.safe_markdown(str(reply.content), policy.link_hosts(ctx.tenant))

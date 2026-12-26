@@ -43,6 +43,8 @@ def _start(**env: str) -> subprocess.CompletedProcess:
     ("SANDBOX_LAMBDA_ISOLATION", "none", "'tenant_id' or 'function'"),
     ("MODEL_FALLBACK_PROVIDER", "bedrock", "needs MODEL_FALLBACK_MODEL"),
     ("MODEL_GATEWAY_URL", "portkey:8787", "http:// or https://"),
+    ("OPENAI_CLEARED_FOR", "internal", "'public' or 'confidential'"),
+    ("TRUSTED_MODEL_BASE_URL", "localhost:11434/v1", "http:// or https://"),
     ("WEB_RESEARCH", "yes", "'on' or 'off'"),
     ("FIRECRAWL_URL", "http://api.firecrawl.dev", "must start with https://"),   # it gets the API key
 ])
@@ -67,6 +69,21 @@ def test_settings_that_need_each_other():
     assert r.returncode != 0 and "EMBEDDING_MODEL is required when EMBEDDING_PROVIDER=openai" in r.stderr
 
 
+def test_a_trusted_model_needs_its_address():
+    """Without one, "trusted" text would go to the default address: OpenAI's."""
+    for half in ({"TRUSTED_MODEL": "qwen3"}, {"TRUSTED_MODEL_BASE_URL": "http://localhost:11434/v1"}):
+        r = _start(**{"TRUSTED_MODEL": "", "TRUSTED_MODEL_BASE_URL": ""} | half)
+        assert r.returncode != 0 and "TRUSTED_MODEL and TRUSTED_MODEL_BASE_URL belong together" in r.stderr
+    assert _start(TRUSTED_MODEL="qwen3", TRUSTED_MODEL_BASE_URL="http://localhost:11434/v1").returncode == 0
+
+
+def test_an_embeddings_api_must_be_cleared_for_every_article():
+    api = {"EMBEDDING_PROVIDER": "openai", "EMBEDDING_MODEL": "m", "EMBEDDING_API_KEY": "k"}
+    r = _start(**api)
+    assert r.returncode != 0 and "set EMBEDDING_CLEARED_FOR=confidential" in r.stderr
+    assert _start(**api, EMBEDDING_CLEARED_FOR="confidential").returncode == 0
+
+
 def test_web_research_needs_the_personal_data_scan():
     r = _start(WEB_RESEARCH="on", PII_SCAN="off")
     assert r.returncode != 0 and "WEB_RESEARCH='on' needs PII_SCAN='on'" in r.stderr
@@ -89,7 +106,7 @@ def test_empty_means_default_and_values_are_normalised():
     # the one exception: an empty temperature means "do not send one" (some reasoning models reject it)
     assert config.load(OPENAI_TEMPERATURE="").OPENAI_TEMPERATURE == ""
     assert config.load(EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="m", EMBEDDING_API_KEY="k",
-                       KB_MIN_SIMILARITY="").KB_MIN_SIMILARITY == 0.0
+                       EMBEDDING_CLEARED_FOR="confidential", KB_MIN_SIMILARITY="").KB_MIN_SIMILARITY == 0.0
 
 
 def test_module_attributes_keep_their_types():

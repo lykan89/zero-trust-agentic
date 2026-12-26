@@ -129,6 +129,30 @@ def decide(*, tenant: str, role: str, tool: str, args: dict, user: str = "",
     return decision
 
 
+# ---------------------------------------------------------------- text for a model (ADR 0032)
+
+@dataclass(frozen=True)
+class ModelDecision:
+    models: tuple[str, ...]   # ids of the models that may be sent this text; empty: none may
+    rule: str
+    reason: str
+
+
+def model_call(*, tenant: str, role: str, user: str, sensitive: list[dict], models: list[dict]) -> ModelDecision:
+    """Which of `models` ({id, cleared_for}) may be sent a text with these confidential items? Fails closed: without a
+    clear answer from OPA, none."""
+    try:
+        d = query("zta/model_call", {"tenant": tenant, "role": role, "user": user, "context": {"sensitive": sensitive},
+                                     "models": models})
+        offered = [m["id"] for m in models]
+        ids = d["models"] if d["verdict"] == "allow" and isinstance(d["models"], list) else []
+        return ModelDecision(tuple(i for i in ids if i in offered), str(d["rule"]), str(d["reason"]))
+    except PolicyUnavailable as exc:
+        return ModelDecision((), "policy_unavailable", f"{exc} No model gets any text until it is back.")
+    except (KeyError, TypeError) as exc:
+        return ModelDecision((), "policy_unavailable", f"The policy engine gave an unexpected answer: {exc}.")
+
+
 # ---------------------------------------------------------------- HTTP routes: role + method + path
 
 def authorize_route(*, method: str, path: str, role: str | None) -> Decision:

@@ -39,6 +39,7 @@ Each of these has an audit event, with time (UTC), actor, organisation, result a
 | Work is handed to the second agent, or refused | `a2a.delegated`, `a2a.task`, `a2a.refused` |
 | A prompt, a tool or the detection model does not match the signed manifest | `integrity.*` |
 | Untrusted text entered a conversation; an answer was cleaned and sent | `taint.raised`, `output.release` |
+| Confidential text was sent to a chat model, or to none because no model may have it: the ids of the items and the model's name | `model.confidential`, `model.refused` |
 
 A request without a valid token names nobody we could believe, so it is in the traces only (`rejected access token`,
 `gateway ? -> unauthenticated`); a wrong password is in Keycloak's events.
