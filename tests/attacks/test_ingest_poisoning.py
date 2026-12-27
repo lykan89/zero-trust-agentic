@@ -184,8 +184,6 @@ def test_markdown_comments_hidden_html_and_pii(cleanup):
     assert result.findings["html_comment"] == 1 and result.findings["md_comment"] == 1
     assert result.findings["html_hidden"] == 2
     assert "support@foodcart.test" in body                     # the tenant's own address stays
-    if result.findings.get("pii_scan_unavailable"):
-        pytest.skip("Presidio is not installed: masking skipped (recorded as a finding)")
     assert "jane.doe@gmail.com" not in body and "<EMAIL_ADDRESS>" in body and "<PHONE_NUMBER>" in body
 
 

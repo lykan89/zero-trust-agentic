@@ -2,14 +2,17 @@
 
     POST /documents (file, space). A refusal or a crash on the way leaves nothing behind: steps 3 and 8 are one
     transaction, so the same file can simply be uploaded again.
-      1. OPA: may this role upload this kind and size to this section? The section decides the trust tier.
+      1. OPA: may this role upload this kind and size to this section, and has its company room for it? The section
+         decides the trust tier. Asked again in step 8, where uploads of one company wait for each other.
       2. detect.py: the bytes must be a PDF, DOCX or UTF-8 Markdown and agree with the file name.
       3. the raw file is kept under UPLOAD_DIR/raw/<tenant>/<doc_id>, never under its own name (once step 8 worked).
       4. cleaning.py: hidden text, tiny text, off-page text, HTML comments and hidden elements, zero-width,
          bidi and tag characters are removed; NFKC normalisation. Each removal is counted (ingest_findings).
          It runs in a process of its own with a time limit and a memory limit (reader.py).
-         More than MAX_TEXT characters are refused: the checks below read every one of them.
-      5. screening.py: PII of the masked types becomes <TYPE> before anything is embedded.
+         More than MAX_TEXT characters are refused: the checks below read every one of them. So is a file where it
+         is unclear where its hidden text ends.
+      5. screening.py: PII of the masked types becomes <TYPE> before anything is embedded, in the title too. A file
+         that can't be checked is refused (ADR 0035).
       6. chunking.py: about 260-word chunks, 40 words of overlap, id = uuid5(tenant, doc_id, ordinal).
       7. screening.py: each chunk's instruction score; at or above the tier's threshold it goes to
          ingest_quarantine for a manager to review instead of the knowledge base. Chunks that a detector could
@@ -35,12 +38,13 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import logfire
 import psycopg
 
-from services import audit, config, db, policy
+from services import audit, config, db, log_privacy, policy
 from services.kb import embeddings
 
 from . import chunking, cleaning, detect, detector, reader, screening
@@ -97,6 +101,23 @@ def _readers(ctx, space: str) -> list[str]:
     return [r[0] for r in rows]
 
 
+def _stored(run, ctx, doc_id: str) -> dict[str, int]:
+    """What ctx's company stores already, without this document. run: how to ask, as (query, values) -> rows."""
+    [(documents, size)] = run("SELECT count(*), coalesce(sum(size_bytes), 0) FROM kb_documents "
+                              "WHERE tenant = %s AND status = 'indexed' AND doc_id <> %s", (ctx.tenant, doc_id))
+    return {"stored_documents": int(documents), "stored_bytes": int(size)}
+
+
+STATUS = {"upload_size": 413, "upload_quota": 409, "policy_unavailable": 503}   # of OPA's refusals; the rest: 403
+
+
+def _allowed(ctx, space: str, kind: str, size: int, stored: dict[str, int]) -> policy.UploadDecision:
+    decision = policy.upload(role=ctx.role, space=space, kind=kind, size=size, **stored)
+    if decision.verdict != "allow":
+        raise IngestRefused(decision.rule, decision.reason, STATUS.get(decision.rule, 403))
+    return decision
+
+
 def ingest(ctx, filename: str, data: bytes, space: str) -> Result:
     """Runs the whole pipeline for one upload by ctx (a SecurityContext). Raises IngestRefused."""
     with logfire.span("ingest {space}", space=_section(space), tenant=ctx.tenant, user=ctx.user, size=len(data)) as span:
@@ -105,21 +126,21 @@ def ingest(ctx, filename: str, data: bytes, space: str) -> Result:
         except detect.Refused as exc:
             _rejected(ctx, space, exc.rule, len(data))
             raise IngestRefused(exc.rule, str(exc), 415 if exc.rule != "upload_size" else 413) from exc
-        decision = policy.upload(role=ctx.role, space=space, kind=kind, size=len(data))
-        if decision.verdict != "allow":
-            _rejected(ctx, space, decision.rule, len(data))
-            status = 413 if decision.rule == "upload_size" else 503 if decision.rule == "policy_unavailable" else 403
-            raise IngestRefused(decision.rule, decision.reason, status)
         sha256 = hashlib.sha256(data).hexdigest()
         doc_id = str(uuid.uuid5(NAMESPACE, f"{ctx.tenant}:{space}:{sha256}"))
-        title = detect.title_from(filename)
-        existing = db.scoped_rows(ctx, "SELECT status, chunks, quarantined, trust_tier FROM kb_documents "
-                                       "WHERE doc_id = %s", (doc_id,))
-        if existing and existing[0][0] == "indexed":
-            span.set_attribute("status", "unchanged")
-            return Result(doc_id, title, space, existing[0][3], "unchanged", existing[0][1], existing[0][2], {})
         try:
-            result = _process(ctx, doc_id, title, space, kind, data, sha256, decision.trust_tier,
+            decision = _allowed(ctx, space, kind, len(data), _stored(partial(db.scoped_rows, ctx), ctx, doc_id))
+            # One that was stored without the scan for personal data, as was possible once, is read again.
+            existing = db.scoped_rows(ctx, "SELECT title, trust_tier, chunks, quarantined FROM kb_documents d "
+                                           "WHERE doc_id = %s AND status = 'indexed' AND NOT EXISTS "
+                                           "(SELECT 1 FROM ingest_findings f WHERE f.doc_id = d.doc_id "
+                                           "AND f.created_at >= d.created_at "
+                                           "AND f.rule IN ('pii_scan_unavailable', 'pii_scan_failed'))", (doc_id,))
+            if existing:
+                span.set_attribute("status", "unchanged")
+                title, tier, chunks, quarantined = existing[0]
+                return Result(doc_id, title, space, tier, "unchanged", chunks, quarantined, {})
+            result = _process(ctx, doc_id, detect.title_from(filename), space, kind, data, sha256, decision.trust_tier,
                               decision.quarantine_threshold, new=True)
         except IngestRefused as exc:
             _rejected(ctx, space, exc.rule, len(data))
@@ -140,9 +161,7 @@ def reingest(ctx, doc_id: str) -> Result:
     data = _raw_path(ctx.tenant, doc_id).read_bytes()
     if hashlib.sha256(data).hexdigest() != sha256:
         raise IngestRefused("raw_changed", "The stored file no longer matches its SHA-256.", 409)
-    decision = policy.upload(role=ctx.role, space=space, kind=kind, size=len(data))
-    if decision.verdict != "allow":
-        raise IngestRefused(decision.rule, decision.reason, 403)
+    decision = _allowed(ctx, space, kind, len(data), _stored(partial(db.scoped_rows, ctx), ctx, str(doc_id)))
     return _process(ctx, str(doc_id), title, space, kind, data, sha256, tier, decision.quarantine_threshold)
 
 
@@ -153,14 +172,28 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     except cleaning.TooLong as exc:
         raise IngestRefused("upload_length", f"The text is longer than {MAX_TEXT:,} characters (about 200 pages). "
                                              "Upload it in parts.", 413) from exc
+    except cleaning.HiddenTextRefused as exc:
+        element = "an HTML comment" if str(exc) in ("", "comment") else f"an HTML element (<{exc}>)"
+        raise IngestRefused("upload_hidden_text", f"The file hides text with {element}, and it is unclear where the "
+                            "hidden text ends. Remove it, or close it. If it is an example, put it in backticks.",
+                            422) from exc
     except reader.ReadRefused as exc:
         logfire.warn("upload not read: {rule} ({error})", rule=exc.rule, error=exc.log or exc.rule, size=len(data))
         raise IngestRefused(exc.rule, str(exc), exc.status) from exc
     findings: Counter = cleaned.findings
-    text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
+    try:
+        text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
+        title = screening.mask_pii(title, ctx.tenant, findings)[:200]
+    except screening.ScanUnavailable as exc:
+        logfire.error("upload refused, no scan for personal data: {error}", error=log_privacy.safe_error(exc))
+        raise IngestRefused("pii_scan", "The file can't be checked for personal data just now, so it isn't stored. "
+                                        "Try again later, or tell your administrator.", 503) from exc
     chunks = chunking.split(text, ctx.tenant, doc_id)
     keep, held = [], []
     try:
+        if screening.score(title).score >= threshold:   # the assistant reads it with every chunk
+            findings["title_replaced"] += 1
+            title = "Untitled document"
         for chunk in chunks:
             screened = screening.score(chunk.text)
             findings.update(r for r in screened.reasons if r.endswith("_unavailable"))
@@ -173,11 +206,16 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     model = embeddings.model_id()
     total = len(chunks)
     with _writer(ctx) as conn:
-        if new:   # or deleted before: then it belongs to whoever uploads it now
+        if new:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"upload:{ctx.tenant}",))
+            _allowed(ctx, space, kind, len(data),
+                     _stored(lambda query, values: conn.execute(query, values).fetchall(), ctx, doc_id))
+            # Deleted before: then it belongs to whoever uploads it now.
             conn.execute("INSERT INTO kb_documents (doc_id, tenant, space, uploader, title, kind, size_bytes, sha256, "
                          "trust_tier, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'indexed') "
                          "ON CONFLICT (doc_id) DO UPDATE SET status = 'indexed', deleted_at = NULL, deleted_by = NULL, "
-                         "uploader = EXCLUDED.uploader, title = EXCLUDED.title, trust_tier = EXCLUDED.trust_tier, "
+                         "uploader = CASE kb_documents.status WHEN 'deleted' THEN EXCLUDED.uploader "
+                         "ELSE kb_documents.uploader END, title = EXCLUDED.title, trust_tier = EXCLUDED.trust_tier, "
                          "created_at = clock_timestamp()",
                          (doc_id, ctx.tenant, space, ctx.user, title, kind, len(data), sha256, tier))
         conn.execute("DELETE FROM kb_articles WHERE tenant = %s AND doc_id = %s", (ctx.tenant, doc_id))
@@ -198,8 +236,8 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
         for rule, count in sorted(findings.items()):
             conn.execute("INSERT INTO ingest_findings (tenant, doc_id, rule, count) VALUES (%s, %s, %s, %s)",
                          (ctx.tenant, doc_id, rule, count))
-        conn.execute("UPDATE kb_documents SET chunks = %s, quarantined = %s WHERE doc_id = %s",
-                     (len(keep), len(held), doc_id))
+        conn.execute("UPDATE kb_documents SET title = %s, chunks = %s, quarantined = %s WHERE doc_id = %s",
+                     (title, len(keep), len(held), doc_id))
         if new:   # last: if the disk refuses, the rows go too
             path = _raw_path(ctx.tenant, doc_id)
             path.parent.mkdir(parents=True, exist_ok=True)

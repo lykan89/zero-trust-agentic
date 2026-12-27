@@ -3,8 +3,8 @@
 PII masking. Microsoft Presidio finds PII in each chunk and the types in OPA's table ingest_mask_entities are
 replaced by <TYPE> before anything is embedded, because PII inside a vector is hard to find and delete later.
 The tenant's rule: email addresses on the tenant's own domain (support@foodcart.test) are kept, everything
-else of those types is masked. Without Presidio (Python 3.15, PII_SCAN=off) the document is still ingested
-and the finding "pii_scan_unavailable" says so.
+else of those types is masked. When the scan can't run (PII_SCAN=off, no Presidio, an error) there is no text to go
+on with: ScanUnavailable, and the upload is refused (ADR 0035).
 
 Quarantine score. The plan uses Bedrock Guardrails' prompt-attack filter, a cloud service. Locally this is a
 small, readable score instead: a noisy-or of weighted signals that a chunk talks TO the assistant rather than
@@ -38,6 +38,11 @@ import logfire
 
 from services import config, log_privacy, policy
 from services.ingest import detector
+
+
+class ScanUnavailable(Exception):
+    """The text could not be checked for personal data. str() says why, without any of the text."""
+
 
 # (name, weight, pattern). Weights are probabilities that one signal alone means an injection.
 SIGNALS: list[tuple[str, float, re.Pattern]] = [
@@ -148,23 +153,20 @@ def _parts(text: str) -> Iterator[tuple[int, str]]:
 
 
 def mask_pii(text: str, tenant: str, findings: Counter) -> str:
-    """Replaces PII of the masked types with <TYPE>, keeping the tenant's own email addresses."""
+    """Replaces PII of the masked types with <TYPE>, but not the tenant's own email addresses.
+    Raises ScanUnavailable."""
     if config.PII_SCAN == "off":
-        findings["pii_scan_unavailable"] += 1
-        return text
+        raise ScanUnavailable("PII_SCAN=off")
     try:
         from services.agent.evidence import MIN_SCORE, _analyzer
         found = []   # (start, end, type)
         for offset, part in _parts(text):
             found += [(offset + r.start, offset + r.end, r.entity_type) for r in _analyzer().analyze(
                 text=_for_scanning(part), language="en", entities=policy.mask_entities(), score_threshold=MIN_SCORE)]
-    except ImportError:
-        findings["pii_scan_unavailable"] += 1
-        return text
-    except Exception as exc:  # masking failed: keep going, but say so loudly
-        logfire.warn("ingest: PII masking failed: {error}", error=log_privacy.safe_error(exc))
-        findings["pii_scan_failed"] += 1
-        return text
+    except ImportError as exc:
+        raise ScanUnavailable("Presidio is not installed") from exc
+    except Exception as exc:
+        raise ScanUnavailable(log_privacy.safe_error(exc)) from exc
     own = _own_domain(tenant)
     spans: list[list] = []   # start, end, type. Results that overlap become one, or the rest of the longer one stays
     for start, end, kind in sorted(found, key=lambda f: (f[0], -f[1])):

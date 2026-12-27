@@ -386,7 +386,24 @@ test_gateway_refuses if {
 # ------------------------------------------------------------------ Flow 2: document upload
 
 up(role, space, kind, size) := u if {
-	u := zta.upload with input as {"role": role, "space": space, "kind": kind, "size": size}
+	u := zta.upload with input as {"role": role, "space": space, "kind": kind, "size": size, "stored_documents": 0, "stored_bytes": 0}
+}
+
+test_upload_needs_room if {
+	limits := data.tables.upload_limits
+	file := {"role": "developer", "space": "shared", "kind": "pdf", "size": 1000}
+	full := limits.company_max_bytes - 1000
+	fits := zta.upload with input as object.union(file, {"stored_documents": limits.company_max_documents - 1, "stored_bytes": full})
+	fits.verdict == "allow"
+	every more in [{"stored_documents": limits.company_max_documents, "stored_bytes": 0}, {"stored_documents": 0, "stored_bytes": full + 1}, {"stored_documents": 0}, {"stored_bytes": 0}, {}] {
+		u := zta.upload with input as object.union(file, more)
+		u.rule == "upload_quota"
+	}
+}
+
+# The files of all companies are on one disk of 1 GB (deploy/chart/templates/app.yaml): one company can't fill it.
+test_one_company_cannot_fill_the_disk if {
+	data.tables.upload_limits.company_max_bytes * count(data.tables.tenant_email_domains) < 1073741824
 }
 
 test_upload_to_shared_is_public_upload if {

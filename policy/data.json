@@ -80,6 +80,8 @@
     "upload_trust_tiers": {"shared": "public_upload"},
     "upload_limits": {
       "max_bytes": 20971520,
+      "company_max_bytes": 209715200,
+      "company_max_documents": 500,
       "kinds": ["pdf", "docx", "markdown"]
     },
     "ingest_quarantine_threshold": {"public_upload": 0.5, "internal": 0.8},

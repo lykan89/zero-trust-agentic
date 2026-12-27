@@ -39,3 +39,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0032](0032-labels-before-the-model.md) | Confidential text goes only to a chat model that may have it: a trusted one takes over, or nothing is sent | 2026-12-26 |
 | [0033](0033-database-without-superuser.md) | The tables' owner and Vault's login are ordinary roles; a superuser is needed for the first start only, and not on RDS | 2026-12-26 |
 | [0034](0034-every-login-one-company.md) | Every database login but the API's works for one company at a time, with the API's signed note | 2026-12-26 |
+| [0035](0035-no-scan-no-document.md) | An upload that can't be checked is not stored, hidden text goes or the file is refused, and every company has a limit | 2026-12-26 |

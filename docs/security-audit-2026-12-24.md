@@ -28,10 +28,10 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 13 | A request in the approval queue never ends | True. Belongs to 2 | none | High | Ran | Fixed (B-127) |
 | 14 | The request leaves the queue before the run goes on | True: when the run fails, nobody can answer again and the conversation stays blocked | Medium | Medium | Ran | Fixed (B-128) |
 | 15 | A crash can leave a second approval for the same action | True, but it takes a crash at the wrong moment and a second one within ten minutes | none | Low | Read | Open |
-| 16 | When the scanner for personal data fails, the text is stored unmasked | True, and by design: a finding is recorded. Not good enough for real data | High | Medium | Ran | Open |
-| 17 | Hidden HTML text gets past the cleaner | True for `style=display:none` without quotes, a hidden element that is never closed, and an HTML file named `.md` that starts with a byte-order mark. The later screening still reads the text | Medium | Medium | Ran | Open |
+| 16 | When the scanner for personal data fails, the text is stored unmasked | True, and by design: a finding is recorded. Not good enough for real data | High | Medium | Ran | Fixed (B-150, ADR 0035) |
+| 17 | Hidden HTML text gets past the cleaner | True for `style=display:none` without quotes, a hidden element that is never closed, and an HTML file named `.md` that starts with a byte-order mark. The later screening still reads the text | Medium | Medium | Ran | Fixed (B-151, B-152, ADR 0035) |
 | 18 | PDFs have no page limit | True: 500 pages in 0.07 MB used 2 GB and 25 seconds. A long honest manual could do the same | none | High | Ran | Fixed (B-130) |
-| 19 | Uploads: the size is checked late, and no company has a quota | Partly. There is no quota on the shared 1 GB. The upload API can't be reached from the internet; the open end is the upload page, which allows Streamlit's default of 200 MB | none | Low | Read | Open |
+| 19 | Uploads: the size is checked late, and no company has a quota | Partly. There is no quota on the shared 1 GB. The upload API can't be reached from the internet; the open end is the upload page, which allows Streamlit's default of 200 MB | none | Low | Ran | Fixed (B-153, ADR 0035) |
 | 20 | The researcher runs in the API's pod | True: it has the API's network rules and AWS identity | High | Medium | Read | Open |
 | 21 | The counter of web searches trusts its caller | True, but that service holds the search key itself, so it can only use up another company's day | Medium | Low | Ran | Fixed (B-148, ADR 0034) |
 | 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Open |
@@ -60,5 +60,5 @@ Found by our own review of the same day.
 1. The sign-in (B-122 to B-124).
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
-4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19.
+4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
 5. After that: approvals and token signing (10, 11, 12, 15); 3, 4, 20, 24; the rest.

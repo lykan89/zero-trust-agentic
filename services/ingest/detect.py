@@ -1,6 +1,6 @@
 """What an uploaded file really is, from its bytes, not its name (Flow 2 step 3).
 
-Accepted: PDF, DOCX and Markdown, at most upload_limits.max_bytes (OPA, 20 MB). The kind is sniffed from the
+Accepted: PDF, DOCX and Markdown, at most MAX_FILE bytes (OPA's upload_limits.max_bytes). The kind is sniffed from the
 content and must agree with the file name's extension, so a renamed executable, an HTML page called notes.md
 or a macro-enabled .docm called .docx is refused. The original file name is never used for storage (the
 document is stored under its UUID) and is cut to a plain title for display.
@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import io
 import re
+import unicodedata
 import zipfile
 
+MAX_FILE = 20 * 1024 * 1024        # the API reads no more than this; a test compares it with OPA's number
 MAX_UNPACKED = 200 * 1024 * 1024   # a zip whose parts claim more is refused
 MAX_TYPES = 1024 * 1024            # [Content_Types].xml: a few kB in a real document
 EXTENSIONS = {".pdf": "pdf", ".docx": "docx", ".md": "markdown", ".markdown": "markdown"}
@@ -73,10 +75,21 @@ def sniff(data: bytes) -> str:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise Refused("upload_kind", "Markdown files must be UTF-8 text.") from exc
-    head = text.lstrip()[:512].lower()
-    if head.startswith(("<!doctype html", "<html", "<script", "<svg", "<?xml")):
+    if _start_of(text).startswith(("<!doctype html", "<html", "<script", "<svg", "<?xml")):
         raise Refused("upload_kind", "HTML, SVG and XML files are not accepted.")
     return "markdown"
+
+
+def _start_of(text: str) -> str:
+    """The first words that a browser would act on: not a byte-order mark, spaces or a comment in front of them."""
+    at = 0
+    while True:
+        while at < len(text) and (text[at].isspace() or unicodedata.category(text[at]) in ("Cf", "Cc")):
+            at += 1
+        if not text.startswith("<!--", at):
+            return unicodedata.normalize("NFKC", text[at:at + 64]).lower()
+        end = text.find("-->", at)
+        at = end + 3 if end >= 0 else len(text)
 
 
 def check(filename: str, data: bytes) -> str:

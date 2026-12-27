@@ -354,11 +354,12 @@ class UploadDecision:
     quarantine_threshold: float = 0.0
 
 
-def upload(*, role: str, space: str, kind: str, size: int) -> UploadDecision:
+def upload(*, role: str, space: str, kind: str, size: int, stored_documents: int, stored_bytes: int) -> UploadDecision:
     """May this role upload a file of this kind and size to this knowledge base section, and at which trust
-    tier? Fails closed."""
+    tier? stored_*: what its company stores already, without this file. Fails closed."""
     try:
-        d = query("zta/upload", {"role": role, "space": space, "kind": kind, "size": size})
+        d = query("zta/upload", {"role": role, "space": space, "kind": kind, "size": size,
+                                 "stored_documents": stored_documents, "stored_bytes": stored_bytes})
         if d["verdict"] != "allow":
             return UploadDecision("deny", str(d["rule"]), str(d["reason"]))
         return UploadDecision("allow", str(d["rule"]), str(d["reason"]), str(d["trust_tier"]),

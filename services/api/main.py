@@ -95,7 +95,7 @@ from services.observability import digest, invoke_agent_span  # noqa: E402
 from services.auth import keycloak, refresh, tokens, tool_tokens, users  # noqa: E402
 from services.auth.models import CodeExchange, RefreshRequest, SecurityContext, TokenResponse  # noqa: E402
 from services.kb.index import index_articles  # noqa: E402
-from services.ingest import pipeline as ingest  # noqa: E402
+from services.ingest import detect, pipeline as ingest  # noqa: E402
 
 
 @asynccontextmanager
@@ -117,7 +117,11 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="zero-trust-agentic, iteration 8 (A2A, signed agent cards)", lifespan=lifespan)
+# A longer request is refused (413) while it comes in, before anybody checks who sent it: FastAPI reads a request to its
+# end first. The largest one that means anything is a chat message of 4,000 characters; uploads have their own limit.
+MAX_REQUEST = 256 * 1024
+app = FastAPI(title="zero-trust-agentic, iteration 8 (A2A, signed agent cards)", lifespan=lifespan,
+              max_body_size=MAX_REQUEST)
 
 
 @app.exception_handler(audit.AuditUnavailable)
@@ -725,13 +729,13 @@ def _ingest_error(exc: ingest.IngestRefused) -> HTTPException:
     return HTTPException(exc.status, {"rule": exc.rule, "reason": str(exc)})
 
 
-@api.post("/documents", status_code=201)
+# The file, and the form around it. SonarQube doesn't know this argument of FastAPI yet; a test sends too much.
+@api.post("/documents", status_code=201, max_body_size=detect.MAX_FILE + 1024 ** 2)   # NOSONAR(S930)
 async def upload_document(ctx: Context, file: Annotated[UploadFile, File()], space: Annotated[str, Form(max_length=64)]):
     """Upload a PDF, DOCX or Markdown file to a knowledge base section. OPA decides who may upload where and
     the trust tier; the file is cleaned, masked, chunked and screened before any of it is searchable."""
-    limit = 20 * 1024 * 1024
-    data = await file.read(limit + 1)
-    if len(data) > limit:
+    data = await file.read(detect.MAX_FILE + 1)
+    if len(data) > detect.MAX_FILE:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, {"rule": "upload_size",
                                                                      "reason": "Files may be at most 20 MB."})
     try:
