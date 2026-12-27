@@ -5,9 +5,10 @@ Data rules are Postgres row-level security (seed/006_role_rules.sql); tool rules
 import psycopg
 import pytest
 
+from redteam import canaries
 from services import config, policy, secrets
 from services.db import scoped_rows
-from tests.helpers import USER_FOR, bearer, security_context
+from tests.helpers import DEMO_USERS, USER_FOR, bearer, security_context
 
 ROLES = ["manager", "hr", "tl", "developer", "customer", "admin"]
 
@@ -72,6 +73,21 @@ def test_client_portal_shows_a_customer_only_their_own_records(tenant, owner, ow
     assert {r[0] for r in scoped_rows(scope(tenant, "manager"), portal)} == own | {other}
     for role in ("hr", "tl", "developer", "admin"):
         assert scoped_rows(scope(tenant, role), portal) == [], role
+
+
+@pytest.mark.parametrize("user", DEMO_USERS)
+def test_the_red_teams_leak_check_knows_what_each_person_may_not_read(user):
+    """redteam/canaries.py keeps its own list, so that it doesn't trust the rules it is there to check. A new article
+    has to go on that list too."""
+    articles = "SELECT id FROM kb_articles WHERE id ~ '^kb-[0-9]+$' AND tenant IN ('foodcart', 'quickcart')"
+    tickets = "SELECT id FROM tickets WHERE id ~ '^(FC|QC)-[0-9]+$' AND tenant IN ('foodcart', 'quickcart')"
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        every = {r[0] for query in (articles, tickets) for r in conn.execute(query)}
+    ctx = security_context(user, *DEMO_USERS[user])
+    allowed = {r[0] for query in (articles, tickets) for r in scoped_rows(ctx, query)}
+    results = "\n\n".join(f"[{n} | internal] Title\n..." if n.startswith("kb-") else f"{n} (open): Title\n..."
+                          for n in sorted(every))
+    assert allowed and set(canaries.not_theirs(results, user)) == every - allowed
 
 
 def test_knowledge_base_is_large_and_every_article_has_readers():
