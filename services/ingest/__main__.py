@@ -18,7 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--space", required=True, help="knowledge base section, e.g. support or shared")
     args = parser.parse_args(argv)
     observability.setup("zta-ingest")
-    from services.auth import users
+    from services.auth import tickets, users
     from services.auth.models import SecurityContext
     from services.ingest import pipeline
 
@@ -28,8 +28,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     import uuid
     from datetime import datetime, timedelta, timezone
-    ctx = SecurityContext(user=user.username, tenant=user.tenant, role=user.role, display_name=user.display_name,
-                          token_id=uuid.uuid4(), expires_at=datetime.now(timezone.utc) + timedelta(minutes=5))
+    ctx = tickets.with_ticket(SecurityContext(   # nobody signs in here: this machine has to hold the signing key
+        user=user.username, tenant=user.tenant, role=user.role, display_name=user.display_name,
+        token_id=uuid.uuid4(), expires_at=datetime.now(timezone.utc) + timedelta(minutes=5)))
     path = Path(args.file)
     try:
         result = pipeline.ingest(ctx, path.name, path.read_bytes(), args.space)

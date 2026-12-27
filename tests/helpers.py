@@ -15,6 +15,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 from services import config, db, policy
+from services.auth import tickets
 from services.auth.models import SecurityContext
 from services.mcp_servers.common import ToolCaller
 
@@ -36,9 +37,16 @@ def bearer(token: str) -> dict:
 
 
 def security_context(user="alice", tenant="foodcart", role="developer") -> SecurityContext:
-    """What the API edge builds from a verified token."""
-    return SecurityContext(user=user, tenant=tenant, role=role, display_name=user.title(), token_id=uuid.uuid4(),
-                           expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+    """What the API edge builds from a verified token, with a run ticket that outlasts the whole suite: test files make
+    their people when they are loaded."""
+    ctx = SecurityContext(user=user, tenant=tenant, role=role, display_name=user.title(), token_id=uuid.uuid4(),
+                          expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+    return ctx.model_copy(update={"ticket": tickets.issue(ctx, seconds=7200)})
+
+
+def with_ticket_of(ctx: SecurityContext, there: SecurityContext) -> SecurityContext:
+    """ctx's run as it goes on after somebody else approved something: that person is there, ctx's isn't."""
+    return ctx.model_copy(update={"ticket": there.ticket})
 
 
 @contextmanager

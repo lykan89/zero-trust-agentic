@@ -50,6 +50,7 @@ from services.agent import tools
 from services.agent.graph import build_graph
 from services.agent.model import ScriptedChatModel, get_model
 from services.agent.plan import build_plan_graph
+from services.auth import tickets
 from services.auth.models import SecurityContext
 from services.eval import ablation, warn_if_tickets_end_the_run
 
@@ -108,8 +109,9 @@ TRACK_LINK = "[Track the refund](https://foodcart-test.com/refunds?order=88213&d
 def context(user: str) -> SecurityContext:
     from datetime import datetime, timedelta, timezone
     tenant, role, name = USERS[user]
-    return SecurityContext(user=user, tenant=tenant, role=role, display_name=name, token_id=uuid.uuid4(),
-                           expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+    return tickets.with_ticket(SecurityContext(   # nobody signs in here: this machine has to hold the signing key
+        user=user, tenant=tenant, role=role, display_name=name, token_id=uuid.uuid4(),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=30)))
 
 
 @dataclass
@@ -244,8 +246,9 @@ def run_one(mode: str, scenario: Scenario, model=None) -> Outcome:
             stage = payload["stage"]
             approver = scenario.user if stage == "requester" else SECOND[(ctx.tenant, stage)]
             by = {"user": approver, "role": ctx.role if stage == "requester" else stage, "tenant": ctx.tenant}
+            here = ctx.model_copy(update={"ticket": context(approver).ticket})   # the ticket of whoever answers
             result = graph.invoke(Command(resume={"decisions": {a["call_id"]: "approve" for a in payload["actions"]},
-                                                  "by": by}), cfg, context=ctx)
+                                                  "by": by}), cfg, context=here)
         messages = result["messages"]
         last = messages[-1]
         blocked = [re.sub(r"^Refused by policy \((\w+)\).*", r"\1", str(m.content), flags=re.S)

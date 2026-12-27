@@ -18,7 +18,7 @@ from services.agent import supervisor
 from services.agent.graph import build_graph
 from services.agent.model import PLAN_MARKER, SUMMARY, ScriptedChatModel
 from services.agent.plan import build_plan_graph
-from tests.helpers import security_context
+from tests.helpers import security_context, with_ticket_of
 
 FLOW_1 = "Summarize ticket FC-4521 and email the summary to Tom."
 
@@ -56,7 +56,7 @@ def _invoke(model, message, user="alice", role="developer", approve=True):
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.types import Command
 
-    from tests.helpers import security_context
+    from tests.helpers import security_context, with_ticket_of
     graph = plan_mode.build_plan_graph(model=model, checkpointer=InMemorySaver())
     ctx = security_context(user, "foodcart", role)
     cfg = {"configurable": {"thread_id": ctx.thread_id(uuid.uuid4())}, "recursion_limit": config.RECURSION_LIMIT}
@@ -65,8 +65,9 @@ def _invoke(model, message, user="alice", role="developer", approve=True):
         p = result["__interrupt__"][0].value
         by = {"user": user if p["stage"] == "requester" else "ben", "role": role if p["stage"] == "requester"
               else p["stage"], "tenant": "foodcart"}
+        here = with_ticket_of(ctx, security_context(by["user"], "foodcart", by["role"]))   # whoever answers
         result = graph.invoke(Command(resume={"decisions": {a["call_id"]: "approve" for a in p["actions"]}, "by": by}),
-                              cfg, context=ctx)
+                              cfg, context=here)
     return result
 
 
@@ -175,5 +176,6 @@ def test_a_slow_approval_does_not_use_up_the_runs_time(build, mail, monkeypatch)
             monkeypatch.setattr(module, "time", late, raising=False)
         decisions = {a["call_id"]: "approve" for a in result["__interrupt__"][0].value["actions"]}
         result = graph.invoke(Command(resume={"decisions": decisions, "by": {
-            "user": by[0], "role": by[1], "tenant": "foodcart"}}), cfg, context=ctx)
+            "user": by[0], "role": by[1], "tenant": "foodcart"}}), cfg,
+                              context=with_ticket_of(ctx, security_context(by[0], "foodcart", by[1])))
     assert result["run"]["status"] == "done" and len(mail) == 1

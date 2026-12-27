@@ -14,9 +14,9 @@ from contextlib import contextmanager
 import psycopg
 import pytest
 
-from services import approval_grants, config, sandbox
+from services import approval_grants, config, killswitch, sandbox
 from services.agent.model import ScriptedChatModel
-from services.auth import tool_tokens
+from services.auth import tickets, tool_tokens
 from services.gateway import client
 from services.ingest import cleaning, detect, pipeline, reader
 from tests.doc_fixtures import Line, make_docx, make_pdf
@@ -85,15 +85,15 @@ def test_no_tool_token_from_a_sign_in_that_was_stolen(api, sign_in, token):
 
 
 def test_no_tool_token_from_a_sign_in_the_api_does_not_know():
-    unknown = ALICE.model_copy(update={"session_id": str(uuid.uuid4())})
-    with pytest.raises(tool_tokens.ExchangeRefused):
+    unknown = tickets.with_ticket(ALICE.model_copy(update={"session_id": str(uuid.uuid4())}))
+    with pytest.raises(tool_tokens.ExchangeRefused, match="sign-in"):
         tool_tokens.exchange_for(unknown, "kb_search")
 
 
 def _context(access_token: str):
     from services.auth import keycloak
     from services.auth.models import SecurityContext
-    return SecurityContext.from_claims(keycloak.verify_access_token(access_token))
+    return tickets.with_ticket(SecurityContext.from_claims(keycloak.verify_access_token(access_token)))
 
 
 # ------------------------------------------------------------------ findings 13 and 14: the team lead's queue
@@ -189,6 +189,21 @@ def test_a_refused_request_does_not_block_the_conversation(api, token, mail, wai
     assert r.status_code == 200 and r.json()["status"] == "done", r.text
     assert api.get(page, headers=waiting["alice"]).json()["approval_log"][-1]["by"] == "nobody"
     assert mail == []
+
+
+@pytest.mark.parametrize("scope", ["conversation", "user"])
+def test_a_kill_switch_ends_a_request_that_was_just_being_sent(api, token, mail, waiting, scope):
+    # POST /kill drops what waits. This one reached the queue a moment later: only the switch itself is there.
+    dana, ben = security_context("dana", "foodcart", "admin"), bearer(token("ben"))
+    whom = {"user": "alice"} if scope == "user" else {"thread_id": f"foodcart:alice:{waiting['conversation']}"}
+    pressed = killswitch.press(dana, scope=scope, reason="a test", **whom)
+    try:
+        r = api.post(f"/approvals/{waiting['id']}", headers=ben, json=waiting["answer"])
+        assert r.status_code == 409 and f"kill switch #{pressed['id']}" in r.json()["detail"], r.text
+        assert mail == [] and waiting["id"] not in _queue(api, ben)
+    finally:
+        with psycopg.connect(config.DATABASE_URL) as conn:    # lifted, it would still end sign-ins of this second
+            conn.execute("DELETE FROM kill_switches WHERE id = %s", (pressed["id"],))
 
 
 def test_a_request_that_ended_never_comes_back(api, token, waiting, monkeypatch):

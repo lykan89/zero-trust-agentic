@@ -41,3 +41,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0034](0034-every-login-one-company.md) | Every database login but the API's works for one company at a time, with the API's signed note | 2026-12-26 |
 | [0035](0035-no-scan-no-document.md) | An upload that can't be checked is not stored, hidden text goes or the file is refused, and every company has a limit | 2026-12-26 |
 | [0036](0036-one-approval-one-action.md) | One approval is good for one action, also for a web search, a program and after a crash; the card shows the sentence an email rests on | 2026-12-26 |
+| [0037](0037-token-service.md) | A small service of its own holds the signing key and signs only for people whose Keycloak token it has checked itself; the API holds no key | 2026-12-26 |

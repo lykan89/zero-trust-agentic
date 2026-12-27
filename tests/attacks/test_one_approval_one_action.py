@@ -345,7 +345,7 @@ def test_many_answers_at_the_same_moment_leave_one_approval():
 
 
 def test_an_approval_says_which_run_it_is_for():
-    with db.scoped_connection(TOM) as conn, pytest.raises(psycopg.errors.NotNullViolation, match="run_id"):
+    with db.scoped_connection(TOM, "tokens") as conn, pytest.raises(psycopg.errors.NotNullViolation, match="run_id"):
         conn.execute("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, call_id, tool, "
                      "args_sha256, approved_by, expires_at) VALUES (gen_random_uuid(), 'foodcart', 'tom', 't', 'c', "
                      """'send_email', %s, '[{"by": "tom", "stage": "requester"}]', now() + interval '1 minute')""",

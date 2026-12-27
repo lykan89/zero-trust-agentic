@@ -7,7 +7,8 @@
   Keycloak's claims into this shape. Nothing else from the token reaches the rest of the code.
 - SecurityContext: who is asking, built by the API edge from a verified token and handed to
   LangGraph as run context. It is frozen, it is never part of graph state (so it is never
-  checkpointed), and no node, tool or model output can change it.
+  checkpointed), and no node, tool or model output can change it. Its ticket (services/auth/tickets.py) is left out
+  of every dump and every repr.
 """
 from __future__ import annotations
 
@@ -84,6 +85,8 @@ class SecurityContext(Strict):
     expires_at: datetime
     issued_at: datetime | None = None  # iteration 4: a kill switch revokes tokens issued before it
     session_id: SessionId | None = None  # the sign-in (Keycloak session) the token belongs to
+    # The run ticket of whoever is there: this person, or the team lead whose answer lets the run go on (ADR 0037).
+    ticket: SecretStr | None = Field(default=None, exclude=True, repr=False)
 
     @classmethod
     def from_claims(cls, claims: TokenClaims) -> SecurityContext:

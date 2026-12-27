@@ -26,11 +26,13 @@ For each tool call the agent exchanges it for a tool token that is good for one 
 A stolen tool token reaches one tool for a minute; a stolen access token reaches no tool directly, because
 the gateway accepts only aud=zta-tools; a tool token is refused by the API for the same reason.
 
+This is the token service's side (services/token_service/, ADR 0037); everybody else asks through its client.py.
 Two ways in, one function (mint):
-- in-process: exchange_for(ctx, tool), used by the agent. The API edge has already verified the subject
-  token when the request arrived; ctx is that verification's result. It can be old by now (a run that waited for a
-  team lead), so the account, the sign-in and the kill switch are looked at again for every token.
-- POST /oauth/token (services/api/main.py), the RFC 8693 endpoint for other clients: grant_type
+- exchange_for(asked, tool), for the agent's own calls. asked shows a run ticket (services/auth/tickets.py): the person
+  who is there, checked by the token service itself. The account, the sign-in and the kill switch are looked at again
+  for every token. The one case where the ticket is somebody else's: a team lead approved an email, and the run goes on
+  in the name of the person who asked. Then that very email is all there is a token for.
+- POST /oauth/token, the RFC 8693 endpoint for other clients: grant_type
   urn:ietf:params:oauth:grant-type:token-exchange, subject_token (an access token), audience zta-tools,
   scope tool:<name>, client_id (a trusted CIMD URL). It never issues an approval: a tool that needs
   approval only gets a token from inside an approved run.
@@ -38,7 +40,7 @@ Two ways in, one function (mint):
   (.../oauth-client/web-researcher.json) presents the delegation token it was handed (services/auth/agent_tokens.py)
   and gets a web_search token for the same person and the same question, nothing else. So the researcher needs no
   signing key, and it never sees an access token.
-Tool tokens are signed with the API's own Ed25519 key (GET /.well-known/jwks.json); access tokens are Keycloak's.
+Tool tokens are signed with the token service's Ed25519 key (GET /.well-known/jwks.json); access tokens are Keycloak's.
 """
 from __future__ import annotations
 
@@ -47,22 +49,17 @@ import uuid
 from typing import Any
 
 import jwt
+from pydantic import SecretStr
 
-from services import config, db, killswitch, mcp_servers as servers, policy
+from services import approval_grants, config, db, killswitch, mcp_servers as servers, policy
 
-from . import agent_tokens, keycloak, refresh, tokens, users
+from . import agent_tokens, keycloak, refresh, tickets, tokens, users
+from .models import SecurityContext
+from .tickets import ExchangeRefused
 
 GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
 JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
-
-
-class ExchangeRefused(Exception):
-    """RFC 6749 error code and description."""
-
-    def __init__(self, error: str, description: str):
-        super().__init__(description)
-        self.error, self.description = error, description
 
 
 RESEARCHER = "web-researcher"
@@ -145,17 +142,43 @@ def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, t
     return token, claims
 
 
-def exchange_for(ctx, tool: str, approval: str | None = None, args_sha256: str | None = None) -> str:
-    """The agent's exchange: ctx (the verified access token) for a one-tool, one-minute token."""
+def exchange_for(asked, tool: str, approval: str | None = None, args_sha256: str | None = None) -> str:
+    """The agent's exchange: a run ticket (asked.ticket) for a one-tool, one-minute token in the name of asked.user."""
     _trusted_client(config.AGENT_CLIENT_ID)
-    if reason := refresh.may_not_act(ctx):
-        raise ExchangeRefused("invalid_grant", f"No tool token: {reason}.")
-    revoked = killswitch.token_revoked(ctx, token_id=ctx.token_id, issued_at=getattr(ctx, "issued_at", None))
-    if revoked or killswitch.blocking(ctx):
-        raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
-    token, _ = mint(user=ctx.user, tenant=ctx.tenant, role=ctx.role, agent_id=ctx.agent_id, parent_jti=str(ctx.token_id),
-                    tool=tool, approval=approval, args_sha256=args_sha256)
+    person = tickets.holder(asked)
+    if asked.user != person.user:
+        approver, person = person, tickets.absent(asked, person)
+        if not approval_grants.approved_for(person, by=approver.user, approval_id=approval, tool=tool,
+                                            args_sha256=args_sha256):
+            raise ExchangeRefused("invalid_grant", "This run went on after a colleague's approval, and that is for one "
+                                                   "action only. For anything else the person sends a new message.")
+    token, _ = mint(user=person.user, tenant=person.tenant, role=person.role, agent_id=person.agent_id,
+                    parent_jti=person.token_id, tool=tool, approval=approval, args_sha256=args_sha256)
     return token
+
+
+def _access_token(token: str) -> SecurityContext:
+    """The person whose access token this is, checked as at the API's edge: Keycloak's signature, the account, the
+    sign-in and the kill switch."""
+    try:
+        claims = keycloak.verify_access_token(token)
+    except keycloak.InvalidToken as exc:
+        raise ExchangeRefused("invalid_grant", f"The subject token is not valid: {exc}") from exc
+    except keycloak.IdpUnavailable as exc:
+        raise ExchangeRefused("temporarily_unavailable", "The identity provider cannot be reached.") from exc
+    scope = killswitch.Scope(claims.tenant, claims.role, claims.sub)
+    if not users.allowed(users.get_user(claims.sub), claims.tenant, claims.role):
+        raise ExchangeRefused("invalid_grant", "The subject token's account is disabled or has changed.")
+    if refresh.session_revoked(scope, claims.sid) is not None:
+        raise ExchangeRefused("invalid_grant", "The subject token's sign-in has ended.")
+    if killswitch.token_revoked(scope, token_id=claims.jti, issued_at=claims.iat) or killswitch.blocking(scope):
+        raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
+    return SecurityContext.from_claims(claims)
+
+
+def exchange_ticket(access_token: str) -> tuple[SecretStr, int]:
+    """A run ticket for a person's own access token, and how many seconds it lasts."""
+    return tickets.issue(_access_token(access_token)), tickets.TTL_SECONDS
 
 
 def exchange_http(form: dict[str, str]) -> dict[str, Any]:
@@ -177,23 +200,11 @@ def exchange_http(form: dict[str, str]) -> dict[str, Any]:
     if form["client_id"] == researcher_client_id():
         token, minted = _for_researcher(form.get("subject_token", ""), tool)
         return _answer(token, minted)
-    try:  # the subject token is a Keycloak access token, checked like the API edge checks it
-        claims = keycloak.verify_access_token(form.get("subject_token", ""))
-    except keycloak.InvalidToken as exc:
-        raise ExchangeRefused("invalid_grant", f"The subject token is not valid: {exc}") from exc
-    except keycloak.IdpUnavailable as exc:
-        raise ExchangeRefused("temporarily_unavailable", "The identity provider cannot be reached.") from exc
-    scope = killswitch.Scope(claims.tenant, claims.role, claims.sub)
-    if not users.allowed(users.get_user(claims.sub), claims.tenant, claims.role):
-        raise ExchangeRefused("invalid_grant", "The subject token's account is disabled or has changed.")
-    if refresh.session_revoked(scope, claims.sid) is not None:
-        raise ExchangeRefused("invalid_grant", "The subject token's sign-in has ended.")
-    if killswitch.token_revoked(scope, token_id=claims.jti, issued_at=claims.iat) or killswitch.blocking(scope):
-        raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
+    person = _access_token(form.get("subject_token", ""))
     if tool in policy.needs_approval():
         raise ExchangeRefused("invalid_scope", f"{tool} needs an approved request; it is only issued inside a run.")
-    token, minted = mint(user=claims.sub, tenant=claims.tenant, role=claims.role, agent_id="external-client",
-                         parent_jti=str(claims.jti), tool=tool, client_id=form.get("client_id"))
+    token, minted = mint(user=person.user, tenant=person.tenant, role=person.role, agent_id="external-client",
+                         parent_jti=str(person.token_id), tool=tool, client_id=form.get("client_id"))
     return _answer(token, minted)
 
 

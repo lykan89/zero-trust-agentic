@@ -24,7 +24,7 @@ from services import approval_grants, audit, config, killswitch
 from services.a2a import client, researcher
 from services.agent import cache, evidence
 from services.agent.graph import prompt_digest
-from services.auth import agent_tokens, tokens, tool_tokens
+from services.auth import agent_tokens, tickets, tokens, tool_tokens
 from services.gateway.client import ToolCallFailed
 from tests.attacks.test_iteration5_gateway import _error, _lift_all, _post
 from tests.fake_firecrawl import page
@@ -312,7 +312,7 @@ def test_13_a_false_page_still_comes_with_the_not_verified_panel(web, api, token
 ])
 def test_14_the_researcher_gets_no_tool_but_web_search(tool, server, arguments):
     with pytest.raises(tool_tokens.ExchangeRefused, match=f"web-researcher may not use {tool}"):
-        tool_tokens.exchange_for(ALICE.model_copy(update={"agent_id": "web-researcher"}), tool)
+        tool_tokens.exchange_for(tickets.with_ticket(ALICE.model_copy(update={"agent_id": "web-researcher"})), tool)
     delegated = agent_tokens.mint(ALICE, "web-researcher", "web_research", args_sha256=_digest(QUESTION))[0]
     with pytest.raises(tool_tokens.ExchangeRefused):
         tool_tokens.exchange_http(researcher.exchange_form(delegated) | {"scope": f"tool:{tool}"})

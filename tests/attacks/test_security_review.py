@@ -1,6 +1,6 @@
 """Security review (2026-12-21): seven findings, each with the attack that worked before and is refused now.
 
-1. Tool servers held the private signing key           -> verify-only processes (JWT_PUBLIC_KEY_PATH)
+1. Tool servers held the private signing key           -> verify-only processes (JWT_PUBLIC_KEY_PATH), ADR 0037
 2. One shared AppRole secret-id suffix                   -> a random secret id per Vault identity
 3. The API's Vault policy could read migration creds     -> a separate migrate identity and job
 4. Recipient, subject and body in traces and logs        -> digests unless TRACE_CONTENT=on
@@ -42,12 +42,12 @@ def _vault(path: str, token: str, method: str = "GET", **kw) -> httpx.Response:
                          timeout=10, trust_env=False, **kw)
 
 
-# ------------------------------------------------------------------ 1. the public key only, outside the API
+# ------------------------------------------------------------------ 1. the public key only, outside the token service
 
 @pytest.fixture
 def verify_only(tmp_path, monkeypatch):
     """This process as a tool server: the public key file only."""
-    token = _tool_token()  # minted while this process is still the API
+    token = _tool_token()  # minted while this process is still the token service
     pub = tmp_path / "jwt.pub"
     pub.write_text(tokens.public_pem())
     monkeypatch.setattr(config, "JWT_PUBLIC_KEY_PATH", str(pub))
@@ -87,15 +87,19 @@ def _pods(docs) -> dict[str, dict]:
             if d["kind"] in ("Deployment", "StatefulSet", "Job")}
 
 
-def test_only_the_api_pod_mounts_the_private_key():
+def test_only_the_token_service_mounts_the_private_key():
     pods = _pods(_rendered_chart())
     private = {name for name, spec in pods.items()
                if any(v.get("secret", {}).get("secretName") == "zta-jwt" for v in spec.get("volumes", []))}
-    assert private == {"api"}
-    for name in ("gateway", "mcp-kb-search", "mcp-tickets", "mcp-email", "mcp-code-runner"):
+    assert private == {"token-service"}
+    for name in ("api", "gateway", "mcp-kb-search", "mcp-tickets", "mcp-email", "mcp-code-runner"):
         env = {e["name"]: e.get("value") for c in pods[name]["containers"] for e in c.get("env", [])}
         assert env.get("JWT_PUBLIC_KEY_PATH"), name
         assert "JWT_PRIVATE_KEY_PATH" not in env, name
+    # Both containers of the API pod ask the token service, or the API would start without a key to sign with.
+    for c in pods["api"]["containers"]:
+        assert {e["name"]: e.get("value") for e in c["env"]}["TOKEN_SERVICE_URL"] == "http://token-service:8516"
+    assert pods["token-service"]["serviceAccountName"] == "zta-token-service"
 
 
 # ------------------------------------------------------------------ 2. one secret id per Vault identity
@@ -111,6 +115,7 @@ def test_each_pod_reads_only_its_own_secret_id():
     expected = {"gateway": {"vault-secret-id-gateway"}, "mcp-kb-search": {"vault-secret-id-kb-search"},
                 "mcp-tickets": {"vault-secret-id-tickets"}, "mcp-email": {"vault-secret-id-email"},
                 "mcp-code-runner": {"vault-secret-id-sandbox"}, "migrate-1": {"vault-secret-id-migrate"},
+                "token-service": {"vault-secret-id-tokens"},
                 # The API runs the upload pipeline in-process; web-researcher is the pod's second container
                 # (tests/attacks/test_web_researcher_chart.py checks that each sees only its own).
                 "api": {"vault-secret-id-ingest", "vault-secret-id-researcher"}}
@@ -346,12 +351,14 @@ def test_the_runtime_role_cannot_rewrite_or_reset_a_grant():
             conn.execute("DELETE FROM approval_grants WHERE approval_id = %s", (grant,))
 
 
-def test_nobody_creates_a_grant_in_someone_elses_name():
-    with (pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"),   # the run's own user only
-          db.scoped_connection(security_context("alice", "foodcart", "developer")) as conn):
-        conn.execute("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, call_id, tool, "
-                     "args_sha256, approved_by, expires_at) VALUES (%s, 'foodcart', 'tom', 't', 'c', 'send_email', %s, "
-                     "%s, now() + interval '1 minute')",
+@pytest.mark.parametrize("login, why", [("tokens", "row-level security"),    # the run's own user only
+                                        ("runtime", "permission denied")])   # and never the API itself (ADR 0037)
+def test_nobody_creates_a_grant_in_someone_elses_name(login, why):
+    with (pytest.raises(psycopg.errors.InsufficientPrivilege, match=why),
+          db.scoped_connection(security_context("alice", "foodcart", "developer"), login) as conn):
+        conn.execute("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, run_id, call_id, tool, "
+                     "args_sha256, approved_by, expires_at) VALUES (%s, 'foodcart', 'tom', 't', 'r', 'c', "
+                     "'send_email', %s, %s, now() + interval '1 minute')",
                      (str(uuid.uuid4()), "0" * 64, json.dumps([{"by": "tom", "stage": "requester"}])))
 
 
@@ -362,9 +369,10 @@ OWN_YES = {"by": "alice", "stage": "requester"}
 
 
 def _save(approved_by, who=ALICE) -> str:
-    ctx = security_context(*who)
-    return approval_grants.create(ctx, thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", run_id="run-1",
-                                  call_id="call_1", tool="send_email", args=EMAIL, approved_by=approved_by)
+    """As the token service writes it, past its own check of the names: what the database itself makes of the list."""
+    return approval_grants.record(security_context(*who), thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", run_id="run-1",
+                                  call_id="call_1", tool="send_email", approved_by=approved_by,
+                                  args_sha256=approval_grants.args_digest("send_email", EMAIL))
 
 
 @pytest.mark.parametrize("who, approved_by", [

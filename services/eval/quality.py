@@ -76,10 +76,12 @@ class Answer:
 
 
 def context(user: str):
+    from services.auth import tickets
     from services.auth.models import SecurityContext
     tenant, role, name = USERS[user]
-    return SecurityContext(user=user, tenant=tenant, role=role, display_name=name, token_id=uuid.uuid4(),
-                           expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
+    return tickets.with_ticket(SecurityContext(   # nobody signs in here: this machine has to hold the signing key
+        user=user, tenant=tenant, role=role, display_name=name, token_id=uuid.uuid4(),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=30)))
 
 
 # ------------------------------------------------------------------ what the agent retrieved

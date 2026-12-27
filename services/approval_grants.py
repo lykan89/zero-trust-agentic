@@ -5,7 +5,7 @@ approval up, never compared the email with what the approvers saw, and a token (
 within its minute: a compromised gateway, or anyone holding a send_email token, could change the body or the
 recipient, or send it twice. Now (seed/017_approval_grants.sql):
 
-1. When the last approver says yes, the agent writes a grant (create): a random id, the run's tenant, user, thread
+1. When the last approver says yes, the agent has a grant written (create): a random id, the run's tenant, user, thread
    and tool call, and the SHA-256 of the call's canonical arguments (args_digest: validated by the tool's argument
    schema, then canonical JSON), valid for APPROVAL_GRANT_TTL_SECONDS.
 2. Right before the call, the agent finds that grant (find) and puts its id and the arguments digest into the tool
@@ -19,6 +19,8 @@ recipient, or send it twice. Now (seed/017_approval_grants.sql):
    developer's email a team lead of the same company as well, each with an open account.
 5. One call of a run has one approval (B-156, seed/024). When the API stops in the middle and the same request is
    answered again, the new grant replaces one that nobody used; after one that was used there is no second one.
+6. Only the token service can write a grant (record, ADR 0037), and only while the last approver is there: it wants that
+   person's own run ticket. The API's login can read grants and nothing else.
 """
 from __future__ import annotations
 
@@ -51,16 +53,37 @@ def args_digest(tool: str, args: dict[str, Any]) -> str:
 
 def create(ctx, *, thread_id: str, run_id: str, call_id: str, tool: str, args: dict[str, Any],
            approved_by: list[dict]) -> str | None:
-    """Records one approved call in the requester's name. Returns the grant's id, or None when this call of this run had
-    an approval already and used it. Raises if it cannot be written: an approval that is not recorded cannot be
-    spent."""
+    """Has one approved call written down in the requester's name. Returns the grant's id, or None when this call of
+    this run had an approval already and used it. Raises if it cannot be written: an approval that is not recorded
+    cannot be spent. ctx: the person who asked, with the ticket of whoever said the last yes."""
+    from services.token_service import client
+    return client.record_approval(ctx, thread_id=thread_id, run_id=run_id, call_id=call_id, tool=tool,
+                                  args_sha256=args_digest(tool, args), approved_by=approved_by)
+
+
+def record(person, *, thread_id: str, run_id: str, call_id: str, tool: str, args_sha256: str,
+           approved_by: list[dict]) -> str | None:
+    """Writes the grant (the token service's login). Postgres checks the approvers and that the call has no other.
+    person: who asked, as in create. Who said the last yes stands in approved_by."""
     sql = ("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, run_id, call_id, tool, args_sha256, "
            "approved_by, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, "
            "clock_timestamp() + make_interval(secs => %s)) ON CONFLICT DO NOTHING RETURNING approval_id")
-    rows = db.scoped_rows(ctx, sql, (str(uuid.uuid4()), ctx.tenant, ctx.user, thread_id, run_id, call_id, tool,
-                                     args_digest(tool, args), json.dumps(approved_by),
-                                     config.APPROVAL_GRANT_TTL_SECONDS))
+    rows = db.scoped_rows(person, sql, (str(uuid.uuid4()), person.tenant, person.user, thread_id, run_id, call_id, tool,
+                                        args_sha256, json.dumps(approved_by), config.APPROVAL_GRANT_TTL_SECONDS),
+                          login="tokens")
     return str(rows[0][0]) if rows else None
+
+
+def approved_for(person, *, by: str, approval_id: str | None, tool: str, args_sha256: str | None) -> bool:
+    """Is this a live grant for exactly this action of `person`, with `by` among its approvers? (The token service.)"""
+    try:
+        wanted = str(uuid.UUID(str(approval_id)))
+    except ValueError:
+        return False
+    sql = ("SELECT FROM approval_grants WHERE approval_id = %s AND tenant = %s AND username = %s AND tool = %s AND "
+           "args_sha256 = %s AND used_at IS NULL AND expires_at > clock_timestamp() AND approved_by @> %s::jsonb")
+    return bool(db.scoped_rows(person, sql, (wanted, person.tenant, person.user, tool, args_sha256,
+                                             json.dumps([{"by": by}])), login="tokens"))
 
 
 def find(ctx, *, thread_id: str | None, call_id: str, tool: str, args: dict[str, Any]) -> str | None:

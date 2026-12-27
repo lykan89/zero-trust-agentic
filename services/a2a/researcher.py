@@ -52,7 +52,9 @@ from starlette.routing import Route
 from services import approval_grants, audit, config, integrity, killswitch, observability, secrets, tool_args
 from services.auth import agent_tokens, tool_tokens
 from services.auth.models import SecurityContext
+from services.auth.tickets import ExchangeRefused
 from services.gateway.client import ToolCallFailed, call_with_token
+from services.token_service import client as token_service
 from services.web import sanitize, sources
 
 from . import cards
@@ -143,17 +145,18 @@ def exchange_form(delegation_token: str) -> dict[str, str]:
 
 
 def _exchange_here(form: dict[str, str]) -> str:
-    """In the API's process: its token endpoint, called directly."""
+    """In the API's process: the token service, as the API reaches it."""
     try:
-        return tool_tokens.exchange_http(form)["access_token"]
-    except tool_tokens.ExchangeRefused as exc:
+        return token_service.exchange(form)["access_token"]
+    except ExchangeRefused as exc:
         raise RefusedTask(403, "refused", f"No tool token: {exc.description}") from exc
 
 
-def _exchange_at_the_api(form: dict[str, str]) -> str:
-    """In a process of its own: POST /oauth/token."""
+def _exchange_over_http(form: dict[str, str]) -> str:
+    """In a process of its own: POST /oauth/token of the token service, or of the API where that runs inside it."""
     try:
-        r = httpx.post(f"{config.API_URL.rstrip('/')}/oauth/token", data=form, timeout=10, trust_env=False)
+        base = (config.TOKEN_SERVICE_URL or config.API_URL).rstrip("/")
+        r = httpx.post(f"{base}/oauth/token", data=form, timeout=10, trust_env=False)
         token = r.json().get("access_token") if r.status_code == 200 else None
     except (httpx.HTTPError, ValueError, AttributeError) as exc:
         raise RefusedTask(502, "failed", f"The token endpoint is unreachable ({type(exc).__name__}).") from exc
@@ -333,4 +336,4 @@ def build_app(exchange: Callable[[dict], str], own_process: bool) -> Starlette:
 
 in_process_app = build_app(_exchange_here, own_process=False)   # services/a2a/client.py reaches it through ASGI
 # uvicorn services.a2a.researcher:app
-app = observability.Standalone(build_app(_exchange_at_the_api, own_process=True), "zta-researcher")
+app = observability.Standalone(build_app(_exchange_over_http, own_process=True), "zta-researcher")

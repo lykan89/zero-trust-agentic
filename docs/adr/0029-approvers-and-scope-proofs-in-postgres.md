@@ -1,6 +1,7 @@
 # ADR 0029: Postgres checks who approved, and for whom a tool server reads
 
-Status: accepted (2026-12-23, topics 7 and 8 of the architecture review)
+Status: accepted (2026-12-23, topics 7 and 8 of the architecture review). Since 2026-12-26 the token service makes the
+scope proofs and writes the approvals, no longer the API: [ADR 0037](0037-token-service.md).
 
 ## Context
 

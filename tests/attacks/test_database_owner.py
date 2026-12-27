@@ -6,6 +6,8 @@ superuser the owner is also the one role that row-level security does not hold f
 may own a table or become the owner."""
 import os
 import re
+import shutil
+import subprocess
 
 import psycopg
 import pytest
@@ -17,7 +19,7 @@ from tests.attacks.test_security_review import ROOT, _pods, _rendered_chart
 from tests.helpers import as_superuser, take_forbidden_rights_back
 
 RUNTIME_ROLES = {"zta_app", "zta_ingest", "zta_kb_reader", "zta_ticket_reader", "zta_gateway",
-                 "zta_approval_consumer", "zta_web_search", "zta_researcher"}
+                 "zta_approval_consumer", "zta_web_search", "zta_researcher", "zta_tokens"}
 
 
 def rows(sql: str, params=()) -> list[tuple]:
@@ -82,6 +84,7 @@ def test_no_runtime_role_owns_a_table_or_can_become_the_owner():
 
 CHECKED_ROLES = {   # migration: the role that it checks here
     "022_owner_without_superuser.sql": "zta_app",
+    "025_token_service.sql": "zta_tokens",
 }
 
 
@@ -136,7 +139,9 @@ def test_the_api_does_not_start_with_a_login_that_can_become_one_above_the_rules
         db.check_runtime_logins()
 
 
-@pytest.mark.parametrize("login, setting", [("runtime", "APP_DATABASE_URL"), ("ingest", "INGEST_DATABASE_URL")])
+@pytest.mark.parametrize("login, setting", [
+    ("runtime", "Check APP_DATABASE_URL"), ("ingest", "Check INGEST_DATABASE_URL"),
+    ("tokens", "Check the rights of zta_tokens")])
 def test_the_api_does_not_start_with_the_owners_login(login, setting, monkeypatch):
     # .env by mistake: the owner's login where a login for requests belongs. Every request would see every company.
     usual = secrets.database_url("runtime")
@@ -255,3 +260,26 @@ def test_in_the_cloud_nobody_but_the_database_knows_the_administrators_password(
     assert readers == {"postgres"}
     env = {e["name"]: e.get("value") for e in _pods(docs)["postgres"]["containers"][0]["env"]}
     assert env["POSTGRES_USER"] == "postgres" and "OWNER_PASSWORD" not in env   # the owner cannot log in at all
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+@pytest.mark.parametrize("answer, tried", [
+    ("dial error: connect: connection refused", ["zta_vault"]),
+    ("server error: FATAL: the database system is starting up (SQLSTATE 57P03)", ["zta_vault"]),
+    ('FATAL: password authentication failed for user "zta_vault" (SQLSTATE 28P01)', ["zta_vault", "app"]),
+], ids=["not up yet", "starting", "an old volume"])
+def test_vault_takes_the_old_superuser_only_where_its_own_login_is_unknown(tmp_path, answer, tried):
+    # B-160: while a new database was still starting, Vault's first try failed, the second one ("app") did not, and from
+    # then on Vault could make no login at all.
+    fake = tmp_path / "vault"
+    fake.write_text('#!/bin/sh\ncase "$*" in\n'
+                    f'  *database/config/zta*username=zta_vault*) echo zta_vault >> "{tmp_path}/tried"; '
+                    f"echo '{answer}' >&2; exit 2 ;;\n"
+                    f'  *database/config/zta*username=app*) echo app >> "{tmp_path}/tried" ;;\n'
+                    '  *database/roles/*) exit 9 ;;\nesac\n', encoding="utf-8")
+    fake.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "PG_OLD_SUPERUSER_PASSWORD": "app"}
+    done = subprocess.run(["sh", str(ROOT / "vault" / "init.sh")], env=env, capture_output=True, text=True, timeout=30,
+                          check=False)
+    assert done.returncode == (9 if "app" in tried else 1), done.stderr   # 9: it went on to the logins
+    assert (tmp_path / "tried").read_text().split() == tried

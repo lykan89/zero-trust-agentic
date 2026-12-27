@@ -19,7 +19,7 @@
          not check are counted like the removals.
       8. the rest are embedded and written as rows of kb_articles, with doc_id, trust_tier and source_sha256,
          by the ingest writer login (zta_ingest: insert and delete chunks only; with Vault its own AppRole and
-         a one-hour login). Postgres refuses a row for any tenant but the one the API signed for (seed/023).
+         a one-hour login). Postgres refuses a row for any tenant but the one the token service signed for (seed/023).
       9. one audit row, document.ingested, with the file's SHA-256 and the counts (never the text).
 
 Not here, because they are cloud services (CHECKLIST, "Finish: cloud"): S3 with KMS for the raw file,
@@ -45,13 +45,14 @@ import logfire
 import psycopg
 
 from services import audit, config, db, log_privacy, policy
+from services.auth.tickets import ExchangeRefused
 from services.kb import embeddings
+from services.token_service import client as token_service
 
 from . import chunking, cleaning, detect, detector, reader, screening
 
 # About 200 pages, or 360 chunks: three to four minutes with the detection model. The upload page waits for five.
 MAX_TEXT = 500_000
-WRITE_SECONDS = 300
 NAMESPACE = uuid.UUID("0b8f3c1e-55a4-4e0e-a7a4-9b3f2d1c6e21")
 
 
@@ -90,8 +91,12 @@ def _raw_path(tenant: str, doc_id: str) -> Path:
 @contextmanager
 def _writer(ctx) -> Iterator[psycopg.Connection]:
     """One transaction of the upload login, for ctx's company only. That login can't choose the company: it needs the
-    API's signed note (seed/023), which holds while a long document is written."""
-    proof = db.scope_proof(ctx, "ingest", WRITE_SECONDS)
+    token service's signed note (seed/023, 025), and that one wants ctx's run ticket."""
+    try:
+        proof = token_service.upload_note(ctx)
+    except ExchangeRefused as exc:
+        status = 503 if exc.error == "temporarily_unavailable" else 401
+        raise IngestRefused("not_signed_in" if status == 401 else "token_service", exc.description, status) from exc
     with db.scoped_connection(db.Proven(ctx.tenant, ctx.role, ctx.user, proof), "ingest") as conn:
         yield conn
 

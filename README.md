@@ -96,7 +96,7 @@ Web research (2026-12-22, [ADR 0026](docs/adr/0026-web-researcher.md), off by de
 question from the public web through Firecrawl and holds no company data. OPA decides which question may leave,
 every page is cleaned and checked before a model reads it, and the answer lists its sources as "not verified".
 
-Reviews (2026-12-21 to 23, ADRs 0022 to 0025, 0027 and 0029): F20 to F32 and F34 to F36 are closed. Only the API signs
+Reviews (2026-12-21 to 23, ADRs 0022 to 0025, 0027 and 0029): F20 to F32 and F34 to F36 are closed. Only the token service signs
 tokens, an approval names its approvers, fits exactly one email and works once, a tool server's database login reads only
 for the person it serves, the audit chain is keyed, OPA refuses writes, and secrets and personal data stay out of every
 log.
@@ -147,7 +147,7 @@ wheels yet. With uv: `uv venv --python 3.14 .venv` instead of the first line bel
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env          # then edit .env: MODEL_PROVIDER, OPENAI_*
+python -m services.env_file     # makes .env (again after an update: adds what is new); then edit MODEL_PROVIDER, OPENAI_*
 docker compose up -d            # Postgres + pgvector with seed data, Mailpit, OPA (policy), Vault, Redis, Keycloak
 docker pull python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534  # run_python's sandbox
 python -m services.integrity verify             # prompts, tools, model files, agent cards vs the signed manifest
@@ -178,8 +178,8 @@ path and OPA finds nothing.
   Set `KEYCLOAK_CLIENT_SECRET` in `.env` (`zta-web-dev-secret` for the dev realm). After editing the realm file:
   `docker compose rm -sf keycloak` then `docker compose up -d keycloak` (this also clears lockouts and sessions).
   Keycloak takes about 15 seconds to start; until then sign-in answers 503.
-- The API creates its own signing key at `.keys/jwt-ed25519.pem` on first start (git-ignored), for tool and
-  A2A tokens only. It also adds the `app_users` table, demo users, the runtime role
+- The app creates its own signing key at `.keys/jwt-ed25519.pem` on first start (git-ignored), for run tickets, tool
+  and A2A tokens only. The API also adds the `app_users` table, demo users, the runtime role
   `zta_app` and the row-level security policies to an existing database, so no `docker compose down -v`
   is needed.
 - `MODEL_PROVIDER=scripted` (default) needs no key and replays the attacks exactly.
@@ -213,6 +213,7 @@ setting in `.env`; nothing else hard-codes them.
 | Tool gateway, when run on its own | 8510 | `TOOL_GATEWAY_URL` (empty: inside the API's process) |
 | MCP servers, when run on their own | 8511 kb-search, 8512 tickets, 8513 email, 8514 code-runner, 8515 web | `MCP_*_URL` (empty: inside the gateway) |
 | web-researcher (A2A), when run on its own | 8520 | `A2A_WEB_RESEARCHER_URL` (in its signed Agent Card) |
+| Token service, when run on its own | 8516 | `TOKEN_SERVICE_URL` (empty: inside the API's process) |
 | Postgres | 5432 | docker-compose.yml; `DATABASE_URL`, `APP_DATABASE_URL`, `INGEST_DATABASE_URL` |
 | Redis | 6379 | docker-compose.yml; `REDIS_URL` |
 | Mailpit SMTP / web UI | 1025 / 9025 | docker-compose.yml; `SMTP_PORT`, `MAILPIT_URL` |
@@ -481,8 +482,9 @@ The graph has the 11 nodes of the target design: `open_run`, `screen_input`, `su
 ## Tool gateway, tool tokens and Vault (iteration 5)
 
 ```
-agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> MCP tool server --> Postgres / SMTP
-                                                                     token, headers, kill switch, OPA
+API --access token--> token service --> run ticket (this person, 10 min)
+agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> MCP tool server --> Postgres / SMTP
+                                                                                         token, headers, kill switch, OPA
 ```
 
 - **MCP tool servers** (services/mcp_servers/, one per tool: kb-search, tickets, email,
@@ -497,14 +499,20 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   what the gateway decided is what runs. Every decision goes to the audit log. Empty `TOOL_GATEWAY_URL`:
   the API starts the gateway inside its own process; or run it alone with
   `uvicorn services.gateway.main:app --port 8510` and `TOOL_GATEWAY_URL=http://localhost:8510/mcp`.
+- **Token service** (services/token_service/, ADR 0037): the only part that holds the signing key, may vouch for a person to
+  the database and may save an approval. It gives a run ticket for a person's own Keycloak access token, which it checks
+  itself, and everything else only for a ticket. It believes the ticket, not the API, about who somebody is. Empty
+  `TOKEN_SERVICE_URL`: it works inside the API's process, which then has the key. To run it alone:
+  `VAULT_IDENTITY=tokens uvicorn services.token_service.main:app --port 8516`, and for the API
+  `TOKEN_SERVICE_URL=http://localhost:8516` with `JWT_PUBLIC_KEY_PATH` (`.env.example` says how to make that file).
 - **Tool tokens** (services/auth/tool_tokens.py): OAuth 2.0 Token Exchange (RFC 8693). Each tool call gets
   a token with `scope` `tool:<name>` (only a tool your role has), `act` naming the agent, a 60-second
   lifetime, the access token it came from (so a kill switch reaches it), the SHA-256 of the call's arguments and, for
-  an approved call, the id of the approval grant. The account is checked again for every token. Only the API signs tool tokens: the gateway
-  and the MCP servers can be given the public key alone (`JWT_PUBLIC_KEY_PATH`, as in the Helm chart), and then
+  an approved call, the id of the approval grant. The account is checked again for every token. Only the token service signs tool tokens: the API,
+  the gateway and the MCP servers can be given the public key alone (`JWT_PUBLIC_KEY_PATH`, as in the Helm chart), and then
   cannot mint a token for any tool, user or tenant.
-- **Approval grants** (services/approval_grants.py, seed/017). When the last approver says yes, the agent writes
-  a grant: who asked, the call, the tool and the SHA-256 of its canonical arguments, valid 10 minutes
+- **Approval grants** (services/approval_grants.py, seed/017). When the last approver says yes, the token service writes
+  a grant, and only while that person is signed in: who asked, the call, the tool and the SHA-256 of its canonical arguments, valid 10 minutes
   (`APPROVAL_GRANT_TTL_SECONDS`). The email server compares the email it received with that digest, then spends
   the grant in Postgres (`consume_approval()`, its own login). A changed recipient, subject or body, another
   person's grant, an expired grant or a second send with the same grant is refused. The gateway spends the approval of a
@@ -527,7 +535,7 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   gets the SMTP secret and a login that may only spend approvals; the code-runner gets nothing. When the
   gateway runs on its own (`VAULT_IDENTITY=gateway`) it has its own login too, for the kill switch and the
   audit log. A token for one server
-  is refused by every other one. Every login but the API's own and the email server's works only with the API's signed
+  is refused by every other one. Every login but the API's own, the token service's and the email server's works only with a signed
   note of tenant, role and person, which travels in the token (seed/020 and 023, ADRs 0029 and 0034). With Vault on,
   the static demo logins cannot log in at all.
 
@@ -679,6 +687,7 @@ docs/red-team-results.md.
 
 ```
 services/config.py          every setting, typed and checked at startup (pydantic-settings; python -m services.config)
+services/env_file.py        makes .env, or adds what is new, with random values for this machine's own secrets
 services/db.py              connections: the owner for migrations, runtime logins with tenant, role and user set (RLS)
 services/policy.py          asks OPA: routes per role, tools per role, decide() per tool call, may_approve(), budget(),
                             may_kill(), gateway(), upload rules; fails closed
@@ -699,7 +708,8 @@ services/auth/keycloak.py   Keycloak: sign-in URL + PKCE, code exchange, refresh
 services/auth/refresh.py    the API's record of every sign-in and refresh token: rotation, reuse detection, sign-out
 services/auth/models.py     Pydantic shapes: CodeExchange, TokenClaims, SecurityContext (the run context)
 services/auth/users.py      app_users: the app's own directory, compared with every token (no passwords)
-services/auth/tokens.py     the API's own Ed25519 key (tool and A2A tokens); public key at GET /.well-known/jwks.json
+services/auth/tokens.py     the app's own Ed25519 key (the token service's); public key at GET /.well-known/jwks.json
+services/auth/tickets.py    run tickets: who is there, checked again for every token (ADR 0037)
 services/auth/tool_tokens.py  token exchange (RFC 8693): one-tool, one-minute tool tokens; POST /oauth/token
 services/auth/agent_tokens.py delegation tokens for A2A
 
@@ -717,6 +727,7 @@ services/agent/render.py    safe output renderer
 services/agent/evidence.py  Presidio PII scan (evidence only)
 services/agent/cache.py     semantic answer cache (Redis)
 
+services/token_service/     the token service: what it gives (issue.py), over HTTP (main.py), and how the API asks (client.py)
 services/gateway/           the tool gateway (main.py), tool manifest pinning (manifests.py), the agent's MCP client (client.py)
 services/mcp_servers/       one MCP server per tool: kb_search.py, tickets.py, email_sender.py, code_runner.py, web_search.py
 services/a2a/               Agent Cards (cards.py), web-researcher (researcher.py), delegate() (client.py), POST /a2a (server.py)
@@ -745,7 +756,7 @@ vault/init.sh               configures the dev Vault (run by docker compose's va
 postgres/                   the database's first start: roles.sql (the owner, Vault's login, extensions), then the seed files
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,
-                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs (seed/README.md)
+                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs, token service (seed/README.md)
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 semgrep/                    our own rules for the code, tested by tests/semgrep/ (docs/code-scanning.md)

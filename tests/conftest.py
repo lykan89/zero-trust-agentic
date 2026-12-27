@@ -14,8 +14,9 @@ os.environ["MODEL_PROVIDER"] = "scripted"
 # Likewise the gateway, tool servers and researcher run inside the test process (tests replace parts of them), and
 # model calls go straight to the fake server, also when .env points at separate processes.
 for _name in ("TOOL_GATEWAY_URL", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL", "MCP_CODE_RUNNER_URL",
-              "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "A2A_WEB_RESEARCHER_MODEL", "MODEL_GATEWAY_URL",
-              "MODEL_FALLBACK_PROVIDER", "TRUSTED_MODEL", "TRUSTED_MODEL_BASE_URL", "OPENAI_CLEARED_FOR"):
+              "MCP_WEB_URL", "TOKEN_SERVICE_URL", "JWT_PUBLIC_KEY_PATH", "A2A_WEB_RESEARCHER_URL",
+              "A2A_WEB_RESEARCHER_MODEL", "MODEL_GATEWAY_URL", "MODEL_FALLBACK_PROVIDER",
+              "TRUSTED_MODEL", "TRUSTED_MODEL_BASE_URL", "OPENAI_CLEARED_FOR"):
     os.environ[_name] = ""
 # No test reaches the real web: research is off, there is no key, and the address is a closed port on this machine.
 # The `web` fixture switches it on against a fake Firecrawl.
@@ -35,7 +36,7 @@ from services.agent.model import ScriptedChatModel
 from services.kb.index import index_articles
 from tests.fake_firecrawl import FakeFirecrawl
 from tests.helpers import (DEMO_PASSWORDS, USER_FOR, Steps, policy_differences, security_context,
-                           take_forbidden_rights_back)
+                           take_forbidden_rights_back, with_ticket_of)
 
 # Tests stay offline: spans are created (so the span code runs) but never printed or sent, also when .env has a
 # LOGFIRE_TOKEN: marking setup() as done keeps an imported service from configuring Logfire again.
@@ -132,7 +133,8 @@ def _runner(build, model=None):
             approver = user if stage == "requester" else USER_FOR[(tenant, stage)]
             by = {"user": approver, "role": role if stage == "requester" else stage, "tenant": tenant}
             answer = {a["call_id"]: "approve" if choice else "reject" for a in payload["actions"]}
-            result = graph.invoke(Command(resume={"decisions": answer, "by": by}), cfg, context=ctx)
+            here = ctx if stage == "requester" else with_ticket_of(ctx, security_context(approver, tenant, stage))
+            result = graph.invoke(Command(resume={"decisions": answer, "by": by}), cfg, context=here)
         result["approval_requests"] = requests
         return result
 

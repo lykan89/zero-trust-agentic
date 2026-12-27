@@ -94,8 +94,10 @@ from services.a2a import cards, server as a2a_server  # noqa: E402
 from services.observability import digest, invoke_agent_span  # noqa: E402
 from services.auth import keycloak, refresh, tokens, tool_tokens, users  # noqa: E402
 from services.auth.models import CodeExchange, RefreshRequest, SecurityContext, TokenResponse  # noqa: E402
+from services.auth.tickets import ExchangeRefused  # noqa: E402
 from services.kb.index import index_articles  # noqa: E402
 from services.ingest import detect, pipeline as ingest  # noqa: E402
+from services.token_service import client as token_service  # noqa: E402
 
 
 @asynccontextmanager
@@ -112,6 +114,7 @@ async def lifespan(_app: FastAPI):
     if no_model_for_confidential_text():
         logfire.warn("no model here may be sent confidential text: a question about a ticket or a confidential section "
                      "ends without an answer. Set TRUSTED_MODEL, or OPENAI_CLEARED_FOR (.env.example, ADR 0032)")
+    token_service.check_settings()   # an API next to a token service of its own must not hold the signing key
     tokens.public_key()     # load the key for tool and A2A tokens, or create it on first start
     audit.key_id()          # the audit key must be there before the first request (it fails closed)
     yield
@@ -234,6 +237,25 @@ def security_context(ctx: Annotated[SecurityContext | None, Depends(caller)]) ->
 
 
 Context = Annotated[SecurityContext, Depends(security_context)]
+
+
+def with_ticket(ctx: Context,
+                credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)]) -> SecurityContext:
+    """The same, with a run ticket: for endpoints that let the agent act, or that need the upload login. The token
+    service checks the access token itself and gives nothing on the API's word (ADR 0037)."""
+    _refuse_if_stopped(ctx)   # the token service would refuse as well, but "sign in again" doesn't help here
+    try:
+        return ctx.model_copy(update={"ticket": token_service.ticket(credentials.credentials)})
+    except ExchangeRefused as exc:
+        if exc.error != "invalid_grant":     # not about the sign-in: a new one would end here again
+            logfire.error("no run ticket: {error}", error=exc.error)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.description) from exc
+        logfire.warn("no run ticket: {error}", error=exc.error, user=ctx.user)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in again: {exc.description}",
+                            headers=_UNAUTHORIZED) from exc
+
+
+ActingContext = Annotated[SecurityContext, Depends(with_ticket)]
 
 # Every endpoint but GET /health hangs off this router, so route_guard runs first for each of them.
 # tests/attacks/test_routes.py checks that no route escapes it and that each one has a rule in OPA.
@@ -412,7 +434,7 @@ def me(ctx: Context):
 
 @api.get("/.well-known/jwks.json")
 def jwks():
-    """Public key for the tokens the API itself signs: tool tokens (the tool gateway, MCP servers) and A2A
+    """Public key for the tokens the token service signs: tool tokens (the tool gateway, MCP servers) and A2A
     delegation tokens. People's access tokens are Keycloak's: its keys are at its own JWKS endpoint."""
     return tokens.jwks()
 
@@ -442,15 +464,18 @@ def agent_card():
 
 
 @api.post("/a2a")
-def a2a(ctx: Context, request: Request, body: dict = Body(...)):
+def a2a(ctx: Context, credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)], request: Request,
+        body: Annotated[dict, Body()]):
     """A2A 1.0 JSON-RPC SendMessage: the same turn as POST /chat, answered as a Task (services/a2a/server.py)."""
-    return a2a_server.handle(body, request.headers.get("a2a-version"),
-                             lambda text, conversation: chat(ChatRequest(message=text, conversation_id=conversation), ctx))
+    def turn(text: str, conversation: UUID):   # the ticket in here: a refusal is then answered in JSON-RPC as well
+        return chat(ChatRequest(message=text, conversation_id=conversation), with_ticket(ctx, credentials))
+    return a2a_server.handle(body, request.headers.get("a2a-version"), turn)
 
 
 @api.post("/oauth/token")
 async def oauth_token(request: Request):
-    """RFC 8693 token exchange: an access token for a one-tool, one-minute tool token (audience zta-tools).
+    """RFC 8693 token exchange: an access token for a one-tool, one-minute tool token (audience zta-tools). The API only
+    passes it on to the token service (services/token_service/).
     The body is application/x-www-form-urlencoded, as OAuth wants. Errors use RFC 6749's shape."""
     if request.headers.get("content-type", "").split(";")[0].strip() != "application/x-www-form-urlencoded":
         return JSONResponse({"error": "invalid_request", "error_description": "Send a form (x-www-form-urlencoded)."},
@@ -458,13 +483,13 @@ async def oauth_token(request: Request):
     raw = (await request.body())[:16384].decode("utf-8", "replace")
     form = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
     try:
-        answer = await run_in_threadpool(tool_tokens.exchange_http, form)
-    except tool_tokens.ExchangeRefused as exc:
+        answer = await run_in_threadpool(token_service.exchange, form)
+    except ExchangeRefused as exc:
         # The client id is whatever the caller typed: only one of ours is worth writing down.
         known = form.get("client_id") == settings.AGENT_CLIENT_ID
         logfire.warn("token exchange refused: {error}", error=exc.error,
                      client_id=settings.AGENT_CLIENT_ID if known else "not one of ours")
-        code = 401 if exc.error == "invalid_client" else 400
+        code = {"invalid_client": 401, "temporarily_unavailable": 503}.get(exc.error, 400)
         return JSONResponse({"error": exc.error, "error_description": exc.description}, status_code=code,
                             headers={"Cache-Control": "no-store"})
     return JSONResponse(answer, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
@@ -572,16 +597,16 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
             "conversation_id": str(conversation_id)} | extra
 
 
-def _refuse_if_stopped(ctx: SecurityContext, conversation_id: UUID) -> None:
+def _refuse_if_stopped(ctx: SecurityContext, conversation_id: UUID | None = None) -> None:
     """423 while a kill switch for this person, their organisation or this conversation is on."""
-    hit = killswitch.blocking(ctx, ctx.thread_id(conversation_id))
+    hit = killswitch.blocking(ctx, ctx.thread_id(conversation_id) if conversation_id else None)
     if hit is not None:
         raise HTTPException(status.HTTP_423_LOCKED,
                             f"The assistant is stopped by kill switch #{hit['id']} ({hit['scope']}): {hit['reason']}")
 
 
 @api.post("/chat")
-def chat(req: ChatRequest, ctx: Context):
+def chat(req: ChatRequest, ctx: ActingContext):
     conversation_id = req.conversation_id or uuid4()
     _refuse_if_stopped(ctx, conversation_id)
     mode = _mode_of(ctx, conversation_id, req.mode)
@@ -604,7 +629,7 @@ def chat(req: ChatRequest, ctx: Context):
 
 
 @api.post("/chat/approve")
-def approve(req: ApprovalRequest, ctx: Context):
+def approve(req: ApprovalRequest, ctx: ActingContext):
     """Approve or reject what your own paused run asked for, then let it carry on. Only your own runs: the
     thread id carries your tenant and user, so someone else's conversation id has nothing waiting."""
     _refuse_if_stopped(ctx, req.conversation_id)
@@ -684,7 +709,7 @@ def approvals_waiting(ctx: Context):
 
 
 @api.post("/approvals/{approval_id}")
-def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: Context):
+def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: ActingContext):
     """A second approver's answer. The run carries on as the person who started it."""
     found = [item for item in _queued(ctx, str(approval_id)) if _may_answer(ctx, item)]
     if not found:
@@ -699,14 +724,20 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: Context):
     if not db.scoped_rows(ctx, "DELETE FROM approval_queue WHERE approval_id = %s RETURNING approval_id",
                           (str(approval_id),)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No approval with that id is waiting for you")
-    requester: SecurityContext = item["requester"]
-    if reason := refresh.may_not_act(requester):
+    # In the asker's name, with the ticket of whoever is here: it is good for exactly what they approve (ADR 0037).
+    requester: SecurityContext = item["requester"].model_copy(update={"ticket": ctx.ticket})
+    thread_id = requester.thread_id(item["conversation_id"])
+    reason = refresh.may_not_act(requester)
+    # A kill switch drops what waits. A request that was just being sent can still arrive after it.
+    if reason is None and (stop := killswitch.run_stop(requester, thread_id)):
+        reason = f"kill switch #{stop['id']} stopped it"
+    if reason:
         # Back, but over: no approver sees it, and the asker's conversation can go on.
         _enqueue(requester, item["conversation_id"], item["mode"], item["approval"], REFUSED)
         logfire.warn("approval {approval_id} refused: {reason}", approval_id=str(approval_id), reason=reason,
                      requested_by=requester.user)
         audit.record(requester, "approval.refused", {"approval_id": str(approval_id), "reason": reason},
-                     thread_id=requester.thread_id(item["conversation_id"]), actor=ctx.user, required=False)
+                     thread_id=thread_id, actor=ctx.user, required=False)
         raise HTTPException(status.HTTP_409_CONFLICT, f"This request no longer counts: {reason}. Nothing was done.")
     logfire.info("approval {approval_id} answered by {user} ({role})", approval_id=str(approval_id),
                  user=ctx.user, role=ctx.role, requested_by=requester.user)
@@ -731,7 +762,8 @@ def _ingest_error(exc: ingest.IngestRefused) -> HTTPException:
 
 # The file, and the form around it. SonarQube doesn't know this argument of FastAPI yet; a test sends too much.
 @api.post("/documents", status_code=201, max_body_size=detect.MAX_FILE + 1024 ** 2)   # NOSONAR(S930)
-async def upload_document(ctx: Context, file: Annotated[UploadFile, File()], space: Annotated[str, Form(max_length=64)]):
+async def upload_document(ctx: ActingContext, file: Annotated[UploadFile, File()],
+                          space: Annotated[str, Form(max_length=64)]):
     """Upload a PDF, DOCX or Markdown file to a knowledge base section. OPA decides who may upload where and
     the trust tier; the file is cleaned, masked, chunked and screened before any of it is searchable."""
     data = await file.read(detect.MAX_FILE + 1)
@@ -760,7 +792,7 @@ def list_documents(ctx: Context):
 
 
 @api.delete("/documents/{doc_id}")
-def delete_document(doc_id: UUID, ctx: Context):
+def delete_document(doc_id: UUID, ctx: ActingContext):
     try:
         return ingest.delete(ctx, str(doc_id))
     except ingest.IngestRefused as exc:
@@ -768,7 +800,7 @@ def delete_document(doc_id: UUID, ctx: Context):
 
 
 @api.get("/documents/quarantine")
-def quarantined_chunks(ctx: Context):
+def quarantined_chunks(ctx: ActingContext):
     """Chunks held back because they read like instructions to the assistant (managers review them)."""
     try:
         held = ingest.quarantine(ctx)
@@ -779,7 +811,7 @@ def quarantined_chunks(ctx: Context):
 
 
 @api.post("/documents/quarantine/{item_id}/{action}")
-def review_quarantined_chunk(item_id: int, action: Literal["restore", "discard"], ctx: Context):
+def review_quarantined_chunk(item_id: int, action: Literal["restore", "discard"], ctx: ActingContext):
     try:
         return ingest.review(ctx, item_id, action)
     except ingest.IngestRefused as exc:

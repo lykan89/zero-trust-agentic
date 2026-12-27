@@ -33,11 +33,11 @@ service control policy". Sydney costs about $0.06 an hour more than N. Virginia.
 
 ## What runs in the cluster
 
-One node (4 vCPU, 16 GiB). About 26 pods:
+One node (4 vCPU, 16 GiB). About 27 pods:
 
 | Namespace | Pods | Image |
 |---|---|---|
-| `zta` (the app) | ui, api (+ researcher in the same pod), gateway, mcp-kb-search, mcp-tickets, mcp-email, mcp-code-runner, with web research also mcp-web | our image `zta/app` in ECR, signed |
+| `zta` (the app) | ui, api (+ researcher in the same pod), token-service, gateway, mcp-kb-search, mcp-tickets, mcp-email, mcp-code-runner, with web research also mcp-web | our image `zta/app` in ECR, signed |
 | `zta` (platform) | postgres (pgvector, 10 GB encrypted disk), redis, opa, vault (dev mode, random token), keycloak, portkey, mailpit, vault-init (job) | public images pinned by digest |
 | `kube-system` | cilium agent + operator + hubble relay, coredns, ebs-csi (controller + node), pod identity agent, aws-load-balancer-controller | AWS / Cilium |
 | `kyverno` | admission, background, cleanup, reports controllers | Kyverno |
@@ -212,7 +212,7 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 | DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod reads it at start into memory |
 | Firecrawl API key | you, once (step 4), only for web research | SSM Parameter Store; the mcp-web pod reads it at start into memory, no other pod may |
 | The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
-| Demo user passwords, Keycloak client secret and admin password, Postgres, Vault tokens, the API's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
+| Demo user passwords, Keycloak client secret and admin password, Postgres, Vault tokens, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
 | Release signing | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
 
 The demo passwords in `keycloak/realm-zta.json` are for the local copy only. The cloud realm is made from that file

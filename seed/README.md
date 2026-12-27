@@ -64,7 +64,7 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
   `consume_approval()`), and `schema_migrations` (each seed file's SHA-256, read-only to the runtime role). ADR 0022.
 
 - 017_approval_grants.sql: 2026-12-21. `approval_grants` (one row per approved tool call with the SHA-256 of its
-  arguments; the runtime role may add rows in the signed-in user's name, never change one) and
+  arguments; the token service may add rows in the signed-in user's name, nobody changes one) and
   `consume_approval()` (SECURITY DEFINER: spends a grant once, for the same tenant, user, tool and arguments,
   before it expires). ADR 0023. Since 2026-12-23 `approver_missing()` checks who approved, on saving and on
   spending (F35); `second_approvers` holds the roles that need a second one, as in policy/data.json. ADR 0029.
@@ -76,8 +76,8 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
   question, no person), which only `take_web_search()` (in 023, SECURITY DEFINER) counts;
   the group roles `zta_web_search` and `zta_researcher`. ADR 0026.
 
-- 020_scope_proof.sql: 2026-12-23. The logins of the kb-search and tickets servers see a row only with the API's signed
-  note of tenant, role, user and server (F36): `scope_proof()` makes it (runtime role only), `proven_scope()` checks it,
+- 020_scope_proof.sql: 2026-12-23. The logins of the kb-search and tickets servers see a row only with a signed
+  note of tenant, role, user and server (F36): `scope_proof()` makes it (the token service only, since 025), `proven_scope()` checks it,
   `scope_proof_key` holds the key (owner only). It repeats the rules of 006 and 007 for these two logins. ADR 0029.
 
 - 021_upload_again.sql: 2026-12-23. A deleted document that is uploaded again belongs to whoever uploads it now: the
@@ -92,5 +92,9 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
 - 024_one_approval_per_call.sql: 2026-12-26. The gateway's login may use an approval up (`consume_approval()`), an approval
   names its run, and there is one per call of a run: a trigger replaces one that nobody used. ADR 0036.
 
-`python -m services.migrate` runs 003 to 024 and records them in `schema_migrations`, so an older database is
+- 025_token_service.sql: 2026-12-26. `zta_tokens`, the token service's login: it alone may call `scope_proof()` and add
+  approvals, which the API's login could do before (016, 017, 020). It reads the kill switches, who has an account and the
+  state of a sign-in, and nothing else. ADR 0037.
+
+`python -m services.migrate` runs 003 to 025 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.
