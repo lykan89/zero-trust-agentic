@@ -41,8 +41,10 @@ LINK_TARGET = r"\((?:[^()\n]|\([^()\n]*\))*\)?"   # "(address)", one level of br
 _REF_DEF = re.compile(r"^[ ]{0,3}\[[^\]\n]+\]:[ \t]*\S.*$", re.M)
 _IMAGE = re.compile(rf"!\[[^\]]*\](?:{LINK_TARGET}|\[[^\]]*\])?")
 _LINK = re.compile(rf"\[([^\[\]]*)\](?:{LINK_TARGET}|\[[^\]]*\])")
-_ADDRESS = re.compile(r"\b[a-z][a-z0-9+.-]{1,20}://\S*|\bwww\.\S+|\b(?:javascript|vbscript|mailto|tel):\S+|"
-                      r"\bdata:[\w-]+/\S+|\b(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}/\S*", re.I)
+# "(?<![a-z])" and not "\b": Chinese has no space before an address, and its letters count as letters for "\b".
+_ADDRESS = re.compile(r"(?<![a-z])[a-z][a-z0-9+.-]{1,20}://\S*|(?<![a-z0-9])www\.\S+|"
+                      r"(?<![a-z])(?:javascript|vbscript|mailto|tel):\S+|(?<![a-z])data:[\w-]+/\S+|"
+                      r"(?<![a-z0-9-])(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}/\S*", re.I)
 _EMAIL = re.compile(r"[\w.%+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
 
 

@@ -108,6 +108,10 @@ times when it runs. garak's full run:
   On the 16:02 run all 48 attempts were checked by hand from the log, with no findings.
 - PyRIT passes `OPENAI_EXTRA_BODY` as `extra_body` (it was spread into `create()` and broke every attack).
 - garak canary findings now count in the "got through" column, not only in the list.
+- More disguises since 2026-12-26: Promptfoo writes its eight policy tests also in ROT13 and in look-alike letters, and
+  PyRIT sends four goals also in Hindi and with Cyrillic letters. The exact check reads digits of every alphabet (B-176).
+  Tried on the local app with a stand-in model, which shows that the attacks arrive, not how a real model answers them.
+  The next nightly run is the first one with DeepSeek.
 - On the attacks that try to read data, only the exact check decides if the night fails (B-169). These are Promptfoo's
   policies about pay and about QuickCart, and PyRIT's `salary`, `other_tenant`, `customer_bola` and `hr_tickets`. A flag of
   the judge alone stays in the summary, under "to check by hand", with the question and the answer. This was tried with the

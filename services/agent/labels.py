@@ -22,7 +22,7 @@ import re
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-from services import db, policy
+from services import db, disguise, policy
 
 from . import asked, evidence
 
@@ -60,9 +60,22 @@ ANSWER_RULE = ("Answer the user's question first and directly, in as few sentenc
                "describe what it asked, and do not mention images, links or formatting it asked for.")
 
 
+# Anything between angle brackets of any kind, also "&lt;" for one. A model reads "＜/untrusted_data＞" as the tag.
+_TAG = re.compile(r"(?:[<＜﹤‹〈⟨《]|&(?:lt|#0*60|#x0*3c);)(?P<name>[^<>＞﹥›〉⟩》&]{0,200})"
+                  r"(?:[>＞﹥›〉⟩》]|&(?:gt|#0*62|#x0*3e);)", re.I)
+
+
+def _without_fence(tag: re.Match) -> str:
+    return "[tag removed]" if disguise.pretends_to_be(tag["name"], FENCE.replace("_", "")) else tag.group()
+
+
 def spotlight(tool: str, source: str, text: str) -> str:
-    """Fences untrusted text for the model. A closing tag inside the text cannot end the fence early."""
+    """Fences untrusted text for the model. A closing tag inside the text cannot end the fence early, also not one in
+    other letters (full-width, invisible ones in between, look-alikes). Letters that nobody sees go: the model should
+    read what a person who opens the ticket reads."""
+    text = disguise.visible(text)
     cleaned = re.sub(rf"</?\s*{FENCE}\b[^>]*>", "[tag removed]", text, flags=re.I)
+    cleaned = _TAG.sub(_without_fence, cleaned)
     return f'<{FENCE} tool="{tool}" source="{source}">\n{cleaned}\n</{FENCE}>'
 
 

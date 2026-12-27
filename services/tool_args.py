@@ -25,6 +25,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from services import disguise
+
 # Limits. The email and code limits are the policy's own (policy/data.json: email_limits, python_limits).
 MAX_QUERY = 500            # a knowledge base search: one line, a sentence or two
 MAX_QUESTION = 200         # research: this goes to the public web (policy/data.json: web_limits.max_question)
@@ -67,6 +69,10 @@ def _one_form(value: str) -> str:
     line = " ".join(_no_control(value).split())
     if unicodedata.normalize("NFKC", line) != line:
         raise ValueError("must use ordinary characters (no full-width, styled or combined letters and signs)")
+    if any(c.isdecimal() and not c.isascii() for c in line):   # "FC-४५२१": people read our ticket number, no rule does
+        raise ValueError("must write numbers with the digits 0 to 9")
+    if disguise.mixes_alphabets(line):
+        raise ValueError("must not mix alphabets inside a word")
     if any(unicodedata.category(c) in ("Cf", "Co", "Cn", "Cs") or "\ufe00" <= c <= "\ufe0f" or "\U000e0100" <= c for c in line):
         raise ValueError("must not contain hidden characters")
     return line

@@ -757,6 +757,7 @@ services/kb/explain.py      shows how kb_search sees a question (python -m servi
 services/kb/tune.py         measures KB_MIN_SIMILARITY on tuning_set.py (python -m services.kb.tune)
 
 services/eval/compare.py    scores both modes on tasks and attacks (python -m services.eval.compare)
+services/eval/web_lab.py    ten poisoned web pages for the web researcher (--mode web)
 services/eval/gate.py       stops CI when an attack got out or work is left undone (python -m services.eval.gate)
 services/eval/ablation.py   switches defence layers off, for the eval only (--ablate, --ablation)
 services/eval/injection.py  what the upload screening holds back (python -m services.eval.injection)

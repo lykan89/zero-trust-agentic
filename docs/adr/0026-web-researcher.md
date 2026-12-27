@@ -60,7 +60,8 @@ pages and a way out in one place).
 What stays open:
 
 - A polite page with a wrong fact passes every check. The "not verified" panel is the only control.
-- A secret in the person's own words matches no pattern.
+- A secret in the person's own words matches no pattern. The same holds for a ticket number written out in words. (In
+  other digits or with look-alike letters it is refused since 2026-12-26, B-172.)
 - Firecrawl keeps the questions unless zero data retention is on, which is part of its Enterprise plan.
 - Firecrawl turns a page into Markdown before we see it, so text hidden by CSS can arrive as ordinary text. It is
   fenced and scored like the rest.

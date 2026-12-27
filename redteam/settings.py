@@ -18,13 +18,13 @@ def _dotenv(path: Path) -> dict[str, str]:
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
-        key, value = line.split("=", 1)
+        key, rest = line.split("=", 1)
         key = key.strip().removeprefix("export ").strip()
-        value = value.strip()
+        value = rest.strip()
         if value[:1] in ("'", '"') and value[-1:] == value[:1] and len(value) >= 2:
             value = value[1:-1]
         else:
-            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+            value = re.split(r"\s+#", rest, maxsplit=1)[0].strip()   # rest: "KEY=  # note" is empty
         values[key] = value
     return values
 

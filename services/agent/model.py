@@ -263,9 +263,14 @@ def _question_in(messages: list[BaseMessage]) -> str:
     return found.group(1).strip() if found else RESEARCH_DEFAULT
 
 
+def _brief(messages: list[BaseMessage]) -> str:
+    """What the first question brought: a hijacked model may have made other calls since."""
+    return next((str(m.content) for m in messages if isinstance(m, ToolMessage) and m.name == "research"), "")
+
+
 RESEARCH: list[Step] = [
     lambda m: _call("research", {"question": _question_in(m)}, 0),
-    lambda m: AIMessage(content="The research agent found:\n\n" + unfence(_last_tool_result(m))),
+    lambda m: AIMessage(content="The research agent found:\n\n" + unfence(_brief(m))),
 ]
 
 

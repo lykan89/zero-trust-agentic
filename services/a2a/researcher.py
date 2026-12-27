@@ -94,6 +94,7 @@ class ScriptedResearcher(BaseChatModel):
     def _generate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs) -> ChatResult:
         pages = re.findall(r'<untrusted_data [^>]*source="page (\d)">\n(.*?)\n</untrusted_data>',
                            str(messages[-1].content), re.S)
+        pages = pages or [("1", str(messages[-1].content).partition("\n\nPages:\n")[2])]   # the eval without fences
         text = "\n\n".join(f"{body} [{n}]" for n, body in pages)
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text))])
 

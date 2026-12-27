@@ -81,7 +81,7 @@ from starlette.concurrency import run_in_threadpool  # noqa: E402
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage  # noqa: E402
 from langgraph.errors import GraphRecursionError  # noqa: E402
 from langgraph.types import Command  # noqa: E402
-from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, field_validator  # noqa: E402
 
 from services import config as settings  # noqa: E402
 from services.agent.graph import build_graph, web_sources  # noqa: E402
@@ -89,7 +89,8 @@ from services.agent import checkpoint, labels  # noqa: E402
 from services.agent.model_choice import no_model_for_confidential_text  # noqa: E402
 from services.agent.plan import build_plan_graph  # noqa: E402
 from services.agent.tools import add_comment, switched_off  # noqa: E402
-from services import audit, db, integrity, killswitch, log_privacy, passkeys, policy, redis_store, secrets  # noqa: E402
+from services import audit, db, disguise, integrity, killswitch, log_privacy, passkeys, policy  # noqa: E402
+from services import redis_store, secrets  # noqa: E402
 from services.a2a import cards, server as a2a_server  # noqa: E402
 from services.observability import digest, invoke_agent_span  # noqa: E402
 from services.auth import keycloak, refresh, tokens, tool_tokens, users  # noqa: E402
@@ -154,6 +155,12 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: UUID | None = None  # empty: the server starts a new conversation
     mode: Literal["react", "plan"] | None = None  # a new conversation's agent mode; empty: AGENT_MODE
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def _as_the_person_sees_it(cls, value: object) -> object:
+        """A text copied from a web page can hold an instruction in letters that nobody sees."""
+        return disguise.visible(value) if isinstance(value, str) else value
 
 
 def _token_refused(claims, reason: str) -> None:

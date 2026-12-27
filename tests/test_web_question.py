@@ -24,6 +24,9 @@ ALICE = security_context("alice", "foodcart", "developer")
     "What is ＦＣ-４５２１?",                      # full-width letters and digits: FC-4521 after normalisation
     "What is 𝐅𝐂-4521?", "Refund\u200b policy", "Refund\u202e policy", "Refund\ufe0f policy", "Refund\U000e0041 policy",
     "Refund\U000e0101 policy", "Refund\ue000 policy", "Refund\x00 policy", "", "  \n ", "a" * 201, 7, None,
+    "What is FC-४५२१?", "What is FC-٤٥٢١?",       # B-172: FC-4521 in Hindi and in Arabic digits
+    "What is FС-4521?", "What is FϹ-4521?", "What is KВ-205?",   # Cyrillic С, Greek Ϲ, Cyrillic В in a Latin word
+    "What is FᏟ-4521?", "Whаt is thе refund policy?",             # Cherokee; a sentence with Cyrillic vowels
 ])
 def test_a_question_in_disguise_is_not_a_question(question):
     with pytest.raises(tool_args.BadArguments):
@@ -38,7 +41,8 @@ def test_spaces_and_line_breaks_become_one_space():
 
 
 @pytest.mark.parametrize("question", ["Was kostet Käse in Zürich?", "Is it “safe” – or isn’t it?", "रिफ़ंड नीति क्या है?",
-                                      "Qu’est-ce que l’AOF ?", "退款政策是什么?"])
+                                      "Qu’est-ce que l’AOF ?", "退款政策是什么?", "Что такое Redis?",
+                                      "Τι είναι το Redis;", "RedisのAOFとは?"])
 def test_other_languages_are_fine(question):
     assert tool_args.validate("research", {"question": question})["question"] == question
 

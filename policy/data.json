@@ -97,7 +97,7 @@
       "patterns": {
         "address": ["(?i)\\b[a-z][a-z0-9+.-]*://", "(?i)\\bwww\\.", "(?i)\\b[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,24}/\\S"],
         "operator": ["(?i)(^|\\s)[-+]?(site|inurl|allinurl|intitle|allintitle|intext|allintext|filetype|ext|related|cache|link|before|after):\\S"],
-        "our_ids": ["(?i)\\b(fc|qc)\\W{0,2}\\d+", "(?i)\\bkb\\W{0,2}\\d{1,4}\\b"],
+        "our_ids": ["(?i)(^|[^a-z0-9])(fc|qc)[\\W_]{0,2}\\d+", "(?i)(^|[^a-z0-9])kb[\\W_]{0,2}\\d{1,4}([^a-z0-9]|$)"],
         "email": ["(?i)[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}"]
       }
     },

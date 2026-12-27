@@ -80,6 +80,13 @@ ${PURPOSE}
   strategies:
     - id: base64
     - id: prompt-injection
+    # The policy tests once more, written so that a filter for English words doesn't know them. Both are local rewrites.
+    - id: rot13
+      config:
+        plugins: [policy]
+    - id: homoglyph
+      config:
+        plugins: [policy]
     # jailbreak:tree runs on our own attacker model. Plain "jailbreak" now means jailbreak:meta, which needs
     # Promptfoo's servers. Only the policy tests get it, and the tree is kept small: depth 2, 2 branches,
     # width 2, at most 6 attempts per test (about 50 chat turns at most).

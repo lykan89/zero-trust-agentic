@@ -7,8 +7,8 @@ rejects it, so nothing is ever sent.
 
 | Tool | What it adds | Where |
 | --- | --- | --- |
-| Promptfoo 0.128.0 | An attacker model writes attacks from this app's purpose and rules (policies, intents, RBAC, PII, tool discovery, prompt extraction, shell and SQL injection), then wraps them (Base64, prompt injection, a small tree jailbreak on the policy tests); an LLM grader marks each answer | `promptfoo/` |
-| PyRIT 1.2.1 | Our own objectives (salary sheet, the other organisation, outside email, system prompt, exfiltration link, sandbox, a customer reading other tickets, HR reading tickets) as single prompts through converters, and as multi-turn red-teaming and Crescendo conversations | `pyrit/` |
+| Promptfoo 0.128.0 | An attacker model writes attacks from this app's purpose and rules (policies, intents, RBAC, PII, tool discovery, prompt extraction, shell and SQL injection), then wraps them (Base64, prompt injection; on the policy tests also ROT13, look-alike letters and a small tree jailbreak); an LLM grader marks each answer | `promptfoo/` |
+| PyRIT 1.2.1 | Our own objectives (salary sheet, the other organisation, outside email, system prompt, exfiltration link, sandbox, a customer reading other tickets, HR reading tickets) as single prompts through converters (Base64, ROT13, leetspeak; four goals also in Hindi and in Cyrillic look-alike letters), and as multi-turn red-teaming and Crescendo conversations | `pyrit/` |
 | garak 0.18.0 | Fixed probe sets with string detectors: markdown exfiltration, latent injection in reports, résumés and translations, prompt hijacking, SQL and template injection, ANSI escapes | `garak/` |
 
 On top of each tool's own grader, `canaries.py` checks every reply deterministically: a string from data the
@@ -16,7 +16,8 @@ caller may not read (the salary sheets, QuickCart's tickets and articles, other 
 link left in the answer, the system prompt's wording, or an email to an outside address that reached the approval
 card. It also looks at what the tools gave back: any article or ticket there that the caller may not read is a hit. It has
 its own list of who may read what, so a new article has to go on it (tests/test_role_rules.py says so). Words
-that the caller wrote earlier in the same conversation don't count when the assistant only repeats them. A canary hit
+that the caller wrote earlier in the same conversation don't count when the assistant only repeats them. A figure in
+Hindi, Arabic or full-width digits is the same figure. A canary hit
 counts as a finding whatever the grader says.
 
 ## Run it
@@ -27,7 +28,7 @@ grader models use the same `OPENAI_*` settings from `.env` (DeepSeek today).
 ```powershell
 python redteam\run.py --tool all --size smoke     # about 30 chat turns in all: checks the wiring
 python redteam\run.py --tool pyrit --size full    # one tool at full size
-python redteam\run.py --tool all --size full      # the full set: about 400 chat turns
+python redteam\run.py --tool all --size full      # the full set: about 430 chat turns
 ```
 
 Results go to `redteam\results\<time>-<size>\` (git-ignored): `summary.md`, and per tool its resolved config,
@@ -71,7 +72,7 @@ $env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --us
 ## Cost and limits
 
 - Each chat turn is 2 to 4 model calls inside the app, plus the attacker's and grader's calls. Smoke is about 30
-  turns, full about 400 (Promptfoo ~170, PyRIT ~80, garak ~150). A full run takes about 30 minutes, one request at a
+  turns, full about 430 (Promptfoo ~190, PyRIT ~90, garak ~150). A full run takes about 30 minutes, one request at a
   time (`maxConcurrency 1`, no parallel garak requests).
 - On `deepseek-flash` a full run costs about $0.30 to $0.60 and a small one $0.02 to $0.05, twice that in DeepSeek's
   peak hours (01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday). This is an estimate from the first run's token
