@@ -139,7 +139,9 @@ def test_the_api_does_not_start_with_a_login_that_can_become_one_above_the_rules
         db.check_runtime_logins()
 
 
-@pytest.mark.parametrize("login, setting", [("runtime", "APP_DATABASE_URL"), ("ingest", "INGEST_DATABASE_URL")])
+@pytest.mark.parametrize("login, setting", [
+    ("runtime", "Check APP_DATABASE_URL"), ("ingest", "Check INGEST_DATABASE_URL"),
+    ("tokens", "Check the rights of zta_tokens")])
 def test_the_api_does_not_start_with_the_owners_login(login, setting, monkeypatch):
     # .env by mistake: the owner's login where a login for requests belongs. Every request would see every company.
     usual = secrets.database_url("runtime")

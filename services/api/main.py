@@ -247,7 +247,7 @@ def with_ticket(ctx: Context,
     try:
         return ctx.model_copy(update={"ticket": token_service.ticket(credentials.credentials)})
     except ExchangeRefused as exc:
-        if exc.error == "temporarily_unavailable":
+        if exc.error != "invalid_grant":     # not about the sign-in: a new one would end here again
             logfire.error("no run ticket: {error}", error=exc.error)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.description) from exc
         logfire.warn("no run ticket: {error}", error=exc.error, user=ctx.user)
@@ -726,13 +726,18 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: ActingContext):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No approval with that id is waiting for you")
     # In the asker's name, with the ticket of whoever is here: it is good for exactly what they approve (ADR 0037).
     requester: SecurityContext = item["requester"].model_copy(update={"ticket": ctx.ticket})
-    if reason := refresh.may_not_act(requester):
+    thread_id = requester.thread_id(item["conversation_id"])
+    reason = refresh.may_not_act(requester)
+    # A kill switch drops what waits. A request that was just being sent can still arrive after it.
+    if reason is None and (stop := killswitch.run_stop(requester, thread_id)):
+        reason = f"kill switch #{stop['id']} stopped it"
+    if reason:
         # Back, but over: no approver sees it, and the asker's conversation can go on.
         _enqueue(requester, item["conversation_id"], item["mode"], item["approval"], REFUSED)
         logfire.warn("approval {approval_id} refused: {reason}", approval_id=str(approval_id), reason=reason,
                      requested_by=requester.user)
         audit.record(requester, "approval.refused", {"approval_id": str(approval_id), "reason": reason},
-                     thread_id=requester.thread_id(item["conversation_id"]), actor=ctx.user, required=False)
+                     thread_id=thread_id, actor=ctx.user, required=False)
         raise HTTPException(status.HTTP_409_CONFLICT, f"This request no longer counts: {reason}. Nothing was done.")
     logfire.info("approval {approval_id} answered by {user} ({role})", approval_id=str(approval_id),
                  user=ctx.user, role=ctx.role, requested_by=requester.user)

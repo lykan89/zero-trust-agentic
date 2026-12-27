@@ -81,7 +81,9 @@ def check_runtime_logins(*logins: str) -> None:
     (APP_DATABASE_URL set to the owner's, say). The logins that Vault makes are members of group roles, which every
     migration checks in the same way (seed/022, 025)."""
     for login in logins or ("runtime", *(() if secrets.vault_enabled() else (*secrets.STATIC_URLS, *secrets.MADE_UP))):
-        setting = secrets.STATIC_URLS.get(login, "APP_DATABASE_URL")
+        role = secrets.MADE_UP.get(login)
+        check = (f"Check the rights of {role} in the database" if role else
+                 f"Check {secrets.STATIC_URLS.get(login, 'APP_DATABASE_URL')} (.env.example)")
         with runtime_connection(login) as conn:
             name, bypasses, owns = conn.execute(
                 "SELECT current_user, EXISTS (SELECT FROM pg_roles WHERE (rolsuper OR rolbypassrls) "
@@ -91,7 +93,7 @@ def check_runtime_logins(*logins: str) -> None:
             why = ("is or can become a superuser or a role with BYPASSRLS" if bypasses else
                    "owns the tables, or can become their owner")
             raise RuntimeError(f"The database login {name} {why}, so row-level security would not hold for it. "
-                               f"Check {setting} (.env.example).")
+                               f"{check}.")
 
 
 def owner_is_superuser() -> bool:

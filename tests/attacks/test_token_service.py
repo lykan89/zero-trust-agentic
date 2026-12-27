@@ -500,6 +500,16 @@ def test_without_the_service_nothing_runs(api, token, monkeypatch, service):
     assert r.status_code == 503 and r.json()["error"] == "temporarily_unavailable"
 
 
+@pytest.mark.parametrize("error, status", [("invalid_grant", 401), ("invalid_request", 503), ("invalid_client", 503)])
+def test_only_a_bad_sign_in_asks_for_a_new_one(api, token, monkeypatch, error, status):
+    # Anything else is our own mistake: a new sign-in would end in the same place.
+    def refused(_access):
+        raise tickets.ExchangeRefused(error, "No.")
+    monkeypatch.setattr(token_client, "ticket", refused)
+    r = api.post("/chat", headers=bearer(token("alice")), json={"message": "refund policy?"})
+    assert r.status_code == status and ("Sign in again" in r.json()["detail"]) == (status == 401), r.text
+
+
 def test_an_api_that_would_still_hold_the_key_does_not_start(monkeypatch, service):
     monkeypatch.setattr(config, "TOKEN_SERVICE_URL", service[0])
     with pytest.raises(RuntimeError, match="JWT_PUBLIC_KEY_PATH"):

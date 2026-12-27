@@ -7,8 +7,9 @@ tokens (services/auth/agent_tokens.py), issuer JWT_ISSUER ("zta-auth").
 Why asymmetric: a process that only verifies those tokens needs the public key alone. Such a process (the API, the
 researcher, the tool gateway and the MCP servers when each runs on its own, as in deploy/chart) sets JWT_PUBLIC_KEY_PATH
 to a file with the public key: it then never reads the private key, and _private_key() refuses, so a compromised one
-cannot mint a token for another tool, user or tenant. Only the token service holds the private key (ADR 0037). Verifiers
-pin the algorithm (no "none", no HS256 with the public key). The public key is also at GET /.well-known/jwks.json;
+cannot mint a token for another tool, user or tenant. Of the deployed services only the token service holds the private
+key (ADR 0037); tools that somebody starts on the server itself, such as services/eval, use it too. Verifiers pin the
+algorithm (no "none", no HS256 with the public key). The public key is also at GET /.well-known/jwks.json;
 `python -m services.auth.tokens public-key` prints it as PEM.
 """
 from __future__ import annotations

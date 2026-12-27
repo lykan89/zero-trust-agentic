@@ -1,8 +1,8 @@
 """Run tickets: whoever wants a token has to show that a person is there (ADR 0037).
 
-Until 2026-12-26 the code that makes tool tokens believed whatever name the API gave it. Now it wants a ticket: a short
-JWT that the token service (services/token_service/) gives for a person's own access token from Keycloak, which it has
-checked itself. The API gets one at the start of every run and shows it for each token, note and approval.
+The API's word for who asks is not enough. It has to show a ticket: a short JWT that the token service
+(services/token_service/) gives for a person's own access token from Keycloak, which it has checked itself. The API gets
+one at the start of every run and shows it for each token, note and approval.
 
     aud          zta-token-service: no tool server, no agent and no API accepts a ticket
     sub, tenant, role, act   the person in the access token, and the agent that works for them
@@ -105,7 +105,8 @@ def holder(asked) -> Person:
 
 
 def owner(asked) -> Person:
-    """The same, and it must be the person `asked` names: somebody else's ticket is refused."""
+    """The same, and it must be the person `asked` names: somebody else's ticket is refused. A name belongs to one
+    person in all companies together (app_users), and the company is always the ticket's."""
     person = holder(asked)
     if person.user != asked.user:
         raise ExchangeRefused("invalid_grant", "This run's own person is not there. They can go on with a new message.")
@@ -115,7 +116,7 @@ def owner(asked) -> Person:
 def absent(asked, there: Person) -> Person:
     """The person `asked` names, in whose name a run goes on after `there`, a colleague, has approved something. The
     name, the role and the token the run began with are the API's word; the directory and the kill switch are asked
-    again."""
+    again. The company is the ticket's, so the directory refuses the name of somebody in another one."""
     return check(Person(tenant=there.tenant, role=asked.role, user=asked.user, token_id=str(asked.token_id),
                         issued_at=asked.issued_at.timestamp() if asked.issued_at else None,
                         session_id=asked.session_id, agent_id=there.agent_id))
