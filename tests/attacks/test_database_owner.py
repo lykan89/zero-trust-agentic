@@ -6,9 +6,11 @@ superuser the owner is also the one role that row-level security does not hold f
 may own a table or become the owner."""
 import os
 import re
+import subprocess
 
 import psycopg
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from services import config, db, secrets
@@ -89,6 +91,43 @@ def test_the_migration_refuses_a_runtime_role_that_became_the_owner():
         conn.rollback()
 
 
+def as_superuser(sql: str) -> None:
+    """Inside the database's container, the only place where the superuser can log in: nobody knows its password."""
+    done = subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-q", "-v", "ON_ERROR_STOP=1",
+                           "-U", "postgres", "-d", "zta", "-c", sql],
+                          cwd=ROOT, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+
+CHECKED_ROLES = {   # migration: the role that it checks here
+    "022_owner_without_superuser.sql": "zta_app",
+}
+
+
+@pytest.fixture(params=["BYPASSRLS", "SUPERUSER"])
+def one_step_from_above_the_rules(request, new_volume):
+    # The roles themselves look harmless: the right sits in another role, one SET ROLE away (B-212).
+    as_superuser(f"CREATE ROLE above_the_rules {request.param}; "
+                 f"GRANT above_the_rules TO {', '.join(CHECKED_ROLES.values())}")
+    yield
+    as_superuser("DROP ROLE above_the_rules")
+
+
+@pytest.mark.parametrize("migration", CHECKED_ROLES)
+def test_the_migration_refuses_a_role_that_can_become_one_above_the_rules(migration, one_step_from_above_the_rules):
+    sql = (db.SEED / migration).read_text(encoding="utf-8")
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match=CHECKED_ROLES[migration]):
+            conn.execute(sql)
+        conn.rollback()
+
+
+def test_the_api_does_not_start_with_a_login_that_can_become_one_above_the_rules(one_step_from_above_the_rules):
+    # With Vault the login is new and has no rights of its own, only its group's: the group's have to count too.
+    with pytest.raises(RuntimeError, match="BYPASSRLS"):
+        db.check_runtime_logins()
+
+
 @pytest.mark.parametrize("login, setting", [("runtime", "APP_DATABASE_URL"), ("ingest", "INGEST_DATABASE_URL")])
 def test_the_api_does_not_start_with_the_owners_login(login, setting, monkeypatch):
     # .env by mistake: the owner's login where a login for requests belongs. Every request would see every company.
@@ -167,6 +206,25 @@ def test_vault_may_hand_out_every_runtime_role(new_volume):
 
 
 # ------------------------------------------------------------------ the cloud's chart
+
+def test_nobody_knows_the_superusers_password(new_volume):
+    # It was "postgres", written into docker-compose.yml (B-213).
+    url = psycopg.conninfo.make_conninfo(config.DATABASE_URL, user="postgres", password="postgres")
+    try:
+        psycopg.connect(url).close()
+    except psycopg.OperationalError as exc:
+        assert "password authentication failed" in str(exc)
+    else:
+        assert not os.environ.get("CI"), "the superuser's password is known"
+        pytest.skip("this database was made before the change: docker compose down -v, then up -d (deletes its data)")
+
+
+def test_vaults_login_is_set_in_one_place():
+    # The database makes the login, and Vault uses it: with two settings the second one would be forgotten.
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert services["postgres"]["environment"]["VAULT_DB_PASSWORD"] == "${VAULT_DB_PASSWORD:-zta_vault}"
+    assert services["vault-init"]["environment"]["PG_VAULT_PASSWORD"] == "${VAULT_DB_PASSWORD:-zta_vault}"
+
 
 def test_in_the_cloud_nobody_but_the_database_knows_the_administrators_password():
     docs = _rendered_chart("--set", "secrets.postgresPassword=ADMIN-PW", "--set", "secrets.vaultDbPassword=VAULT-PW")

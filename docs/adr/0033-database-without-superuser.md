@@ -31,6 +31,8 @@ would have seen none: the indexer would embed nothing and report success.
   and hands the database to `app`. `postgres/first-start.sh` then loads the seed files as `app`.
 - **In the cloud `app` has no password.** It acts only through the 15-minute logins that Vault makes for a migration. The
   superuser's password is known to the database's own pod only.
+- **On the PC nobody knows the superuser's password either.** docker-compose.yml makes it up at the start (B-213). Inside
+  the container no password is asked for: `docker compose exec postgres psql -U postgres -d zta`.
 - **Row-level security no longer binds the owner** (`NO FORCE`). What keeps the companies apart is that no request runs as
   the owner. That is now checked twice: a migration stops if a group role owns a table, can become the owner or may bypass
   the rules (seed/022), and the API does not start with such a login (`check_runtime_logins`).

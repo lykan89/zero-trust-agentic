@@ -76,10 +76,12 @@ def check_runtime_logins() -> None:
     for login, setting in settings.items():
         with runtime_connection(login) as conn:
             name, bypasses, owns = conn.execute(
-                "SELECT rolname, rolsuper OR rolbypassrls, EXISTS (SELECT FROM pg_class WHERE relrowsecurity "
-                "AND pg_has_role(relowner, 'MEMBER')) FROM pg_roles WHERE rolname = current_user").fetchone()
+                "SELECT current_user, EXISTS (SELECT FROM pg_roles WHERE (rolsuper OR rolbypassrls) "
+                "AND pg_has_role(oid, 'MEMBER')), EXISTS (SELECT FROM pg_class WHERE relrowsecurity "
+                "AND pg_has_role(relowner, 'MEMBER'))").fetchone()
         if bypasses or owns:
-            why = "is a superuser or has BYPASSRLS" if bypasses else "owns the tables, or can become their owner"
+            why = ("is or can become a superuser or a role with BYPASSRLS" if bypasses else
+                   "owns the tables, or can become their owner")
             raise RuntimeError(f"The database login {name} {why}, so row-level security would not hold for it. "
                                f"Check {setting} (.env.example).")
 

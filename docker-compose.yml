@@ -7,15 +7,19 @@
 services:
   postgres:
     image: pgvector/pgvector:pg17   # Postgres 17 with the pgvector extension, for semantic search
+    # The superuser is for the very first start only (postgres/first-start.sh). Nobody needs its password, so it is made
+    # up here and never shown. To act as the superuser: docker compose exec postgres psql -U postgres -d zta
+    entrypoint: ["bash", "-c", "POSTGRES_PASSWORD=$$(head -c 32 /dev/urandom | base64) exec docker-entrypoint.sh postgres"]
     environment:
-      # The superuser, for the very first start only (postgres/first-start.sh). Migrations and the indexer log in as
-      # "app", which owns the tables and is no superuser; requests use zta_app (ADR 0033). A data volume from before
-      # 2026-12-26 keeps its superuser "app" and goes on working until it is made again (docker compose down -v).
+      # Migrations and the indexer log in as "app", which owns the tables and is no superuser; requests use zta_app
+      # (ADR 0033). A data volume from before 2026-12-26 keeps its superuser "app" and goes on working until it is made
+      # again (docker compose down -v).
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: zta
       OWNER_PASSWORD: app             # static passwords: fault F10, closed when the API uses Vault (iteration 5)
-      VAULT_DB_PASSWORD: zta_vault    # Vault's own login: makes and drops the short-lived ones
+      # Vault's own login: makes and drops the short-lived ones. For another password set it in .env before the first
+      # start; the service vault-init below gets the same.
+      VAULT_DB_PASSWORD: ${VAULT_DB_PASSWORD:-zta_vault}
     ports:
       - "127.0.0.1:5432:5432"   # only this machine
     volumes:
@@ -65,6 +69,7 @@ services:
     environment:
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: root
+      PG_VAULT_PASSWORD: ${VAULT_DB_PASSWORD:-zta_vault}   # the login that the service postgres made
       PG_OLD_SUPERUSER_PASSWORD: app   # for a data volume from before 2026-12-26, which has no login for Vault
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}   # from .env; stored in Vault for the web tool server only
     volumes:
