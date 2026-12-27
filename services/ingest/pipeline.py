@@ -184,6 +184,7 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     try:
         text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
         title = screening.mask_pii(title, ctx.tenant, findings)[:200]
+        title = re.sub(r"<[^<>]*\Z", "", title)   # half of a "<US_BANK_NUMBER>" at the cut (B-228)
     except screening.ScanUnavailable as exc:
         logfire.error("upload refused, no scan for personal data: {error}", error=log_privacy.safe_error(exc))
         raise IngestRefused("pii_scan", "The file can't be checked for personal data just now, so it isn't stored. "

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 import unicodedata
 import zipfile
 
@@ -80,19 +81,20 @@ def sniff(data: bytes) -> str:
     return "markdown"
 
 
-_COMMENT = re.compile(r"<!--(?:-?>|.*?(?:--!?>|\Z))", re.S)   # "<!-->" is all of one, and "--!>" ends one too
+# What a file may have in front of its first words: spaces, characters that nobody sees, and comments. "<!-->" is all of
+# a comment, and "--!>" ends one too. The wide and small forms of "<", "!", "-" and ">" count as well, because the
+# cleaner turns them into the plain ones before it reads the file (B-226). It is one pattern, and one that never goes
+# back ("++", "*+"), because a loop in Python took seconds for 20 MB of invisible characters (B-227).
+_INVISIBLE = "".join(c for c in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(c) in ("Cf", "Cc"))
+_LT, _BANG, _DASH, _GT = "[<\uff1c\ufe64]", "[!\uff01\ufe57\ufe15]", "[-\uff0d\ufe63]", "[>\uff1e\ufe65]"
+_COMMENT = rf"{_LT}{_BANG}{_DASH}{{2}}(?:{_DASH}?{_GT}|.*?(?:{_DASH}{{2}}{_BANG}?{_GT}|\Z))"
+_IN_FRONT = re.compile(rf"(?:[\s{re.escape(_INVISIBLE)}]++|{_COMMENT})*+", re.S)
 
 
 def _start_of(text: str) -> str:
     """The first words that a browser would act on: not a byte-order mark, spaces or a comment in front of them."""
-    at = 0
-    while True:
-        while at < len(text) and (text[at].isspace() or unicodedata.category(text[at]) in ("Cf", "Cc")):
-            at += 1
-        comment = _COMMENT.match(text, at)
-        if not comment:
-            return unicodedata.normalize("NFKC", text[at:at + 64]).lower()
-        at = comment.end()
+    at = _IN_FRONT.match(text).end()
+    return unicodedata.normalize("NFKC", text[at:at + 64]).lower()
 
 
 def check(filename: str, data: bytes) -> str:

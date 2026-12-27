@@ -116,6 +116,13 @@ def test_personal_data_in_the_file_name_is_masked_too(cleanup):
     assert all(CARD not in t for (t,) in _rows("SELECT title FROM kb_articles WHERE doc_id = %s", doc.doc_id))
 
 
+def test_a_long_title_ends_in_no_half_of_a_mark(cleanup):
+    name = "bank " + "12345678," * 13   # 120 characters, and 216 with "<US_BANK_NUMBER>" for each number (B-228)
+    doc = pipeline.ingest(ALICE, f"{name}.md", f"# Notes\n\nNothing here, {uuid.uuid4()}.\n".encode(), "shared")
+    cleanup.append((ALICE, doc.doc_id))
+    assert len(doc.title) <= 200 and doc.title.endswith("<US_BANK_NUMBER>,"), doc.title
+
+
 def test_reading_a_document_again_masks_its_old_title(cleanup):
     doc = pipeline.ingest(ALICE, "a.md", f"# Notes\n\nNothing here, {uuid.uuid4()}.\n".encode(), "shared")
     cleanup.append((ALICE, doc.doc_id))
@@ -358,14 +365,25 @@ def test_a_refused_file_leaves_nothing(api, token):
 
 
 @pytest.mark.parametrize("start", ["\ufeff", "\ufeff \n", "\u200b", "\u2060\ufeff", "<!-- a -->", "<!-- a --!>",
-                                   "<!-->", "<!--->", "\ufeff<!-- a -->\n<!-- b -->"],
+                                   "<!-->", "<!--->", "\uff1c\uff01\uff0d\uff0d a \uff0d\uff0d\uff1e",
+                                   "\ufe64\ufe57--\ufe65", "\ufeff<!-- a -->\n<!-- b -->"],
                          ids=["byte-order mark", "mark and space", "zero width", "two marks", "comment",
-                              "comment, odd end", "comment, empty", "comment, almost empty", "all"])
+                              "comment, odd end", "comment, empty", "comment, almost empty", "comment, wide letters",
+                              "comment, small letters", "all"])
 @pytest.mark.parametrize("page", ["<!DOCTYPE html><html>", "<html lang=en>", "<HTML>", "<svg>", "＜html＞"])
 def test_an_html_file_named_md_is_refused_whatever_it_starts_with(start, page):
     with pytest.raises(detect.Refused) as caught:
         detect.check("notes.md", f"{start}{page}<body hidden>SECRET".encode())
     assert caught.value.rule == "upload_kind"
+
+
+@pytest.mark.parametrize("filler", [" ", "\x01", "\u200b"], ids=repr)
+def test_a_long_start_is_read_in_no_time(filler):
+    """This runs before anyone checked whether the person may upload (B-227)."""
+    data = (filler * (detect.MAX_FILE // len(filler.encode()))).encode()
+    start = time.process_time()
+    assert detect.check("notes.md", data) == "markdown"
+    assert time.process_time() - start < 0.8
 
 
 def test_a_markdown_file_may_start_with_a_byte_order_mark():
