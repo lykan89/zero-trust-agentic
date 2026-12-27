@@ -77,8 +77,8 @@ def check_runtime_logins() -> None:
         with runtime_connection(login) as conn:
             name, bypasses, owns = conn.execute(
                 "SELECT current_user, EXISTS (SELECT FROM pg_roles WHERE (rolsuper OR rolbypassrls) "
-                "AND pg_has_role(oid, 'MEMBER')), EXISTS (SELECT FROM pg_class WHERE relrowsecurity "
-                "AND pg_has_role(relowner, 'MEMBER'))").fetchone()
+                "AND pg_has_role(oid, 'MEMBER')), EXISTS (SELECT FROM pg_class c WHERE (c.relrowsecurity "
+                "OR c.relnamespace = 'public'::regnamespace) AND pg_has_role(c.relowner, 'MEMBER'))").fetchone()
         if bypasses or owns:
             why = ("is or can become a superuser or a role with BYPASSRLS" if bypasses else
                    "owns the tables, or can become their owner")

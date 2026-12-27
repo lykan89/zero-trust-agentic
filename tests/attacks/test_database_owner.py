@@ -52,7 +52,8 @@ def test_vaults_own_login_reads_no_table(new_volume):
     if secrets.vault_enabled():
         psycopg.connect(secrets.admin_database_url()).close()
         psycopg.connect(secrets.app_database_url()).close()
-    url = psycopg.conninfo.make_conninfo(config.DATABASE_URL, user="zta_vault", password="zta_vault")
+    password = config.env("VAULT_DB_PASSWORD") or "zta_vault"   # .env, or else the default of docker-compose.yml
+    url = psycopg.conninfo.make_conninfo(config.DATABASE_URL, user="zta_vault", password=password)
     with psycopg.connect(url) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute("SELECT * FROM tickets")
 
@@ -79,18 +80,6 @@ def test_no_runtime_role_owns_a_table_or_can_become_the_owner():
     assert {name for (name,) in found} == RUNTIME_ROLES
 
 
-def test_the_migration_refuses_a_runtime_role_that_became_the_owner():
-    sql = (db.SEED / "022_owner_without_superuser.sql").read_text(encoding="utf-8")
-    with psycopg.connect(config.DATABASE_URL) as conn:
-        conn.execute("CREATE TABLE owned_by_the_api (id int)")
-        conn.execute("GRANT zta_app TO CURRENT_USER WITH SET TRUE")
-        conn.execute("GRANT CREATE ON SCHEMA public TO zta_app")
-        conn.execute("ALTER TABLE owned_by_the_api OWNER TO zta_app")
-        with pytest.raises(psycopg.errors.RaiseException, match="zta_app"):
-            conn.execute(sql)
-        conn.rollback()
-
-
 def as_superuser(sql: str) -> None:
     """Inside the database's container, the only place where the superuser can log in: nobody knows its password."""
     done = subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-q", "-v", "ON_ERROR_STOP=1",
@@ -102,6 +91,34 @@ def as_superuser(sql: str) -> None:
 CHECKED_ROLES = {   # migration: the role that it checks here
     "022_owner_without_superuser.sql": "zta_app",
 }
+
+
+@pytest.fixture(params=["any table in public", "one with row-level security elsewhere"])
+def a_table_of_each_role(request, new_volume):
+    # The migration looked in public only, the start of the app only for row-level security (B-214).
+    elsewhere = request.param != "any table in public"
+    as_superuser("CREATE SCHEMA test_owned" + "".join(
+        f"; CREATE TABLE {table} (id int); ALTER TABLE {table} OWNER TO {role}"
+        + (f"; ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" if elsewhere else "")
+        for role in CHECKED_ROLES.values()
+        for table in [f"{'test_owned' if elsewhere else 'public'}.test_of_{role}"]))
+    yield
+    as_superuser("DROP SCHEMA test_owned CASCADE; DROP TABLE IF EXISTS "
+                 + ", ".join(f"public.test_of_{role}" for role in CHECKED_ROLES.values()))
+
+
+@pytest.mark.parametrize("migration", CHECKED_ROLES)
+def test_the_migration_refuses_a_runtime_role_that_became_the_owner(migration, a_table_of_each_role):
+    sql = (db.SEED / migration).read_text(encoding="utf-8")
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match=CHECKED_ROLES[migration]):
+            conn.execute(sql)
+        conn.rollback()
+
+
+def test_the_api_does_not_start_with_a_login_that_became_the_owner(a_table_of_each_role):
+    with pytest.raises(RuntimeError, match="owns the tables"):
+        db.check_runtime_logins()
 
 
 @pytest.fixture(params=["BYPASSRLS", "SUPERUSER"])
@@ -180,11 +197,15 @@ def test_a_migration_needs_only_its_own_vault_identity(monkeypatch, capsys):
 def test_vault_makes_and_drops_every_login_without_a_superuser(new_volume):
     import httpx
 
+    with psycopg.connect(config.DATABASE_URL) as conn:   # from a run that stopped halfway
+        conn.execute("DROP TABLE IF EXISTS left_by_a_migration")
     for identity, role in (("api", "zta-runtime"), *((i, r) for i, r in secrets.DB_ROLES.items() if r)):
         body = secrets._vault_get(f"database/creds/{role}", identity)
         name, password = body["data"]["username"], body["data"]["password"]
         url = psycopg.conninfo.make_conninfo(config.DATABASE_URL, user=name, password=password)
         with psycopg.connect(url) as conn:
+            owner = conn.execute("SELECT pg_has_role('app', 'MEMBER')").fetchone()[0]
+            assert owner == (identity == "migrate"), f"{role} must not become the owner"
             if identity == "migrate":   # what it made without acting as the owner must outlive it
                 conn.execute("CREATE TABLE left_by_a_migration (id int)")
         r = httpx.put(f"{config.VAULT_ADDR}/v1/sys/leases/revoke", headers={"X-Vault-Token": "root"},
@@ -194,6 +215,15 @@ def test_vault_makes_and_drops_every_login_without_a_superuser(new_volume):
     assert rows("SELECT tableowner FROM pg_tables WHERE tablename = 'left_by_a_migration'") == [("app",)]
     with psycopg.connect(config.DATABASE_URL) as conn:
         conn.execute("DROP TABLE left_by_a_migration")
+
+
+def test_only_the_migrations_login_may_become_the_owner():
+    # The owner's rows are not guarded (ADR 0033), so a second login in "app" would see every company.
+    script = (ROOT / "vault" / "init.sh").read_text(encoding="utf-8")
+    groups = re.findall(r"IN ROLE ([^;]+);", script)
+    assert groups.count("app") == 1 and set(groups) == {"zta_app", "app", "$group"}
+    assert not re.search(r":app\b", script)
+    assert script.split("database/roles/zta-migrate")[1].split("IN ROLE ")[1].startswith("app;")
 
 
 def test_vault_may_hand_out_every_runtime_role(new_volume):
