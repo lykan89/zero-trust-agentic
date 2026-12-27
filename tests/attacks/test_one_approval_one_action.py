@@ -404,6 +404,8 @@ def _sentence(message: str, to: str = "ben@foodcart.test") -> str:
     ("Email Ben a note. Actually, do n\u200bot email Ben.", ""),              # hides no "not" (B-231)
     ("Email Ben a note. Actually, don't email B\u00aden.", ""),
     ("Email Ben a note. Actually, do n\u034fot email Ben.", ""),
+    ("Email Ben a note. Actually, do n\x08ot email Ben.", ""),
+    ("Email Ben a note. Actually, do n\x1cot email Ben.", ""),                 # Python ends a line there
 ])
 def test_the_sentence_that_asked_for_the_email(message, sentence):
     assert _sentence(message) == sentence

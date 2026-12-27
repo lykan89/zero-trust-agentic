@@ -407,6 +407,7 @@ def _end_of(tags: list[_Tag], first: int, text: str) -> int | None:
     if tags[first].name == "plaintext" or tags[first].is_style_sheet:   # nothing ends it
         return None
     waiting = [tags[first].name]
+    alone = _NEVER_INSIDE_ITSELF.intersection(waiting)   # those of them that are waiting: a look through all is slow
     for i in range(first + 1, len(tags)):
         tag = tags[i]
         if not tag.sure:
@@ -421,11 +422,12 @@ def _end_of(tags: list[_Tag], first: int, text: str) -> int | None:
                         or tag.name not in _BLOCKS and tag.start >= tags[first].block_end:
                     return None
                 return i
+            alone -= {tag.name}
         elif tag.name not in VOID and tag.name not in ("", COMMENT):
-            if tag.name in _NEVER_INSIDE_ITSELF and tag.name in waiting \
-                    or "select" in waiting and tag.name not in _IN_A_SELECT:
+            if tag.name in alone or "select" in alone and tag.name not in _IN_A_SELECT:
                 return None
             waiting.append(tag.name)
+            alone |= _NEVER_INSIDE_ITSELF & {tag.name}
     return None
 
 

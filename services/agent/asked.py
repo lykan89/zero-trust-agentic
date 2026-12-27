@@ -46,17 +46,18 @@ _NO = re.compile(r"\b(?:not|never|without|except|avoid|stop|no need|instead of|r
                  r"(?:do|should|must|ca|wo)n['\u2019]?t)\b")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|[\n;]+")
 _ADDRESS = r"[\w.%+-]+@[\w.-]*\w"
-# What Unicode says to leave out when a font can't draw it, besides the format characters (Cf).
+# What Unicode says to leave out when a font can't draw it, besides the control (Cc) and format (Cf) characters.
 _UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8"
                      "\U000e0000-\U000e0fff]")
-_WIDE = {wide: wide - 0xfee0 for wide in range(0xff01, 0xff5f)}   # as a Chinese keyboard writes ! to ~
+_SHOWN_AS = {**{wide: wide - 0xfee0 for wide in range(0xff01, 0xff5f)},   # as a Chinese keyboard writes ! to ~
+             **dict.fromkeys(map(ord, "\r\u2028\u2029"), "\n"), **dict.fromkeys(map(ord, "\t\f"), " ")}
 
 
 def seen(text: str) -> str:
     """The text as people see it, for the patterns here: without characters that nobody sees, with plain signs for wide
     ones, and with one kind of line break. Else they could hide a "not" (B-231) or the mark of a quote (B-234)."""
-    text = "".join(c for c in _UNSEEN.sub("", text) if unicodedata.category(c) != "Cf")
-    return "\n".join(text.translate(_WIDE).splitlines())
+    text = _UNSEEN.sub("", text).replace("\r\n", "\n").translate(_SHOWN_AS)
+    return "".join(c for c in text if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf"))
 
 
 def own_words(message: str) -> str:
@@ -84,7 +85,7 @@ def _any_of(names: Iterable[str]) -> str:
 
 def readable(sentence: str) -> str:
     """The sentence as people see it, on one line. Some characters that nobody sees turn the text on a card around."""
-    return "".join(" " if unicodedata.category(c) == "Cc" else c for c in seen(sentence)).strip()
+    return seen(sentence).replace("\n", " ").strip()
 
 
 def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> str:
