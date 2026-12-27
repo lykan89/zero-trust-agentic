@@ -73,7 +73,8 @@ function card(email, hasPasskey) {
       publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(email.options),
     });
     await ask("POST", `/emails/${email.id}/signature`, signed.toJSON());
-    await show();
+    one.remove();   // not show(): if that failed, the page would say that nothing was signed
+    at("none").hidden = at("emails").childElementCount > 0;
     say("Signed. Go back to the chat to go on.");
   }));
   return one;

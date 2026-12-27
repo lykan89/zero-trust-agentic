@@ -73,6 +73,14 @@ guide puts identity in a dedicated provider, Keycloak, with the API as a resourc
   So whatever stands in front of it must remove `X-Forwarded-For`, not add to it. The price: on AWS Keycloak's events
   hold the load balancer's address, and the client's is in the firewall's log.
 - No client may use the password grant, the built-in ones included (client policy in the realm, B-123).
+- A sign-in ends only in the browser that started it (B-163, 2026-12-26). `state` alone does not say that, because the page
+  keeps it on the server for all browsers: Keycloak sends the browser back into a new Streamlit session. The page knows a
+  browser by the random number in `_streamlit_xsrf`, the cookie that Streamlit gives each one anyway. A cookie of our own
+  would need a web server around the page, because a Streamlit page can read cookies but not set them. The price: we read
+  the cookie with a function of Streamlit that is not part of its public interface (a test signs in with it, so an update
+  that changes it shows up), and without that cookie nobody can sign in (`server.enableXsrfProtection` must stay on, which
+  is the default). Scripts on the page could read the cookie, but they could act as the person anyway. The approval page
+  (ADR 0038) keeps its `state` in the browser tab, so it never had this gap.
 - Dev mode keeps Keycloak's data in the container (an H2 file): `docker compose rm -sf keycloak` resets it to the
   realm file. The client secret, the admin password (`admin`/`admin`) and plain HTTP are dev settings: in the
   cloud, Keycloak runs in production mode with its own Postgres, TLS, a secret from Vault/KMS, and MFA.

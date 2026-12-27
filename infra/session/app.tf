@@ -70,7 +70,7 @@ locals {
   approve_url = "https://${local.public_host}:${aws_lb_listener.approval_page.port}"
   realm_src   = jsondecode(file("${path.module}/../../keycloak/realm-zta.json"))
 
-  # Every other client in the file stays at home.
+  # Only these two of the realm file's clients exist on AWS.
   realm_clients = {
     zta-web     = { url = local.public_url, secret = random_password.app["keycloak-client"].result }
     zta-approve = { url = local.approve_url, secret = random_password.app["approval-client"].result }

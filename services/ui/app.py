@@ -38,6 +38,7 @@
 
 Run: streamlit run services/ui/app.py
 """
+import hmac
 import html
 import secrets
 import sys
@@ -45,10 +46,13 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import httpx
 import jwt
 import streamlit as st
+from streamlit.web.server.starlette.starlette_app_utils import decode_xsrf_token_string
+from streamlit.web.server.starlette.starlette_server_config import XSRF_COOKIE_NAME
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `services.config`
 from services import observability  # noqa: E402  (before anything that loads langchain)
@@ -180,43 +184,61 @@ def sign_out(reason: str | None = None) -> None:
 PENDING_SIGN_IN_SECONDS = 600  # a sign-in started on Keycloak's page must come back within 10 minutes
 
 
+class PendingSignIn(NamedTuple):
+    verifier: str  # PKCE
+    started_at: float
+    browser: bytes  # which browser started it: _this_browser()
+
+
 @st.cache_resource
-def _pending_sign_ins() -> dict[str, tuple[str, float]]:
-    """state -> (PKCE verifier, started at), for sign-ins under way. On this server only, shared by browser
-    sessions: Keycloak sends the browser back into a new Streamlit session, which finds its verifier by state."""
+def _pending_sign_ins() -> dict[str, PendingSignIn]:
+    """state -> sign-in under way. On this server only, shared by browser sessions: Keycloak sends the browser
+    back into a new Streamlit session, which finds its verifier by state."""
     return {}
 
 
-def sign_in_url() -> str:
+def _this_browser() -> bytes | None:
+    """The random number in the cookie that Streamlit gives every browser, against requests from other sites. The
+    cookie's text changes with every page load, the number in it stays. None for a browser that takes no cookies."""
+    number, _ = decode_xsrf_token_string(st.context.cookies.get(XSRF_COOKIE_NAME, ""))
+    return number or None
+
+
+def sign_in_url(browser: bytes) -> str:
     """Keycloak's sign-in page for this browser session: a fresh random state and PKCE pair, made once per
     session and kept until used or stale."""
     pending = _pending_sign_ins()
     now = time.time()
-    for stale in [k for k, (_, t) in list(pending.items()) if now - t > PENDING_SIGN_IN_SECONDS]:
+    for stale in [k for k, p in list(pending.items()) if now - p.started_at > PENDING_SIGN_IN_SECONDS]:
         pending.pop(stale, None)
     started = st.session_state.get("sign_in")
     if not started or started["state"] not in pending:
         state = secrets.token_urlsafe(32)
         verifier, challenge = keycloak.new_pkce()
-        pending[state] = (verifier, now)
+        pending[state] = PendingSignIn(verifier, now, browser)
         st.session_state.sign_in = {"state": state, "url": keycloak.authorize_url(state, challenge)}
     return st.session_state.sign_in["url"]
 
 
 def finish_sign_in(params: dict[str, str]) -> str | None:
-    """Keycloak sent the browser back: check state and issuer, then let the API swap code + verifier for tokens.
-    Returns an error message, or None on success. The code leaves the address bar either way."""
+    """Keycloak sent the browser back: check state, browser and issuer, then let the API swap code + verifier for
+    tokens. Returns an error message, or None on success. The code leaves the address bar either way."""
     st.query_params.clear()
+    # The state comes first: anybody can write a link to this page, so nothing in it counts or is shown before that.
+    pending = _pending_sign_ins().pop(params.get("state", ""), None)  # single use
+    if pending is None or time.time() - pending.started_at > PENDING_SIGN_IN_SECONDS:
+        return "That sign-in was not started here, was used already or took too long. Sign in again."
+    if not hmac.compare_digest(pending.browser, _this_browser() or b""):  # a link that somebody else prepared
+        logfire.warn("ui: refused a sign-in that was started in another browser")
+        return ("That sign-in was started in another browser, or at another address of this page, so it was not used "
+                "here. If somebody sent you the link, do not open it again. Sign in below.")
     if params.get("error"):
         return f"Keycloak did not sign you in: {params.get('error_description') or params['error']}"
-    pending = _pending_sign_ins().pop(params.get("state", ""), None)  # single use
-    if pending is None or time.time() - pending[1] > PENDING_SIGN_IN_SECONDS:
-        return "That sign-in was not started here, was used already or took too long. Sign in again."
     if params.get("iss") and params["iss"] != config.KEYCLOAK_ISSUER:  # RFC 9207: the code came from our Keycloak
         return "That sign-in came from an identity provider this page does not trust."
     with logfire.span("ui: finish sign-in"):
         try:
-            r = _post_secret("/auth/token", {"code": params.get("code", ""), "code_verifier": pending[0]})
+            r = _post_secret("/auth/token", {"code": params.get("code", ""), "code_verifier": pending.verifier})
         except httpx.HTTPError as exc:
             return f"The API is unreachable at {config.API_URL}: {exc}"
     if r.status_code == 401:
@@ -325,9 +347,13 @@ def login_page() -> None:
                 st.error(error, icon=":material/error:")
             else:
                 st.rerun()
-        # target=_self: Keycloak's page opens in this tab and sends the browser back here.
-        st.markdown(f'<a class="zta-signin" href="{html.escape(sign_in_url())}" target="_self">'
-                    'Sign in with Keycloak</a>', unsafe_allow_html=True)
+        if browser := _this_browser():
+            # target=_self: Keycloak's page opens in this tab and sends the browser back here.
+            st.markdown(f'<a class="zta-signin" href="{html.escape(sign_in_url(browser))}" target="_self">'
+                        'Sign in with Keycloak</a>', unsafe_allow_html=True)
+        else:
+            st.error("Your browser takes no cookies from this page, and the sign-in needs one to know your browser "
+                     "again. Allow cookies for this page and reload it.", icon=":material/cookie:")
         st.info("After you sign in you chat with an AI assistant, not a person. It can make mistakes, so "
                 "check important answers before you act on them.", icon=":material/smart_toy:")
         with st.expander("Demo accounts (fictional)", icon=":material/group:"):

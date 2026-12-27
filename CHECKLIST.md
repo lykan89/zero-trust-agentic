@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-26 (approvers sign with a passkey). Done items are ticked and struck out.
+Updated 2026-12-26 (a sign-in ends in the browser that started it). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -25,12 +25,12 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: a sign-in that starts in one browser must end in the same one (audit finding 24,
-  docs/security-audit-2026-12-24.md). Approvals are done: the token service (ADR 0037) and the approvers' own signature on
-  every email (ADR 0038). The cloud is ready: the first session
-  (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
+- **NEXT STEP**: a taken-over pod can send data out through DNS names, and the web researcher needs a pod of its own (audit
+  findings 3 and 20, docs/security-audit-2026-12-24.md). The browser sign-in is done (finding 24), and so are approvals:
+  the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is ready: the first
+  session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 12 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 11 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
@@ -59,8 +59,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       output (B-141). All its medium and high comments on the earlier pull requests were checked again too: one more
       needed a change, in the review bot itself (B-142)~~
 - [ ] On the PC after the merge: `docker compose restart opa` (policy/ changed)
-- [ ] Before any new feature, close the audit's High findings: the sandbox's AWS keys (5 and 6) and proof that a person
-      really approved (11) (docs/security-audit-2026-12-24.md)
+- [ ] Before any new feature, close the audit's last High finding: the sandbox's AWS keys (5 and 6)
+      (docs/security-audit-2026-12-24.md)
 - [x] ~~Confidential text no longer reaches an outside model provider (B-143, B-144, ADR 0032, 2026-12-26): the policy engine
       is asked before each model call, and a trusted model takes over~~
 - [ ] On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)
@@ -95,6 +95,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       already waiting for an approval can't be signed any more: reject it and ask again
 - [ ] On AWS: trust the session's certificate on the approver's computer (infra/README.md, "The approval page"), set up two
       passkeys and send one email with both signatures. A domain with a real certificate would save that step
+- [x] ~~A sign-in ends only in the browser that started it, and a link can't put its own words on the sign-in page (B-163,
+      B-164, ADR 0017, 2026-12-26)~~
+- [ ] On AWS: sign in once through the load balancer, so the page has seen its cookie there too
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least
