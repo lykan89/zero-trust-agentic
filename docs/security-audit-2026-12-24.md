@@ -32,7 +32,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 17 | Hidden HTML text gets past the cleaner | True for `style=display:none` without quotes, a hidden element that is never closed, and an HTML file named `.md` that starts with a byte-order mark. The later screening still reads the text | Medium | Medium | Ran | Fixed (B-151, B-152, ADR 0035) |
 | 18 | PDFs have no page limit | True: 500 pages in 0.07 MB used 2 GB and 25 seconds. A long honest manual could do the same | none | High | Ran | Fixed (B-130) |
 | 19 | Uploads: the size is checked late, and no company has a quota | Partly. There is no quota on the shared 1 GB. The upload API can't be reached from the internet; the open end is the upload page, which allows Streamlit's default of 200 MB | none | Low | Ran | Fixed (B-153, ADR 0035) |
-| 20 | The researcher runs in the API's pod | True: it has the API's network rules and AWS identity | High | Medium | Read | Open |
+| 20 | The researcher runs in the API's pod | True: it has the API's network rules and AWS identity, and also the API's `/tmp` | High | Medium | Read, then ran on a test cluster (2026-12-26) | Fixed (B-167, ADR 0040) |
 | 21 | The counter of web searches trusts its caller | True, but that service holds the search key itself, so it can only use up another company's day | Medium | Low | Ran | Fixed (B-148, ADR 0034) |
 | 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Open |
 | 23 | Model costs are not limited well enough | Partly. Token, call and time limits always work, and the cloud sets prices. There is no daily limit per person or company, and the researcher's tokens are not counted | none | Low | Read | Open |
@@ -64,4 +64,4 @@ Found by our own review of the same day.
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
-5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). Next: 20, 4; the rest.
+5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). The researcher's pod: 20 (done, B-167). Next: 4; the rest.

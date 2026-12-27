@@ -24,12 +24,15 @@
 {{- $web := .Values.webResearch.enabled }}
 {{- if $web }}
 {{- $flows = concat $flows (list (list "gateway" "mcp-web" 8515) (list "mcp-web" "postgres" 5432)
-                                 (list "mcp-web" "vault" 8200) (list "mcp-web" "opa" 8181)) }}
+                                 (list "mcp-web" "vault" 8200) (list "mcp-web" "opa" 8181)
+                                 (list "api" "researcher" 8520) (list "researcher" "gateway" 8510)
+                                 (list "researcher" "token-service" 8516) (list "researcher" "portkey" 8787)
+                                 (list "researcher" "postgres" 5432) (list "researcher" "vault" 8200)) }}
 {{- end }}
 {{- $names := list "api" "ui" "token-service" "approval-page" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner"
                    "postgres" "redis" "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
 {{- $fromAlb := dict "ui" 8501 "keycloak" 8080 "approval-page" 8517 }}
-{{- if $web }}{{ $names = append $names "mcp-web" }}{{ end }}
+{{- if $web }}{{ $names = concat $names (list "mcp-web" "researcher") }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -80,6 +83,7 @@ spec:
 }}
 {{- if $web }}
 {{- $_ := set $fqdn "mcp-web" (list "api.firecrawl.dev" (printf "ssm.%s.amazonaws.com" .Values.region)) }}
+{{- $_ := set $fqdn "researcher" (list (printf "ssm.%s.amazonaws.com" .Values.region)) }}
 {{- end }}
 # What each pod may ask the name server: the services it calls and the names above, letter for letter. The name server
 # passes anything else on to the internet, so a free question is a way out: `<secret>.evil.test`. A pod that calls nobody

@@ -247,8 +247,14 @@ def test_pods_with_an_aws_role_can_reach_the_credentials_agent():
            for d in docs if d["kind"] == "CiliumNetworkPolicy" for rule in d["spec"]["egress"]
            if rule.get("toEntities") == ["host"]
            and rule["toPorts"] == [{"ports": [{"port": "80", "protocol": "TCP"}]}]}
-    assert may == {"api", "mcp-code-runner", "mcp-web"}   # the pods with a role in infra/session/app.tf
+    assert may == {"api", "mcp-code-runner", "mcp-web", "researcher"}   # the pods with a role in infra/session/app.tf
     assert "169.254." not in str([d for d in docs if d["kind"] == "NetworkPolicy"])
+
+
+def test_a_new_keycloak_starts_when_the_old_one_is_gone():
+    """B-168: next to a running one it waits for the two to form a cluster, which the network rules forbid."""
+    [keycloak] = [d for d in _rendered_chart() if d["kind"] == "Deployment" and d["metadata"]["name"] == "keycloak"]
+    assert keycloak["spec"]["replicas"] == 1 and keycloak["spec"]["strategy"] == {"type": "Recreate"}
 
 
 def test_a_second_up_takes_over_a_failed_app_start():

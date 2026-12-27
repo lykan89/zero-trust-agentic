@@ -65,7 +65,8 @@ on and fail with it off.
   (tests/fake_firecrawl.py). Data in a question never leaves; a hostile page causes no second request, no email and no
   tool call; the researcher gets a token for nothing else and signs none; the daily limit and the kill switch stop it
   before anything is sent. The checks themselves: tests/test_web_question.py, test_web_sanitize.py (F33).
-- test_web_researcher_chart.py: the same separation in the rendered chart and the Terraform files.
+- test_web_researcher_chart.py: the same separation in the rendered chart and the Terraform files, and B-167, ADR 0040: the
+  researcher has a pod, network rules and an AWS identity of its own, and no pod holds two of our programs.
 - test_ingest_poisoning.py: Flow 2. A poisoned upload (white, tiny, off-page and camouflaged text, a visible
   instruction): no hidden text reaches a chunk, the instruction is held in quarantine, every stored chunk carries
   its trust tier, and the ingest login can write nothing else.

@@ -5,7 +5,7 @@ to each request as the x-portkey-config header: first the OPENAI_* model (any Op
 20 s timeout), then, if that fails, MODEL_FALLBACK_MODEL on Bedrock signed with the pod's own short-lived AWS
 credentials. The header is built per request, so rotated credentials are always current, and the provider key
 and AWS credentials never sit in the gateway's configuration. The gateway runs inside the cluster and only the
-API, researcher and tool pods may reach it (network policy).
+API and the researcher may reach it (network policy).
 
 Confidential text goes to the Bedrock model alone (ADR 0032): bedrock_config() names no other target, so the gateway
 has nowhere else to send it, whatever fails. The OpenAI client tries again by itself.

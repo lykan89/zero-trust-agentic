@@ -37,8 +37,8 @@ spec:
             - name: VAULT_SECRET_ID_MIGRATE
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-migrate}}
           resources:
-            requests: {cpu: 200m, memory: 1Gi}
-            limits: {memory: 2Gi}
+            requests: {cpu: 200m, memory: 1Gi, ephemeral-storage: 32Mi}
+            limits: {memory: 2Gi, ephemeral-storage: 1Gi}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
       volumes:

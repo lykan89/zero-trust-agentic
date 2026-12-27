@@ -25,12 +25,12 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: the web researcher needs a pod of its own (audit finding 20, docs/security-audit-2026-12-24.md). Done: the
-  way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24), and approvals: the token service (ADR
-  0037) and the approvers' own signature on every email (ADR 0038). The cloud is ready: the first session (2026-12-22)
-  needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
+- **NEXT STEP**: the nightly red team's false alarms (under "Second outside review" below). Done: the web researcher's own
+  pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24), and
+  approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is ready:
+  the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 10 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 9 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
@@ -117,8 +117,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] README: about one page with a diagram, a two-minute demo and the ablation table, and the rest moved to docs/ (it is
       58 KB today). It should also say:
       - what is still open, next to "Every planned fault is closed"
-      - that the gateway, the tool servers and the web researcher run inside the API's process by default. On AWS they have
-        their own pods, except the researcher (finding 20)
+      - that the gateway, the tool servers and the web researcher run inside the API's process by default. On AWS each has
+        its own pod
       - that every policy check asks the same OPA
 - [ ] Low, upkeep: services/agent/graph.py opens with the graph of the first iterations and holds the two demo companies'
       contacts (`CONTACTS`). `python -m services.migrate` runs all 17 files again each time, so an old file must stay safe
@@ -137,6 +137,7 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [x] ~~On the PC: in `.env` rename `A2A_KB_RESEARCHER_URL` and `_MODEL` to `A2A_WEB_RESEARCHER_*`, add
       `VAULT_SECRET_ID_WEB` and `VAULT_SECRET_ID_RESEARCHER` (.env.example); `docker compose up vault-init`;
       `python -m services.migrate`; `python -m services.integrity sign`, then commit `manifests/`~~
+- [x] ~~A pod, network rules and an AWS identity of its own (2026-12-26, B-167, ADR 0040)~~
 - [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; four
       errors found on that first run are fixed (B-53 to B-56)~~
 - [x] ~~First run on AWS with `enable_web_research = true` (2026-12-23): one search with sources, one refusal after a ticket~~

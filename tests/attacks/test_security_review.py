@@ -87,6 +87,15 @@ def _pods(docs) -> dict[str, dict]:
             if d["kind"] in ("Deployment", "StatefulSet", "Job")}
 
 
+def test_no_container_can_fill_the_nodes_memory_or_disk():
+    # All pods share one machine in the cloud: one that fills its disk would have stopped the others too (B-217).
+    # With web research on, for its two pods; and the containers that fetch a key before the program starts (B-252).
+    unlimited = [(name, c["name"]) for name, spec in _pods(_rendered_chart("--set", "webResearch.enabled=true")).items()
+                 for c in spec.get("initContainers", []) + spec["containers"]
+                 if not {"memory", "ephemeral-storage"} <= set(c.get("resources", {}).get("limits", {}))]
+    assert unlimited == []
+
+
 def test_only_the_token_service_mounts_the_private_key():
     pods = _pods(_rendered_chart())
     private = {name for name, spec in pods.items()
@@ -96,16 +105,16 @@ def test_only_the_token_service_mounts_the_private_key():
         env = {e["name"]: e.get("value") for c in pods[name]["containers"] for e in c.get("env", [])}
         assert env.get("JWT_PUBLIC_KEY_PATH"), name
         assert "JWT_PRIVATE_KEY_PATH" not in env, name
-    # Both containers of the API pod ask the token service, or the API would start without a key to sign with.
-    for c in pods["api"]["containers"]:
-        assert {e["name"]: e.get("value") for e in c["env"]}["TOKEN_SERVICE_URL"] == "http://token-service:8516"
+    # The API asks the token service, or it would start without a key to sign with.
+    [api] = pods["api"]["containers"]
+    assert {e["name"]: e.get("value") for e in api["env"]}["TOKEN_SERVICE_URL"] == "http://token-service:8516"
     assert pods["token-service"]["serviceAccountName"] == "zta-token-service"
 
 
 # ------------------------------------------------------------------ 2. one secret id per Vault identity
 
 def test_each_pod_reads_only_its_own_secret_id():
-    pods = _pods(_rendered_chart())
+    pods = _pods(_rendered_chart("--set", "webResearch.enabled=true"))
     keys = {}
     for name, spec in pods.items():
         for c in spec["containers"]:
@@ -116,9 +125,8 @@ def test_each_pod_reads_only_its_own_secret_id():
                 "mcp-tickets": {"vault-secret-id-tickets"}, "mcp-email": {"vault-secret-id-email"},
                 "mcp-code-runner": {"vault-secret-id-sandbox"}, "migrate-1": {"vault-secret-id-migrate"},
                 "token-service": {"vault-secret-id-tokens"}, "approval-page": {"vault-secret-id-approval-page"},
-                # The API runs the upload pipeline in-process; web-researcher is the pod's second container
-                # (tests/attacks/test_web_researcher_chart.py checks that each sees only its own).
-                "api": {"vault-secret-id-ingest", "vault-secret-id-researcher"}}
+                "mcp-web": {"vault-secret-id-web"}, "researcher": {"vault-secret-id-researcher"},
+                "api": {"vault-secret-id-ingest"}}   # the API runs the upload pipeline in-process
     assert keys == expected
 
 

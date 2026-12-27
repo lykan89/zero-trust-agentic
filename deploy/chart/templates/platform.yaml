@@ -61,8 +61,8 @@ spec:
             {{- toYaml $s.probe | nindent 12 }}
             periodSeconds: 5
           resources:
-            requests: {cpu: {{ $s.cpu }}, memory: {{ $s.mem }}}
-            limits: {memory: {{ $s.lim }}}
+            requests: {cpu: {{ $s.cpu }}, memory: {{ $s.mem }}, ephemeral-storage: 32Mi}
+            limits: {memory: {{ $s.lim }}, ephemeral-storage: 512Mi}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             {{- if $s.policy }}

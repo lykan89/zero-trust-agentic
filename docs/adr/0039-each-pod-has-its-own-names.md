@@ -48,5 +48,5 @@ outside that wrote down what it was asked. All 19 made-up secrets arrived.
 
 ## Where
 
-`deploy/chart/templates/networkpolicies.yaml`, `deploy/chart/templates/_helpers.tpl` (`zta.names`),
+`deploy/chart/templates/networkpolicies.yaml`, `deploy/chart/templates/_helpers.tpl` (`zta.dnsConfig`),
 `deploy/log-shipper/templates/log-shipper.yaml`, `services/__init__.py`, `Dockerfile`, `tests/attacks/test_dns_names.py`.
