@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Approve emails</title>
+  <link rel="stylesheet" href="/page.css">
+  <script src="/page.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Approve emails</h1>
+    <p id="who">Signing you in...</p>
+    <p id="message" role="status" hidden></p>
+    <button id="again" type="button" hidden>Sign in again</button>
+
+    <section id="setup" class="card" hidden>
+      <h2>Set up your passkey</h2>
+      <p>You sign each email that you approve with your fingerprint, face or PIN on this device. You set this up once.</p>
+      <button id="password" type="button">Type your password first</button>
+      <button id="create" type="button" hidden>Create passkey</button>
+    </section>
+
+    <section id="emails"></section>
+    <p id="none" hidden>No email waits for your signature.</p>
+    <button id="reload" type="button" class="quiet" hidden>Look again</button>
+  </main>
+
+  <template id="email">
+    <article class="card">
+      <p class="asked"></p>
+      <dl>
+        <dt>To</dt><dd class="to"></dd>
+        <dt>Subject</dt><dd class="subject"></dd>
+      </dl>
+      <pre class="body"></pre>
+      <p class="hidden-characters" hidden></p>
+      <button type="button" class="sign">Sign and approve</button>
+      <p class="note">This is exactly what will be sent. If you don't want it sent, reject it in the chat.</p>
+    </article>
+  </template>
+  <noscript>This page needs JavaScript to ask for your passkey.</noscript>
+</body>
+</html>

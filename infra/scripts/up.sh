@@ -20,6 +20,7 @@ S="$INFRA_DIR/session"
 echo
 echo "Session is up. kubectl now points at the cluster."
 echo "Site:        $(terraform -chdir="$S" output -raw app_url)   (self-signed certificate: accept the warning once)"
+echo "Approvals:   $(terraform -chdir="$S" output -raw approval_page_url)   (passkeys: trust the certificate first, infra/README.md)"
 echo "Demo logins: terraform -chdir=infra/session output -json demo_logins"
 echo "Safety timer fires at (UTC): $(terraform -chdir="$S" output -raw safety_timer_fires_at_utc)"
 echo "End the session with: infra/scripts/down.sh"

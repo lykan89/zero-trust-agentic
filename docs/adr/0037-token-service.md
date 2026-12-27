@@ -50,7 +50,7 @@ Everything after the API checks these tokens carefully, and all of it rested on 
   still misuse the people who are signed in at that moment, because their access tokens pass through it.
 - **What it can still do:** its own database login reads the company that it names itself (`app.tenant_id`), without a note.
   And it can still say that the asker approved, while a team lead is signed in. The approver's own signature closes that
-  (finding 11, next).
+  for emails ([ADR 0038](0038-approvers-sign-with-a-passkey.md)).
 - The service doesn't ask who is calling. Whoever reaches it needs a real access token or ticket to get anything. In the
   cluster the network rules let only the API's pod in.
 - After a team lead's late answer the assistant can finish that email but not start another tool. It says so.

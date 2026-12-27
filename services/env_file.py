@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / ".env.example"
-MADE_UP = ("VAULT_SECRET_ID_TOKENS",)
+MADE_UP = ("VAULT_SECRET_ID_TOKENS", "VAULT_SECRET_ID_APPROVAL_PAGE", "APPROVAL_CLIENT_SECRET")
 
 
 def fill(text: bytes) -> tuple[bytes, list[str]]:

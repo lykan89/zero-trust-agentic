@@ -1,6 +1,6 @@
 # The app itself: namespace, per-session secrets, AWS identities for the pods that call AWS, and the Helm
-# release of deploy/chart (all pods: ui, api + researcher, token service, gateway, 4 MCP servers (5 with web research),
-# Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit).
+# release of deploy/chart (all pods: ui, api + researcher, token service, approval page, gateway, 4 MCP servers (5 with
+# web research), Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit).
 #
 # Secrets: every password, token and key below is random and made fresh for each session. They sit in this
 # stack's state (encrypted S3 bucket, gone at `down.sh`) and in Kubernetes Secrets (KMS-encrypted). The model
@@ -24,7 +24,8 @@ resource "kubernetes_namespace_v1" "zta" {
 # --- Random per-session secrets ---------------------------------------------------------------------------------
 resource "random_password" "app" {
   for_each = toset([
-    "postgres", "vault-db", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api", "log-key",
+    "postgres", "vault-db", "keycloak-db", "keycloak-admin", "keycloak-client", "approval-client", "vault-root",
+    "vault-api", "log-key",
   ])
 
   length  = 32
@@ -35,7 +36,7 @@ resource "random_password" "app" {
 # each container is given only its own (deploy/chart/templates/app.yaml, migrate.yaml).
 resource "random_password" "vault_secret_id" {
   for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher",
-  "tokens"])
+  "tokens", "approval-page"])
 
   length  = 32
   special = false
@@ -49,7 +50,7 @@ resource "tls_private_key" "jwt" {
 
 # --- Keycloak realm: the repository's realm file, made safe for the internet --------------------------------------
 # keycloak/realm-zta.json is a local demo with well-known passwords (public repository). Here every demo user gets
-# a random password, the client gets a random secret, and the only redirect is the load balancer's https URL.
+# a random password, both clients get a random secret, and the only redirect of each is its own https address.
 resource "random_password" "demo_user" {
   for_each = toset([for u in local.realm_src.users : u.username])
 
@@ -66,7 +67,14 @@ resource "random_password" "demo_user" {
 locals {
   public_host = aws_lb.this.dns_name
   public_url  = "https://${local.public_host}"
+  approve_url = "https://${local.public_host}:${aws_lb_listener.approval_page.port}"
   realm_src   = jsondecode(file("${path.module}/../../keycloak/realm-zta.json"))
+
+  # Every other client in the file stays at home.
+  realm_clients = {
+    zta-web     = { url = local.public_url, secret = random_password.app["keycloak-client"].result }
+    zta-approve = { url = local.approve_url, secret = random_password.app["approval-client"].result }
+  }
 
   realm = merge(local.realm_src, {
     sslRequired = "external"
@@ -74,12 +82,12 @@ locals {
       credentials = [{ type = "password", value = random_password.demo_user[u.username].result, temporary = false }]
     })]
     clients = [for c in local.realm_src.clients : merge(c, {
-      secret       = random_password.app["keycloak-client"].result
-      rootUrl      = local.public_url
-      redirectUris = ["${local.public_url}/"] # one exact address, no wildcard
-      webOrigins   = [local.public_url]
-      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.public_url}/" })
-    }) if c.clientId == "zta-web"]
+      secret       = local.realm_clients[c.clientId].secret
+      rootUrl      = local.realm_clients[c.clientId].url
+      redirectUris = ["${local.realm_clients[c.clientId].url}/"] # one exact address, no wildcard
+      webOrigins   = [local.realm_clients[c.clientId].url]
+      attributes   = merge(c.attributes, { "post.logout.redirect.uris" = "${local.realm_clients[c.clientId].url}/" })
+    }) if contains(keys(local.realm_clients), c.clientId)]
   })
 }
 
@@ -201,8 +209,9 @@ resource "helm_release" "app" {
       isolation      = local.persistent.sandbox_isolation
     }
     targetGroups = {
-      ui       = aws_lb_target_group.ui.arn
-      keycloak = aws_lb_target_group.keycloak.arn
+      ui           = aws_lb_target_group.ui.arn
+      keycloak     = aws_lb_target_group.keycloak.arn
+      approvalPage = aws_lb_target_group.approval_page.arn
     }
     albSourceCidrs = module.vpc.public_subnets_cidr_blocks
     files = {
@@ -226,6 +235,7 @@ resource "helm_release" "app" {
       keycloakDbPassword    = random_password.app["keycloak-db"].result
       keycloakAdminPassword = random_password.app["keycloak-admin"].result
       keycloakClientSecret  = random_password.app["keycloak-client"].result
+      approvalClientSecret  = random_password.app["approval-client"].result
       vaultRootToken        = random_password.app["vault-root"].result
       vaultApiToken         = random_password.app["vault-api"].result
       logKey                = random_password.app["log-key"].result

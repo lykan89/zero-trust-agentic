@@ -14,7 +14,8 @@ them into Burp for you.
 
 ## Run
 
-1. Start the app as usual (README, "Run it"). `MODEL_PROVIDER=scripted` is enough for all but test 13.
+1. Start the app as usual (README, "Run it"), but with `EMAIL_PASSKEYS=off`: the script answers an approval itself and has no
+   passkey to sign with. `MODEL_PROVIDER=scripted` is enough for all but test 13.
 2. In a second window:
 
    ```bash

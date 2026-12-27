@@ -1,10 +1,12 @@
 """`python -m services.env_file` makes .env, or adds what a newer version needs to the one you have (B-236)."""
+import json
 import os
 import re
 import shutil
 import subprocess
 
 import pytest
+import yaml
 
 from services import env_file
 from tests.helpers import REPO
@@ -106,11 +108,28 @@ def test_vault_opens_for_no_value_that_can_be_guessed(tmp_path, given):
     ids = dict(re.findall(r"role/zta-(\S+)/custom-secret-id secret_id=(\S+)", (tmp_path / "said").read_text("utf-8")))
     for name in (n for n in env_file.MADE_UP if n.startswith("VAULT_SECRET_ID_")):
         found = ids[name.removeprefix("VAULT_SECRET_ID_").lower().replace("_", "-")]
-        assert found == given if given else re.fullmatch(r"[0-9a-f-]{36}", found)
+        assert (found == given) if given else re.fullmatch(r"[0-9a-f-]{36}", found)
         assert (name in done.stderr) == (not given)      # says what is missing, and where
 
 
-def test_docker_compose_hands_vault_every_secret_that_is_made_up():
-    compose = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
+def test_docker_compose_hands_on_every_secret_that_is_made_up():
+    services = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    given = services["vault-init"]["environment"] | services["keycloak"]["environment"]
     for name in env_file.MADE_UP:
-        assert f"{name.removeprefix('VAULT_')}: ${{{name}:-}}" in compose
+        assert given[name.removeprefix("VAULT_")] == f"${{{name}:-}}"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+@pytest.mark.parametrize("given", ["", "made-up-here"], ids=["empty", "from .env"])
+def test_keycloak_never_takes_an_empty_secret(given):
+    # The realm file names ${APPROVAL_CLIENT_SECRET}, and Keycloak puts in what it stands for: "" opened the client.
+    clients = json.loads((REPO / "keycloak" / "realm-zta.json").read_text(encoding="utf-8"))["clients"]
+    assert [c["secret"] for c in clients if c["clientId"] == "zta-approve"] == ["${APPROVAL_CLIENT_SECRET}"]
+    keycloak = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["keycloak"]
+    said = [part.replace("$$", "$") for part in keycloak["entrypoint"] + keycloak["command"]]
+    said[2] = said[2].replace("exec /opt/keycloak/bin/kc.sh", 'echo "$APPROVAL_CLIENT_SECRET"; echo')
+    done = subprocess.run(said, env={"PATH": os.environ["PATH"], "APPROVAL_CLIENT_SECRET": given}, capture_output=True,
+                          text=True, timeout=30, check=True)
+    secret, arguments = done.stdout.splitlines()
+    assert (secret == given) if given else re.fullmatch(r"[0-9a-f-]{36}", secret)
+    assert arguments.split() == keycloak["command"]

@@ -4,6 +4,8 @@
 # key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets only its own Vault secret id.
 # The API's Vault token cannot read the owner login: migrations run in their own Job (migrate.yaml).
 # The token service never calls API_URL: the agents' client ids start with it, so it is the same text as the API's.
+# approval-page (ADR 0038) has a listener of its own at the load balancer and no key at all: the API can't reach it, and
+# it can't reach the API.
 # Web research (webResearch.enabled, off by default; ADR 0026): mcp-web is the only pod with the Firecrawl key and the
 # only one that may reach Firecrawl (networkpolicies.yaml). Switched off, the pod does not exist.
 {{- $webOn := .Values.webResearch.enabled }}
@@ -16,7 +18,7 @@
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
                     "TOKEN_SERVICE_URL" "http://token-service:8516"
                     "A2A_WEB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "WEB_RESEARCH" (ternary "on" "off" $webOn)
-                    "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads" "INJECTION_MODEL" "on"
+                    "UPLOAD_DIR" "/data/uploads" "INJECTION_MODEL" "on"
                     "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
         "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
                           "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))
@@ -30,6 +32,11 @@
         "env" (dict "API_URL" "http://localhost:8500" "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
                     "VAULT_IDENTITY" "tokens")
         "secretEnv" (dict "VAULT_SECRET_ID_TOKENS" "vault-secret-id-tokens"))
+  (dict "name" "approval-page" "port" 8517 "sa" "zta-approval-page"
+        "cmd" "uvicorn services.approval_page.main:app --host 0.0.0.0 --port 8517 --no-access-log"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "env" (dict "VAULT_IDENTITY" "approval-page")
+        "secretEnv" (dict "VAULT_SECRET_ID_APPROVAL_PAGE" "vault-secret-id-approval-page"
+                          "APPROVAL_CLIENT_SECRET" "approval-client-secret"))
   (dict "name" "gateway" "port" 8510 "sa" "zta-gateway" "cmd" "uvicorn services.gateway.main:app --host 0.0.0.0 --port 8510"
         "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwtPublic" true
         "env" (dict "MCP_KB_SEARCH_URL" "http://mcp-kb-search:8511/mcp" "MCP_TICKETS_URL" "http://mcp-tickets:8512/mcp"

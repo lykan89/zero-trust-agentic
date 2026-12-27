@@ -1,12 +1,14 @@
 # Zero trust inside the cluster (Cilium enforces these). Nothing may talk to anything unless a flow below allows it:
 # default deny in and out, DNS to CoreDNS only, then one allow per flow (who -> whom : port). Internet access is
 # per pod and per DNS name (CiliumNetworkPolicy toFQDNs): only the model gateway may reach the model provider, and only
-# the web tool server (webResearch.enabled) may reach Firecrawl.
+# the web tool server (webResearch.enabled) may reach Firecrawl. Only the email server reaches the mail server, which takes
+# mail from whoever does (B-162).
 {{- $flows := list
   (list "api" "postgres" 5432) (list "api" "redis" 6379) (list "api" "opa" 8181) (list "api" "vault" 8200)
-  (list "api" "keycloak" 8080) (list "api" "gateway" 8510) (list "api" "portkey" 8787) (list "api" "mailpit" 1025)
+  (list "api" "keycloak" 8080) (list "api" "gateway" 8510) (list "api" "portkey" 8787)
   (list "api" "token-service" 8516) (list "token-service" "postgres" 5432) (list "token-service" "vault" 8200)
   (list "token-service" "opa" 8181) (list "token-service" "keycloak" 8080)
+  (list "approval-page" "postgres" 5432) (list "approval-page" "vault" 8200) (list "approval-page" "keycloak" 8080)
   (list "ui" "api" 8500) (list "ui" "keycloak" 8080)
   (list "gateway" "opa" 8181) (list "gateway" "postgres" 5432) (list "gateway" "vault" 8200)
   (list "gateway" "mcp-kb-search" 8511) (list "gateway" "mcp-tickets" 8512)
@@ -24,8 +26,9 @@
 {{- $flows = concat $flows (list (list "gateway" "mcp-web" 8515) (list "mcp-web" "postgres" 5432)
                                  (list "mcp-web" "vault" 8200) (list "mcp-web" "opa" 8181)) }}
 {{- end }}
-{{- $names := list "api" "ui" "token-service" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner" "postgres" "redis"
-                   "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
+{{- $names := list "api" "ui" "token-service" "approval-page" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner"
+                   "postgres" "redis" "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
+{{- $fromAlb := dict "ui" 8501 "keycloak" 8080 "approval-page" 8517 }}
 {{- if $web }}{{ $names = append $names "mcp-web" }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -69,13 +72,13 @@ spec:
       ports:
         - {protocol: TCP, port: {{ index $f 2 }}}
     {{- end }}{{ end }}
-    {{- if has $n (list "ui" "keycloak") }}
+    {{- with index $fromAlb $n }}
     - from:   # the load balancer, from its public subnets
         {{- range $.Values.albSourceCidrs }}
         - ipBlock: {cidr: {{ . }}}
         {{- end }}
       ports:
-        - {protocol: TCP, port: {{ ternary 8501 8080 (eq $n "ui") }}}
+        - {protocol: TCP, port: {{ . }}}
     {{- end }}
   egress:
     {{- range $f := $flows }}{{ if eq (index $f 0) $n }}

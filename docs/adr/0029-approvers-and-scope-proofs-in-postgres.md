@@ -47,7 +47,8 @@ it, not even the API's.
   choose the company, the role or the person any more.
 - A taken-over **API** is not stopped by either check. It vouches for people, so it can ask for a note for anybody and
   name a real team lead who never saw the request. Stopping that needs approvers who confirm with their own fresh
-  sign-in or passkey, and a token service apart from the API (topics 6 and 7 of the review, still open).
+  sign-in or passkey, and a token service apart from the API. Both exist since 2026-12-26
+  ([ADR 0037](0037-token-service.md), [ADR 0038](0038-approvers-sign-with-a-passkey.md)).
 - The gateway's, the researcher's, the ingest's and the web server's logins still named their own tenant. Since 2026-12-26
   they need a note as well ([ADR 0034](0034-every-login-one-company.md)).
 - One more short database call for each knowledge base search and ticket read, and about 4 milliseconds more per search

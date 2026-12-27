@@ -39,10 +39,11 @@ def _visible_text(page: str) -> str:
 
 
 def authorization_code(username: str, password: str, *, challenge: str, state: str = "test-state",
-                       redirect_uri: str | None = None, client_id: str | None = None) -> dict[str, str]:
+                       redirect_uri: str | None = None, client_id: str | None = None,
+                       client: keycloak.Client | None = None) -> dict[str, str]:
     """Signs in on Keycloak's page. Returns the query of the redirect back (code, state, iss), or the error
     query; {"page": <text>} when Keycloak showed its page again instead (wrong password, locked account)."""
-    url = keycloak.authorize_url(state, challenge, redirect_uri)
+    url = keycloak.authorize_url(state, challenge, redirect_uri, client=client)
     if client_id:
         url = url.replace(f"client_id={config.KEYCLOAK_CLIENT_ID}", f"client_id={client_id}")
     with httpx.Client(follow_redirects=False, timeout=15) as browser:

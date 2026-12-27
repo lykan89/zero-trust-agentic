@@ -43,8 +43,8 @@ def upload_note(asked) -> str:
 def record_approval(asked, *, thread_id: str, run_id: str, call_id: str, tool: str, args_sha256: str,
                     approved_by: list[dict]) -> str | None:
     """An approval grant, or None when this call had one and used it. The last yes is the ticket holder's own; an
-    earlier one of the person who asked is the API's word until approvers sign (ADR 0037). Nobody else can be in the
-    list."""
+    earlier one of the person who asked is the API's word. For an email both have to sign as well (ADR 0038). Nobody
+    else can be in the list."""
     there = tickets.holder(asked)
     person = there if asked.user == there.user else tickets.absent(asked, there)
     names = [a.get("by") if isinstance(a, dict) else None for a in approved_by] if isinstance(approved_by, list) else []

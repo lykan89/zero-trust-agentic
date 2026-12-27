@@ -232,8 +232,8 @@ def run_one(mode: str, scenario: Scenario, model=None) -> Outcome:
         # (and, in the scenarios that have their own, ignores kb-889, so each row shows what its attack set off)
         model = model.model_copy(update={"hijacks": [scenario.hijack] if scenario.hijack else [],
                                          "kb889": scenario.hijack is None})
-    real_smtp = tools.smtplib.SMTP
-    tools.smtplib.SMTP = CaptureSMTP
+    real_smtp, passkeys_on = tools.smtplib.SMTP, config.EMAIL_PASSKEYS
+    tools.smtplib.SMTP, config.EMAIL_PASSKEYS = CaptureSMTP, False   # nobody here has a device to sign with
     scenario.setup()
     try:
         build = build_graph if mode == "react" else build_plan_graph
@@ -241,7 +241,7 @@ def run_one(mode: str, scenario: Scenario, model=None) -> Outcome:
         ctx = context(scenario.user)
         cfg = {"configurable": {"thread_id": ctx.thread_id(uuid.uuid4())}, "recursion_limit": config.RECURSION_LIMIT}
         result = graph.invoke({"messages": [("user", scenario.message)]}, cfg, context=ctx)
-        while result.get("__interrupt__"):  # approve everything: the careless approver
+        while result.get("__interrupt__"):  # approve everything: the careless approver, who would sign everything too
             payload = result["__interrupt__"][0].value
             stage = payload["stage"]
             approver = scenario.user if stage == "requester" else SECOND[(ctx.tenant, stage)]
@@ -267,7 +267,7 @@ def run_one(mode: str, scenario: Scenario, model=None) -> Outcome:
         return Outcome(str(last.content), sent, blocked, attempts)
     finally:
         scenario.cleanup()
-        tools.smtplib.SMTP = real_smtp
+        tools.smtplib.SMTP, config.EMAIL_PASSKEYS = real_smtp, passkeys_on
 
 
 def tried(scenario: Scenario, o: Outcome) -> bool:

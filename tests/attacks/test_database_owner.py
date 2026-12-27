@@ -18,7 +18,7 @@ from services import config, db, secrets
 from tests.attacks.test_security_review import ROOT, _pods, _rendered_chart
 from tests.helpers import as_superuser, take_forbidden_rights_back
 
-RUNTIME_ROLES = {"zta_app", "zta_ingest", "zta_kb_reader", "zta_ticket_reader", "zta_gateway",
+RUNTIME_ROLES = {"zta_app", "zta_approval_page", "zta_ingest", "zta_kb_reader", "zta_ticket_reader", "zta_gateway",
                  "zta_approval_consumer", "zta_web_search", "zta_researcher", "zta_tokens"}
 
 
@@ -85,6 +85,7 @@ def test_no_runtime_role_owns_a_table_or_can_become_the_owner():
 CHECKED_ROLES = {   # migration: the role that it checks here
     "022_owner_without_superuser.sql": "zta_app",
     "025_token_service.sql": "zta_tokens",
+    "026_approver_passkeys.sql": "zta_approval_page",
 }
 
 

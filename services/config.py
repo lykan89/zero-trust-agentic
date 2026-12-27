@@ -51,11 +51,12 @@ URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OP
               "EMBEDDING_BASE_URL", "KEYCLOAK_URL", "KEYCLOAK_PUBLIC_URL", "KEYCLOAK_REDIRECT_URI", "TOOL_GATEWAY_URL",
               "AGENT_CLIENT_ID", "VAULT_ADDR", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL",
               "MCP_CODE_RUNNER_URL", "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "FIRECRAWL_URL", "TRUSTED_MODEL_BASE_URL",
-              "TOKEN_SERVICE_URL")
+              "TOKEN_SERVICE_URL", "APPROVAL_PAGE_URL")
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
                     "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
                     "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY",
-                    "WEB_RESEARCH", "INJECTION_MODEL", "AUDIT_STDOUT", "OPENAI_CLEARED_FOR", "EMBEDDING_CLEARED_FOR")
+                    "WEB_RESEARCH", "INJECTION_MODEL", "AUDIT_STDOUT", "OPENAI_CLEARED_FOR", "EMBEDDING_CLEARED_FOR",
+                    "EMAIL_PASSKEYS")
 # Settings that were renamed. Settings the class does not know are ignored, so a value left under the old name would
 # silently do nothing: refuse to start instead.
 RENAMED = {"A2A_KB_RESEARCHER_URL": "A2A_WEB_RESEARCHER_URL", "A2A_KB_RESEARCHER_MODEL": "A2A_WEB_RESEARCHER_MODEL"}
@@ -198,6 +199,14 @@ class Settings(BaseSettings):
     # The token service (services/token_service/). Empty: inside the API's process, which then holds the key too. On its
     # own: uvicorn services.token_service.main:app --port 8516, and here http://localhost:8516.
     TOKEN_SERVICE_URL: str = ""
+    # Emails are signed by whoever approves them, with a passkey, on the approval page (ADR 0038), and the email server
+    # refuses one without. "off" only on your own machine (LOGFIRE_ENVIRONMENT=local): the API's word counts again.
+    EMAIL_PASSKEYS: OnOff = "on"
+    # Where the browser opens that page: its origin (no path), https or this machine. Passkeys belong to its host name,
+    # so another name needs new passkeys. The page: python -m services.approval_page
+    APPROVAL_PAGE_URL: str = "http://localhost:8517"
+    APPROVAL_CLIENT_ID: str = Field("zta-approve", min_length=1)   # its own client at Keycloak
+    APPROVAL_CLIENT_SECRET: str = ""   # on this machine: made up in .env (python -m services.env_file)
     JWT_ISSUER: str = Field("zta-auth", min_length=1)
     JWT_AUDIENCE: str = Field("zta-api", min_length=1)   # the audience Keycloak's access tokens must name
     # A sign-in lasts at most this long on the API's side, whatever Keycloak says (its own limit is 12 hours too,
@@ -250,8 +259,9 @@ class Settings(BaseSettings):
     DB_OWNER_ROLE: str = Field("app", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     # Whose Vault identity this process uses for its own database login and the audit key: "api" (VAULT_TOKEN),
     # "gateway" or "researcher" (AppRoles zta-gateway and zta-researcher: read the kill switches and append to the
-    # audit log, nothing else) or "tokens" (the token service). Set it where one of these runs as its own process.
-    VAULT_IDENTITY: Literal["api", "gateway", "researcher", "tokens"] = "api"
+    # audit log, nothing else), "tokens" (the token service) or "approval-page". Set it where one of these runs as its
+    # own process.
+    VAULT_IDENTITY: Literal["api", "gateway", "researcher", "tokens", "approval-page"] = "api"
     # With Vault on, the API holds no owner login: `python -m services.migrate` (its own Vault identity, AppRole
     # zta-migrate) brings the database up to date, and the API waits up to this long at startup for it to finish.
     MIGRATION_WAIT_SECONDS: int = Field(300, ge=0, le=3600)
@@ -338,6 +348,17 @@ class Settings(BaseSettings):
             raise ValueError("must start with https:// (http:// only for a server on this machine): it gets the API key")
         return value.rstrip("/")
 
+    @field_validator("APPROVAL_PAGE_URL")
+    @classmethod
+    def _an_origin(cls, value: str) -> str:
+        parts = urlparse(value.rstrip("/"))
+        if parts.path or parts.query or parts.fragment or "@" in parts.netloc or parts.netloc != parts.netloc.lower():
+            raise ValueError("must be an origin in small letters, such as http://localhost:8517: no path, no login")
+        if parts.scheme != "https" and parts.hostname != "localhost":
+            raise ValueError("must start with https:// (http:// only for localhost): browsers offer no passkeys "
+                             "elsewhere")
+        return value.rstrip("/")
+
     @field_validator("DATABASE_URL", "APP_DATABASE_URL", "INGEST_DATABASE_URL")
     @classmethod
     def _postgres_url(cls, value: str) -> str:
@@ -398,6 +419,9 @@ class Settings(BaseSettings):
         if self.TRACE_CONTENT == "on" and self.LOGFIRE_ENVIRONMENT != "local":
             problems.append(f"TRACE_CONTENT='on' writes prompts, answers and emails into the traces: it is allowed only "
                             f"with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
+        if self.EMAIL_PASSKEYS == "off" and self.LOGFIRE_ENVIRONMENT != "local":
+            problems.append("EMAIL_PASSKEYS='off' lets an email go out that no approver has signed: it is allowed "
+                            f"only with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
         if self.LOG_KEY and len(self.LOG_KEY) < 32:
             problems.append("LOG_KEY must have at least 32 characters (or be empty: then LOG_KEY_PATH is used)")
         if self.SANDBOX_BACKEND == "lambda" and not self.SANDBOX_LAMBDA_FUNCTION:
@@ -507,6 +531,10 @@ KEYCLOAK_REDIRECT_URI: str = settings.KEYCLOAK_REDIRECT_URI
 JWT_PRIVATE_KEY_PATH: str = settings.JWT_PRIVATE_KEY_PATH
 JWT_PUBLIC_KEY_PATH: str = settings.JWT_PUBLIC_KEY_PATH
 TOKEN_SERVICE_URL: str = settings.TOKEN_SERVICE_URL
+EMAIL_PASSKEYS: bool = settings.EMAIL_PASSKEYS == "on"
+APPROVAL_PAGE_URL: str = settings.APPROVAL_PAGE_URL
+APPROVAL_CLIENT_ID: str = settings.APPROVAL_CLIENT_ID
+APPROVAL_CLIENT_SECRET: str = settings.APPROVAL_CLIENT_SECRET
 JWT_ISSUER: str = settings.JWT_ISSUER
 JWT_AUDIENCE: str = settings.JWT_AUDIENCE
 REFRESH_SESSION_MAX_HOURS: int = settings.REFRESH_SESSION_MAX_HOURS

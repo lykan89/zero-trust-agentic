@@ -42,10 +42,11 @@ MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql
               "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql",
               "019_web_research.sql", "020_scope_proof.sql", "021_upload_again.sql",
               "022_owner_without_superuser.sql", "023_every_login_one_company.sql",
-              "024_one_approval_per_call.sql", "025_token_service.sql"]
+              "024_one_approval_per_call.sql", "025_token_service.sql",
+              "026_approver_passkeys.sql"]
 # Roles that log in themselves without Vault. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
-STATIC_LOGINS = ("zta_app", "zta_ingest", "zta_tokens")  # 003 runs with the indexer (services/kb/index.py)
+STATIC_LOGINS = ("zta_app", "zta_ingest", "zta_tokens", "zta_approval_page")   # 003 runs with the indexer
 
 
 def _digest(name: str) -> str:
@@ -77,9 +78,9 @@ def migrate() -> None:
 
 def check_runtime_logins(*logins: str) -> None:
     """Row-level security keeps the companies apart, and it does not hold for a superuser, for BYPASSRLS, or for whoever
-    owns the tables. So neither the API nor the token service (which names its login) starts with such a login
-    (APP_DATABASE_URL set to the owner's, say). The logins that Vault makes are members of group roles, which every
-    migration checks in the same way (seed/022, 025)."""
+    owns the tables. So neither the API nor the token service and the approval page (which name their login) start with
+    such a login (APP_DATABASE_URL set to the owner's, say). The logins that Vault makes are members of group roles,
+    which every migration checks in the same way (seed/022, 025, 026)."""
     for login in logins or ("runtime", *(() if secrets.vault_enabled() else (*secrets.STATIC_URLS, *secrets.MADE_UP))):
         role = secrets.MADE_UP.get(login)
         check = (f"Check the rights of {role} in the database" if role else
@@ -174,8 +175,9 @@ _pool_lock = threading.Lock()
 
 def _pool(login: str) -> ConnectionPool:
     """One pool per database login ("runtime" for the API; "kb-search", "tickets", "ingest" for the tool servers
-    and the ingest pipeline; "tokens" for the token service). conninfo is asked for each new connection, so a new Vault
-    login is used once the old lease is near its end; max_lifetime retires connections before their login expires."""
+    and the ingest pipeline; "tokens" for the token service; "approval-page"). conninfo is asked for each new
+    connection, so a new Vault login is used once the old lease is near its end; max_lifetime retires connections before
+    their login expires."""
     with _pool_lock:
         if login not in _pools:
             pool = ConnectionPool(conninfo=lambda: secrets.database_url(login), connection_class=_Connection,

@@ -6,7 +6,8 @@ needs the requester and then a team lead of the same organisation: two people, s
 fooled approval is not enough. Each stage is one interrupt(); the API decides who may answer it
 (policy.may_approve) and passes who answered, and this module checks that again before it counts. Once every
 stage has said yes, each approved call gets a grant bound to its exact arguments, spendable once
-(services/approval_grants.py): that grant, not the call id, is what the tool token carries.
+(services/approval_grants.py): that grant, not the call id, is what the tool token carries. For an email each
+approver's own signature has to be there as well: this module's word is not enough for the email server (ADR 0038).
 
 An answer counts for the run it was given in (for_this_run): the next message starts without any. Call ids can come
 back, and the plan mode's do: the first step of every plan is plan_s1.
@@ -61,7 +62,8 @@ def ask(ctx: SecurityContext, pending: list[dict], data_read: list[dict],
         if not actions:
             continue
         answer = interrupt({
-            "type": "approval", "stage": stage, "requested_by": ctx.user, "requester_name": ctx.display_name,
+            "type": "approval", "stage": stage, "run_id": run_id,
+            "requested_by": ctx.user, "requester_name": ctx.display_name,
             "role": ctx.role, "tenant": ctx.tenant, "actions": actions, "data_read": data_read,
             "approved_so_far": [e for e in log if e["decision"] == "approve"],
         })

@@ -12,6 +12,16 @@ output "app_url" {
   value       = "${local.public_url}/"
 }
 
+output "approval_page_url" {
+  description = "Where approvers sign emails with their passkey. Their browser must trust the certificate below first."
+  value       = "${local.approve_url}/"
+}
+
+output "certificate_pem" {
+  description = "The load balancer's certificate, to trust on an approver's computer (infra/README.md)."
+  value       = tls_self_signed_cert.alb.cert_pem
+}
+
 output "demo_logins" {
   description = "This session's demo users and their random passwords: terraform output -json demo_logins"
   value       = { for u, p in random_password.demo_user : u => p.result }

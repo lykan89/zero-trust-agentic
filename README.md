@@ -97,7 +97,8 @@ question from the public web through Firecrawl and holds no company data. OPA de
 every page is cleaned and checked before a model reads it, and the answer lists its sources as "not verified".
 
 Reviews (2026-12-21 to 23, ADRs 0022 to 0025, 0027 and 0029): F20 to F32 and F34 to F36 are closed. Only the token service signs
-tokens, an approval names its approvers, fits exactly one email and works once, a tool server's database login reads only
+tokens, whoever approves an email signs it with a passkey ([ADR 0038](docs/adr/0038-approvers-sign-with-a-passkey.md)), an
+approval names its approvers, fits exactly one email and works once, a tool server's database login reads only
 for the person it serves, the audit chain is keyed, OPA refuses writes, and secrets and personal data stay out of every
 log.
 
@@ -154,6 +155,7 @@ python -m services.integrity verify             # prompts, tools, model files, a
 python -m services.migrate                      # schema, demo data and article vectors (again after each update)
 uvicorn services.api.main:app --reload --port 8500   # terminal 1, http://localhost:8500/docs
 streamlit run services/ui/app.py                # terminal 2, http://localhost:8501
+python -m services.approval_page                # terminal 3, http://localhost:8517: sign an email before it is sent
 python -m services.config                       # checks every setting (a bad one stops every start and is named)
 pytest                                          # see "Tests" below
 docker compose run --rm opa test /policy -v     # the policy's own unit tests: 65 pass
@@ -174,8 +176,9 @@ path and OPA finds nothing.
   (pgvector extension, vector and full-text columns); no `docker compose down -v` needed.
 
 - Keycloak (http://localhost:8180, admin console `/admin`, dev login admin/admin) imports the `zta` realm from
-  `keycloak/realm-zta.json` on its first start: the demo users, their roles and tenants, the client `zta-web`.
-  Set `KEYCLOAK_CLIENT_SECRET` in `.env` (`zta-web-dev-secret` for the dev realm). After editing the realm file:
+  `keycloak/realm-zta.json` on its first start: the demo users, their roles and tenants, the clients `zta-web`
+  (chat page) and `zta-approve` (approval page). Set `KEYCLOAK_CLIENT_SECRET` in `.env` (`zta-web-dev-secret`
+  for the dev realm); `python -m services.env_file` makes up `APPROVAL_CLIENT_SECRET`. After editing the realm file or that line:
   `docker compose rm -sf keycloak` then `docker compose up -d keycloak` (this also clears lockouts and sessions).
   Keycloak takes about 15 seconds to start; until then sign-in answers 503.
 - The app creates its own signing key at `.keys/jwt-ed25519.pem` on first start (git-ignored), for run tickets, tool
@@ -214,6 +217,7 @@ setting in `.env`; nothing else hard-codes them.
 | MCP servers, when run on their own | 8511 kb-search, 8512 tickets, 8513 email, 8514 code-runner, 8515 web | `MCP_*_URL` (empty: inside the gateway) |
 | web-researcher (A2A), when run on its own | 8520 | `A2A_WEB_RESEARCHER_URL` (in its signed Agent Card) |
 | Token service, when run on its own | 8516 | `TOKEN_SERVICE_URL` (empty: inside the API's process) |
+| Approval page | 8517 | `APPROVAL_PAGE_URL` and the realm's redirect URIs |
 | Postgres | 5432 | docker-compose.yml; `DATABASE_URL`, `APP_DATABASE_URL`, `INGEST_DATABASE_URL` |
 | Redis | 6379 | docker-compose.yml; `REDIS_URL` |
 | Mailpit SMTP / web UI | 1025 / 9025 | docker-compose.yml; `SMTP_PORT`, `MAILPIT_URL` |
@@ -383,6 +387,12 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
   developer's answer gets `{"status": "waiting_for_approver"}`; the team lead finds it in
   `GET /approvals` (and on their chat page) and answers with `POST /approvals/{approval_id}`. OPA's
   `may_approve` rule decides who may answer which stage, and the graph checks it again.
+- Whoever approves an email signs it first, with their passkey (fingerprint, face or PIN), on the approval page
+  (`python -m services.approval_page`, http://localhost:8517). The page shows the exact email, and a team lead sees it there
+  after the developer has signed. Then they press the button in the chat; without a signature that gives 409. The email
+  server checks the signatures itself ([ADR 0038](docs/adr/0038-approvers-sign-with-a-passkey.md)). Everybody sets up a
+  passkey there once, right after typing their password. A lost device: `python -m services.approval_page forget <username>`,
+  then a new passkey. A machine without passkeys: `EMAIL_PASSKEYS=off`, on your own computer only.
 - The card shows the tool's real arguments and what the conversation read (from the tool results,
   restricted articles such as the salary sheet flagged), never the model's own summary (ASI09).
 - Only the person who started the run can answer it: the thread id carries their tenant and user.
@@ -490,8 +500,8 @@ agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-0
 - **MCP tool servers** (services/mcp_servers/, one per tool: kb-search, tickets, email,
   code-runner), built with FastMCP and served stateless over Streamable HTTP (spec 2026-07-28: no initialize handshake, no session id; each
   request carries its protocol version and client info in `_meta`). It checks the tool token again and
-  takes the tenant, role and user only from it. send_email asks OPA again and spends an approval grant for
-  exactly the email it received (below).
+  takes the tenant, role and user only from it. send_email asks OPA again, checks the approvers' signatures and spends an
+  approval grant for exactly the email it received (below).
 - **Tool gateway** (services/gateway/main.py): the only way in. It accepts only `POST /mcp` with a tool
   token (audience `zta-tools/<server>`, the server of the tool named in `Mcp-Name`; your access token for the API is refused, and a tool token is refused by
   the API), requires the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, checks the kill
@@ -699,10 +709,12 @@ services/observability.py   Logfire setup (call before importing langchain)
 services/log_privacy.py     what may leave the process in a log: digests, pseudonyms, secrets removed
 services/redis_store.py     Redis client (semantic cache)
 services/sandbox.py         the run_python container
+services/passkeys.py        what an approver signs, and the email server's check of it (ADR 0038)
 services/tool_args.py       Pydantic schemas for every tool's arguments (ADR 0018)
 
 services/api/main.py        the FastAPI edge; every route but GET /health behind route_guard (OPA)
 services/ui/app.py          Streamlit: sign-in, chat, approvals, retrieval panel (admin), upload page
+services/approval_page/     the page where approvers sign emails with a passkey (main.py, static/)
 
 services/auth/keycloak.py   Keycloak: sign-in URL + PKCE, code exchange, refresh, logout, access token checks (JWKS)
 services/auth/refresh.py    the API's record of every sign-in and refresh token: rotation, reuse detection, sign-out
@@ -751,12 +763,12 @@ services/eval/judge.py      the judge model; quality_set.py the labelled questio
 
 policy/                     the OPA policy: zta.rego, data.json (tables), authz.rego (OPA's own API), unit tests
 manifests/                  release.json + signature, release public key, signed Agent Cards
-keycloak/realm-zta.json     the Keycloak realm: users, roles, client, token and lockout settings
+keycloak/realm-zta.json     the Keycloak realm: users, roles, clients, token and lockout settings
 vault/init.sh               configures the dev Vault (run by docker compose's vault-init)
 postgres/                   the database's first start: roles.sql (the owner, Vault's login, extensions), then the seed files
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,
-                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs, token service (seed/README.md)
+                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs, token service, passkeys (seed/README.md)
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 semgrep/                    our own rules for the code, tested by tests/semgrep/ (docs/code-scanning.md)

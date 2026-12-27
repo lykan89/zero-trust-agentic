@@ -3,8 +3,8 @@
 #
 # Host ports (all bound to 127.0.0.1): Postgres 5432, Redis 6379, Mailpit SMTP 1025 and web UI 9025, Keycloak 8180,
 # OPA 8181, Vault 8200. The Python processes use 8500 (API), 8501 (chat page), 8510 (tool gateway, if run on its
-# own), 8511-8515 (MCP servers, if run on their own), 8516 (token service, if run on its own) and 8520 (web-researcher, if run
-# on its own). README "Ports".
+# own), 8511-8515 (MCP servers, if run on their own), 8516 (token service, if run on its own), 8517 (approval page) and
+# 8520 (web-researcher, if run on its own). README "Ports".
 services:
   postgres:
     image: pgvector/pgvector:pg17   # Postgres 17 with the pgvector extension, for semantic search
@@ -73,7 +73,9 @@ services:
       PG_VAULT_PASSWORD: ${VAULT_DB_PASSWORD:-zta_vault}   # the login that the service postgres made
       PG_OLD_SUPERUSER_PASSWORD: app   # for a data volume from before 2026-12-26, which has no login for Vault
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}   # from .env; stored in Vault for the web tool server only
-      SECRET_ID_TOKENS: ${VAULT_SECRET_ID_TOKENS:-}   # from .env, made up there by `python -m services.env_file`
+      # From .env, made up there by `python -m services.env_file`:
+      SECRET_ID_TOKENS: ${VAULT_SECRET_ID_TOKENS:-}
+      SECRET_ID_APPROVAL_PAGE: ${VAULT_SECRET_ID_APPROVAL_PAGE:-}
     volumes:
       - ./vault:/vault-init:ro
     depends_on: [vault, postgres]
@@ -94,12 +96,16 @@ services:
     # passwords "<username>-demo"), data lives in the container. Admin console: http://localhost:8180/admin
     # (admin / admin, dev only). To load an edited realm file: docker compose rm -sf keycloak, then up -d keycloak.
     image: keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+    # Without a value for the approval page's secret it gets one that nobody knows: an empty one would open that client.
+    entrypoint: ["/bin/sh", "-c", 'export APPROVAL_CLIENT_SECRET="$${APPROVAL_CLIENT_SECRET:-$$(cat /proc/sys/kernel/random/uuid)}"; exec /opt/keycloak/bin/kc.sh "$$@"', "kc.sh"]
     command: ["start-dev", "--import-realm", "--http-port=8080", "--health-enabled=true"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       # One issuer, however Keycloak is reached: tokens always say iss=http://localhost:8180/realms/zta
       KC_HOSTNAME: http://localhost:8180
+      # From .env, made up there by `python -m services.env_file`; the realm file names this variable.
+      APPROVAL_CLIENT_SECRET: ${APPROVAL_CLIENT_SECRET:-}
     ports:
       - "127.0.0.1:8180:8080"   # sign-in page, token endpoint and JWKS; only this machine
     volumes:

@@ -89,7 +89,7 @@ from services.agent import checkpoint, labels  # noqa: E402
 from services.agent.model_choice import no_model_for_confidential_text  # noqa: E402
 from services.agent.plan import build_plan_graph  # noqa: E402
 from services.agent.tools import add_comment, switched_off  # noqa: E402
-from services import audit, db, integrity, killswitch, log_privacy, policy, redis_store, secrets  # noqa: E402
+from services import audit, db, integrity, killswitch, log_privacy, passkeys, policy, redis_store, secrets  # noqa: E402
 from services.a2a import cards, server as a2a_server  # noqa: E402
 from services.observability import digest, invoke_agent_span  # noqa: E402
 from services.auth import keycloak, refresh, tokens, tool_tokens, users  # noqa: E402
@@ -243,7 +243,7 @@ def with_ticket(ctx: Context,
                 credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)]) -> SecurityContext:
     """The same, with a run ticket: for endpoints that let the agent act, or that need the upload login. The token
     service checks the access token itself and gives nothing on the API's word (ADR 0037)."""
-    _refuse_if_stopped(ctx)   # the token service would refuse as well, but "sign in again" doesn't help here
+    _refuse_if_stopped(ctx, None)   # the token service would refuse as well, but "sign in again" doesn't help here
     try:
         return ctx.model_copy(update={"ticket": token_service.ticket(credentials.credentials)})
     except ExchangeRefused as exc:
@@ -570,7 +570,10 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
         extra = {"mode": mode, "plan": result.get("plan") if mode == "plan" else None,
                  "web_sources": web_sources(messages),
                  "budget": {"limits": run.get("limits"), "used": used}}
-        if (approval := _pending(g, config)) is not None:
+        approval = _pending(g, config)
+        if approval is not None or isinstance(inputs, Command):
+            passkeys.ask_for(ctx, thread_id, approval)   # what the approval page shows (ADR 0038)
+        if approval is not None:
             span.set_attribute("zta.status", "approval_required")
             audit.record(ctx, "approval.requested", {"stage": approval["stage"],
                                                      "calls": [a["call_id"] for a in approval["actions"]],
@@ -597,8 +600,15 @@ def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message
             "conversation_id": str(conversation_id)} | extra
 
 
-def _refuse_if_stopped(ctx: SecurityContext, conversation_id: UUID | None = None) -> None:
-    """423 while a kill switch for this person, their organisation or this conversation is on."""
+# 409 for a yes to an email that the person has not signed: the request goes on waiting. What counts is the email
+# server's own check (services/passkeys.py); this only saves the person a refusal.
+SIGN_FIRST = ("Not sent yet: sign the email with your passkey first, on the approval page "
+              f"({settings.APPROVAL_PAGE_URL}).")
+
+
+def _refuse_if_stopped(ctx: SecurityContext, conversation_id: UUID | None) -> None:
+    """423 while a kill switch for this person, their organisation or this conversation is on.
+    None: a new conversation, or one that the caller doesn't know."""
     hit = killswitch.blocking(ctx, ctx.thread_id(conversation_id) if conversation_id else None)
     if hit is not None:
         raise HTTPException(status.HTTP_423_LOCKED,
@@ -644,6 +654,10 @@ def approve(req: ApprovalRequest, ctx: ActingContext):
     if set(req.decisions) != expected:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"Answer every waiting action, and only those: {sorted(expected)}")
+    if passkeys.unsigned(ctx, thread_id := ctx.thread_id(req.conversation_id), approval, req.decisions):
+        passkeys.ask_for(ctx, thread_id, approval)   # on the page again: the asker's own answer has no time limit
+        return JSONResponse(status_code=409, content={"error": SIGN_FIRST, "approval": approval, "mode": mode,
+                                                      "conversation_id": str(req.conversation_id)})
     logfire.info("approval answered by {user}: {decisions}", user=ctx.user, decisions=req.decisions)
     answer = {"decisions": req.decisions, "by": {"user": ctx.user, "role": ctx.role, "tenant": ctx.tenant}}
     return _run(ctx, req.conversation_id, mode, Command(resume=answer),
@@ -720,13 +734,15 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: ActingContext):
     if set(req.decisions) != expected:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"Answer every waiting action, and only those: {sorted(expected)}")
+    thread_id = item["requester"].thread_id(item["conversation_id"])
+    if passkeys.unsigned(ctx, thread_id, item["approval"], req.decisions):
+        raise HTTPException(status.HTTP_409_CONFLICT, SIGN_FIRST)
     # Answered once, by one person: whoever deletes the row first owns the answer.
     if not db.scoped_rows(ctx, "DELETE FROM approval_queue WHERE approval_id = %s RETURNING approval_id",
                           (str(approval_id),)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No approval with that id is waiting for you")
     # In the asker's name, with the ticket of whoever is here: it is good for exactly what they approve (ADR 0037).
     requester: SecurityContext = item["requester"].model_copy(update={"ticket": ctx.ticket})
-    thread_id = requester.thread_id(item["conversation_id"])
     reason = refresh.may_not_act(requester)
     # A kill switch drops what waits. A request that was just being sent can still arrive after it.
     if reason is None and (stop := killswitch.run_stop(requester, thread_id)):
