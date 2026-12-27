@@ -46,9 +46,12 @@ One Vault identity per tool server (the plan's "Vault database roles per tool"):
                                                              zta_web_search: count one search, nothing else)
     researcher  AppRole zta-researcher                       database/creds/zta-researcher (member of zta_researcher:
                                                              read kill switches, append audit rows), the audit key
+    tokens      AppRole zta-tokens                           database/creds/zta-tokens (member of zta_tokens: read
+                                                             accounts, sign-ins and kill switches, add approvals,
+                                                             make the signed notes)
 
-Every database login here but the API's, the email server's and the migration's works only for the person in the API's
-signed note, which comes with the request (seed/020, 023).
+Every database login here but the API's, the token service's, the email server's and the migration's works only for the
+person in the token service's signed note, which comes with the request (seed/020, 023, 025).
 
 Each AppRole login returns a token for that identity only (one hour, renewed by logging in again). The
 AppRole secret ids are each identity's "secret zero" (VAULT_SECRET_ID_<IDENTITY>). In dev they are fixed values
@@ -67,6 +70,7 @@ import logfire
 from psycopg.conninfo import make_conninfo
 
 from services import config
+from services.log_privacy import key_file
 
 
 class SecretsUnavailable(RuntimeError):
@@ -93,11 +97,17 @@ _tokens: dict[str, _Lease] = {}
 _lock = threading.Lock()
 
 # login -> the database secrets role it reads (None: no database login). "runtime" is the process's own login:
-# the API's (zta-runtime) or, in a process of its own, the gateway's or the researcher's (VAULT_IDENTITY).
+# the API's (zta-runtime) or, in a process of its own, the gateway's, the researcher's or the token service's
+# (VAULT_IDENTITY).
 DB_ROLES = {"api": None, "kb-search": "zta-kb-search", "tickets": "zta-tickets", "email": "zta-email",
             "ingest": "zta-ingest", "sandbox": None, "gateway": "zta-gateway", "migrate": "zta-migrate",
-            "web": "zta-web", "researcher": "zta-researcher"}
-APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher")
+            "web": "zta-web", "researcher": "zta-researcher", "tokens": "zta-tokens"}
+APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher",
+                      "tokens")
+# The logins that have a password of their own without Vault. The others are then the runtime login (fault F10). For the
+# second kind nobody chooses one: made_password() makes it up, and services/db.py gives it to the role.
+STATIC_URLS = {"ingest": "INGEST_DATABASE_URL"}
+MADE_UP = {"tokens": "zta_tokens"}
 
 
 def _secret_id(identity: str) -> str:
@@ -164,21 +174,28 @@ def _with_login(url: str, creds: dict) -> str:
     return make_conninfo(url, user=creds["username"], password=creds["password"])
 
 
+def made_password(role: str) -> str:
+    """The password of a role in MADE_UP: random, made at its first use and kept on this machine only (.keys/)."""
+    return key_file(config.REPO_ROOT / ".keys" / f"{role}.key").hex()
+
+
 def database_url(login: str) -> str:
-    """The connection string of one database login: "runtime" (the API), "kb-search", "tickets", "ingest".
-    Without Vault the tool servers share the runtime role (F10 mode) and ingest uses its static role."""
+    """The connection string of one database login: "runtime" (the API), "kb-search", "tickets", "ingest", "tokens".
+    Without Vault the tool servers share the runtime role (F10 mode); ingest and tokens use their own roles."""
     if login == "runtime":
         return app_database_url()
     if login not in DB_ROLES or DB_ROLES[login] is None:
         raise SecretsUnavailable(f"{login} has no database login")
     if not vault_enabled():
-        return config.INGEST_DATABASE_URL if login == "ingest" else config.APP_DATABASE_URL
+        if role := MADE_UP.get(login):
+            return _with_login(config.APP_DATABASE_URL, {"username": role, "password": made_password(role)})
+        return getattr(config, STATIC_URLS.get(login, "APP_DATABASE_URL"))
     return _with_login(config.APP_DATABASE_URL, _lease(f"database/creds/{DB_ROLES[login]}", login))
 
 
 def app_database_url() -> str:
     """The runtime role's connection string (every request's queries): the API's login, or in a process of its own
-    the gateway's or the researcher's."""
+    the gateway's, the researcher's or the token service's."""
     if not vault_enabled():
         return config.APP_DATABASE_URL
     if config.VAULT_IDENTITY != "api":

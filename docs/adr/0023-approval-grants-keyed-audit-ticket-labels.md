@@ -1,6 +1,7 @@
 # ADR 0023: Approvals bound to the exact call, a keyed audit chain that fails closed, every ticket labelled
 
-Status: accepted (2026-12-21, security review findings 4-7)
+Status: accepted (2026-12-21, security review findings 4-7). Since 2026-12-26 only the token service can write an
+approval: [ADR 0037](0037-token-service.md).
 
 ## Context
 

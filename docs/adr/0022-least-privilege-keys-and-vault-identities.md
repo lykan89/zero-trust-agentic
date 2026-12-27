@@ -1,6 +1,7 @@
 # ADR 0022: Only the API signs, every Vault identity has its own secret, migrations run apart
 
-Status: accepted (2026-12-21, security review findings 1-3)
+Status: accepted (2026-12-21, security review findings 1-3). Since 2026-12-26 the key is the token service's, no longer
+the API's: [ADR 0037](0037-token-service.md).
 
 ## Context
 

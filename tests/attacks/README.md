@@ -83,6 +83,16 @@ on and fail with it off.
 - test_second_outside_review.py: B-138 to B-141, the outside review of 2026-12-25 and the AI review of its fixes. No email
   with a link to another site, however it is written; a program that gets around the sandbox's output limit is stopped before
   it fills our memory.
+- test_labels_before_model.py: B-143 and B-144, ADR 0032. Confidential text goes only to a model that may have it, for every
+  model call of the agent; without one the run ends and says why.
+- test_database_owner.py: B-145 to B-147 and B-160, ADR 0033. The database works without a superuser, and no login that
+  serves requests owns a table or can become the owner.
+- test_safer_uploads.py: B-150 to B-154, ADR 0035. No scan, no document; hidden text goes or the file is refused; a
+  company can store only so much.
+- test_one_approval_one_action.py: B-155 to B-158, ADR 0036. An approval works once, also for a web search, a program and
+  after a crash.
+- test_token_service.py: B-159, ADR 0037. Nobody signed in: no token, no signed note and no approval, whatever the API says.
+  A team lead's late answer opens that one action. The same checks run against the service as a process of its own.
 - test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
   errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
   in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.

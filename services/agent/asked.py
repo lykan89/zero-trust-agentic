@@ -46,7 +46,8 @@ _NO = re.compile(r"\b(?:not|never|without|except|avoid|stop|no need|instead of|r
                  r"(?:do|should|must|ca|wo)n['\u2019]?t)\b")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|[\n;]+")
 _ADDRESS = r"[\w.%+-]+@[\w.-]*\w"
-# What Unicode says to leave out when a font can't draw it, besides the control (Cc) and format (Cf) characters.
+# Unicode's other invisible characters ("default ignorable"): nobody sees them in any font. seen() drops the control
+# (Cc) and format (Cf) ones by their category.
 _UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8"
                      "\U000e0000-\U000e0fff]")
 _SHOWN_AS = {**{wide: wide - 0xfee0 for wide in range(0xff01, 0xff5f)},   # as a Chinese keyboard writes ! to ~

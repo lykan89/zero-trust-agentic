@@ -69,6 +69,7 @@ secrets:
     migrate: change-me-migrate
     web: change-me-web
     researcher: change-me-researcher
+    tokens: change-me-tokens
   jwtPrivateKeyPem: ""
   jwtPublicKeyPem: ""
   realmJson: "{}"

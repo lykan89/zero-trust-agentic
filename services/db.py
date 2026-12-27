@@ -42,10 +42,10 @@ MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql
               "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql",
               "019_web_research.sql", "020_scope_proof.sql", "021_upload_again.sql",
               "022_owner_without_superuser.sql", "023_every_login_one_company.sql",
-              "024_one_approval_per_call.sql"]
-# Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
+              "024_one_approval_per_call.sql", "025_token_service.sql"]
+# Roles that log in themselves without Vault. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
-STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)
+STATIC_LOGINS = ("zta_app", "zta_ingest", "zta_tokens")  # 003 runs with the indexer (services/kb/index.py)
 
 
 def _digest(name: str) -> str:
@@ -63,6 +63,11 @@ def migrate() -> None:
         login = "NOLOGIN" if secrets.vault_enabled() else "LOGIN"
         for role in STATIC_LOGINS:
             conn.execute(f"ALTER ROLE {role} {login}")   # nosemgrep: sql-from-text (names can't be %s; both are ours)
+        if not secrets.vault_enabled():
+            for role in secrets.MADE_UP.values():
+                # nosemgrep: sql-from-text (psycopg quotes both, and %s doesn't work here)
+                conn.execute(psycopg.sql.SQL("ALTER ROLE {} PASSWORD {}").format(
+                    psycopg.sql.Identifier(role), secrets.made_password(role)))
         for name in MIGRATIONS:
             conn.execute("INSERT INTO schema_migrations (name, sha256) VALUES (%s, %s) ON CONFLICT (name) DO UPDATE "
                          "SET sha256 = EXCLUDED.sha256, applied_at = now()", (name, _digest(name)))
@@ -70,12 +75,13 @@ def migrate() -> None:
     checkpoint.setup()
 
 
-def check_runtime_logins() -> None:
+def check_runtime_logins(*logins: str) -> None:
     """Row-level security keeps the companies apart, and it does not hold for a superuser, for BYPASSRLS, or for whoever
-    owns the tables. So the API does not start with such a login (APP_DATABASE_URL set to the owner's, say). The logins
-    that Vault makes are members of group roles, which every migration checks in the same way (seed/022)."""
-    settings = {"runtime": "APP_DATABASE_URL"} | ({} if secrets.vault_enabled() else {"ingest": "INGEST_DATABASE_URL"})
-    for login, setting in settings.items():
+    owns the tables. So neither the API nor the token service (which names its login) starts with such a login
+    (APP_DATABASE_URL set to the owner's, say). The logins that Vault makes are members of group roles, which every
+    migration checks in the same way (seed/022, 025)."""
+    for login in logins or ("runtime", *(() if secrets.vault_enabled() else (*secrets.STATIC_URLS, *secrets.MADE_UP))):
+        setting = secrets.STATIC_URLS.get(login, "APP_DATABASE_URL")
         with runtime_connection(login) as conn:
             name, bypasses, owns = conn.execute(
                 "SELECT current_user, EXISTS (SELECT FROM pg_roles WHERE (rolsuper OR rolbypassrls) "
@@ -130,7 +136,7 @@ def wait_for_schema(timeout: float) -> None:
 
 class Scope(Protocol):
     """Who is asking: a SecurityContext (services/auth/models.py) has these fields. Outside the API's own login it also
-    has scope_proof, the API's signed word for these three (Proven below, ToolCaller in the tool servers)."""
+    has scope_proof, Postgres's signed word for these three (Proven below, ToolCaller in the tool servers)."""
     tenant: str
     role: str
     user: str
@@ -166,8 +172,8 @@ _pool_lock = threading.Lock()
 
 def _pool(login: str) -> ConnectionPool:
     """One pool per database login ("runtime" for the API; "kb-search", "tickets", "ingest" for the tool servers
-    and the ingest pipeline). conninfo is asked for each new connection, so a new Vault login is used once the old
-    lease is near its end; max_lifetime retires connections before their login expires."""
+    and the ingest pipeline; "tokens" for the token service). conninfo is asked for each new connection, so a new Vault
+    login is used once the old lease is near its end; max_lifetime retires connections before their login expires."""
     with _pool_lock:
         if login not in _pools:
             pool = ConnectionPool(conninfo=lambda: secrets.database_url(login), connection_class=_Connection,
@@ -208,9 +214,9 @@ def scoped_connection(scope: Scope, login: str = "runtime") -> Iterator[psycopg.
 
 def scope_proof(scope: Scope, server: str, seconds: int) -> str:
     """Postgres's signed note that `scope` is who `server` works for, for this many seconds: a tool server, "gateway",
-    "ingest" or an agent, "web-researcher" (seed/020_scope_proof.sql, 023). Only the API's login may ask for one: call
-    it for a person whose sign-in was checked."""
-    with runtime_connection() as conn:
+    "ingest" or an agent, "web-researcher" (seed/020_scope_proof.sql, 023). Only the token service's login may ask for
+    one (seed/025), for a person whose run ticket it has checked."""
+    with runtime_connection("tokens") as conn:
         return conn.execute("SELECT scope_proof(%s, %s, %s, %s, %s)",
                             (scope.tenant, scope.role, scope.user, server, seconds)).fetchone()[0]
 

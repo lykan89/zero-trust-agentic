@@ -50,7 +50,8 @@ OnOff = Literal["on", "off"]
 URL_FIELDS = ("OPENAI_BASE_URL", "MODEL_GATEWAY_URL", "EVAL_JUDGE_BASE_URL", "OPA_URL", "API_URL", "MAILPIT_URL",
               "EMBEDDING_BASE_URL", "KEYCLOAK_URL", "KEYCLOAK_PUBLIC_URL", "KEYCLOAK_REDIRECT_URI", "TOOL_GATEWAY_URL",
               "AGENT_CLIENT_ID", "VAULT_ADDR", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_EMAIL_URL",
-              "MCP_CODE_RUNNER_URL", "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "FIRECRAWL_URL", "TRUSTED_MODEL_BASE_URL")
+              "MCP_CODE_RUNNER_URL", "MCP_WEB_URL", "A2A_WEB_RESEARCHER_URL", "FIRECRAWL_URL", "TRUSTED_MODEL_BASE_URL",
+              "TOKEN_SERVICE_URL")
 LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVIDER", "CHECKPOINTER",
                     "KB_RERANK", "TRACE_CONTENT", "SEMANTIC_CACHE", "INTEGRITY_MODE", "LOGFIRE_CONSOLE",
                     "MODEL_FALLBACK_PROVIDER", "GUARDRAIL_PROVIDER", "SANDBOX_BACKEND", "VAULT_IDENTITY", "AUDIT_KEY",
@@ -186,13 +187,17 @@ class Settings(BaseSettings):
     KEYCLOAK_CLIENT_SECRET: str = ""   # dev realm: zta-web-dev-secret (keycloak/realm-zta.json)
     # Where Keycloak sends the browser back with the code: the chat page. Must match the client's redirect URIs.
     KEYCLOAK_REDIRECT_URI: str = "http://localhost:8501/"
-    # The API's own Ed25519 key signs only what it issues itself now: tool tokens (iteration 5) and A2A
-    # delegation tokens (iteration 8), with issuer JWT_ISSUER; public key at GET /.well-known/jwks.json.
+    # The app's own Ed25519 key signs run tickets, tool tokens and A2A delegation tokens, with issuer JWT_ISSUER;
+    # public key at GET /.well-known/jwks.json. Only the token service needs it (ADR 0037).
     # Empty JWT_PRIVATE_KEY_PATH: .keys/jwt-ed25519.pem in the repo root, created on first start.
     JWT_PRIVATE_KEY_PATH: str = str(REPO_ROOT / ".keys" / "jwt-ed25519.pem")
     # Set in processes that only VERIFY those tokens (the tool gateway and the MCP servers when they run on their
-    # own): a PEM file with the public key alone. Such a process never reads the private key and cannot sign.
+    # own, and the API when the token service does): a PEM file with the public key alone. Such a process never reads
+    # the private key and cannot sign.
     JWT_PUBLIC_KEY_PATH: str = ""
+    # The token service (services/token_service/). Empty: inside the API's process, which then holds the key too. On its
+    # own: uvicorn services.token_service.main:app --port 8516, and here http://localhost:8516.
+    TOKEN_SERVICE_URL: str = ""
     JWT_ISSUER: str = Field("zta-auth", min_length=1)
     JWT_AUDIENCE: str = Field("zta-api", min_length=1)   # the audience Keycloak's access tokens must name
     # A sign-in lasts at most this long on the API's side, whatever Keycloak says (its own limit is 12 hours too,
@@ -245,8 +250,8 @@ class Settings(BaseSettings):
     DB_OWNER_ROLE: str = Field("app", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     # Whose Vault identity this process uses for its own database login and the audit key: "api" (VAULT_TOKEN),
     # "gateway" or "researcher" (AppRoles zta-gateway and zta-researcher: read the kill switches and append to the
-    # audit log, nothing else). Set it where the tool gateway or web-researcher runs as its own process.
-    VAULT_IDENTITY: Literal["api", "gateway", "researcher"] = "api"
+    # audit log, nothing else) or "tokens" (the token service). Set it where one of these runs as its own process.
+    VAULT_IDENTITY: Literal["api", "gateway", "researcher", "tokens"] = "api"
     # With Vault on, the API holds no owner login: `python -m services.migrate` (its own Vault identity, AppRole
     # zta-migrate) brings the database up to date, and the API waits up to this long at startup for it to finish.
     MIGRATION_WAIT_SECONDS: int = Field(300, ge=0, le=3600)
@@ -501,6 +506,7 @@ KEYCLOAK_CLIENT_SECRET: str = settings.KEYCLOAK_CLIENT_SECRET
 KEYCLOAK_REDIRECT_URI: str = settings.KEYCLOAK_REDIRECT_URI
 JWT_PRIVATE_KEY_PATH: str = settings.JWT_PRIVATE_KEY_PATH
 JWT_PUBLIC_KEY_PATH: str = settings.JWT_PUBLIC_KEY_PATH
+TOKEN_SERVICE_URL: str = settings.TOKEN_SERVICE_URL
 JWT_ISSUER: str = settings.JWT_ISSUER
 JWT_AUDIENCE: str = settings.JWT_AUDIENCE
 REFRESH_SESSION_MAX_HOURS: int = settings.REFRESH_SESSION_MAX_HOURS

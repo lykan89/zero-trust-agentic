@@ -1,6 +1,6 @@
 """Web research in the cloud files (deploy/chart, infra/session; ADR 0026), read from the rendered chart. Nothing here
 runs on AWS. What must hold: off by default, one pod may reach Firecrawl, only that pod gets its key, and the
-researcher's container holds none of the API's powers."""
+researcher's container holds none of the API's powers. Also who may ask the token service (ADR 0037)."""
 import re
 
 import pytest
@@ -83,16 +83,22 @@ def test_the_researcher_holds_none_of_the_apis_powers(chart, request):
     secret_of = {v["name"]: v["secret"]["secretName"] for v in _pods(docs)["api"]["volumes"] if "secret" in v}
     mounted = {c["name"]: {secret_of[m["name"]] for m in c["volumeMounts"] if m["name"] in secret_of}
                for c in (researcher, api)}
-    assert mounted == {"researcher": {"zta-jwt-public"}, "api": {"zta-jwt"}}
+    assert mounted == {"researcher": {"zta-jwt-public"}, "api": {"zta-jwt-public"}}
     assert not any(m["mountPath"].startswith("/data/uploads") for m in researcher["volumeMounts"])
     assert "VAULT_SECRET_ID_RESEARCHER" not in _env(api)
+
+
+def test_only_the_api_pod_reaches_the_token_service(on):
+    assert {a for a, b in _flows(on) if b == "token-service"} == {"api"}
+    assert {b for a, b in _flows(on) if a == "token-service"} == {"postgres", "vault", "opa", "keycloak"}
+    assert "token-service" not in _egress_names(on)   # nothing outside the cluster
 
 
 def test_every_vault_identity_has_its_own_secret_id_everywhere():
     """vault/init.sh, the chart and Terraform name the same identities: a missing one would log in with its dev value."""
     init = re.search(r"^for name in ([a-z -]+); do$", (ROOT / "vault/init.sh").read_text(encoding="utf-8"), re.M)
     identities = set(init.group(1).split())
-    assert {"web", "researcher"} <= identities
+    assert {"web", "researcher", "tokens"} <= identities
     job = next(d for d in _rendered_chart() if d["metadata"]["name"].startswith("vault-init-"))
     env = {e["name"] for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert {f"SECRET_ID_{i.upper().replace('-', '_')}" for i in identities} <= env

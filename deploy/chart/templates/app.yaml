@@ -1,8 +1,7 @@
 # The app: all from the one signed image, one pod per component (services/). The researcher agent runs as a second
 # container in the API pod, because its signed agent card (manifests/agent-cards) names http://127.0.0.1:8520.
-# Keys: only the API container mounts the token-signing private key ("jwt"); the researcher, the gateway and the MCP
-# servers mount the public key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets
-# only its own Vault secret id. The API's Vault token cannot read the owner login: migrations run in their own Job
+# Keys: only the token service mounts the token-signing private key ("jwt", ADR 0037); every other pod mounts the public
+# key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets only its own Vault secret id. The API's Vault token cannot read the owner login: migrations run in their own Job
 # (migrate.yaml).
 # Web research (webResearch.enabled, off by default; ADR 0026): mcp-web is the only pod with the Firecrawl key and the
 # only one that may reach Firecrawl (networkpolicies.yaml). Switched off, the pod does not exist.
@@ -12,9 +11,9 @@
         "secretEnv" (dict "VAULT_SECRET_ID_WEB" "vault-secret-id-web") }}
 {{- $comps := list
   (dict "name" "api" "port" 8500 "sa" "zta-api" "cmd" "uvicorn services.api.main:app --host 0.0.0.0 --port 8500"
-        "mem" "2304Mi" "lim" "4Gi" "cpu" "300m" "jwt" true "modelKey" true "uploads" true
+        "mem" "2304Mi" "lim" "4Gi" "cpu" "300m" "jwtPublic" true "modelKey" true "uploads" true
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
-                    "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
+                    "TOKEN_SERVICE_URL" "http://token-service:8516"
                     "A2A_WEB_RESEARCHER_URL" "http://127.0.0.1:8520/a2a" "WEB_RESEARCH" (ternary "on" "off" $webOn)
                     "SMTP_HOST" "mailpit" "UPLOAD_DIR" "/data/uploads" "INJECTION_MODEL" "on"
                     "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
@@ -24,6 +23,12 @@
         "cmd" "streamlit run services/ui/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false"
         "mem" "256Mi" "lim" "768Mi" "cpu" "100m"
         "env" (dict "API_URL" "http://api:8500" "MAILPIT_URL" "") "secretEnv" (dict))
+  (dict "name" "token-service" "port" 8516 "sa" "zta-token-service"
+        "cmd" "uvicorn services.token_service.main:app --host 0.0.0.0 --port 8516"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true
+        "env" (dict "API_URL" "http://localhost:8500" "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
+                    "VAULT_IDENTITY" "tokens")
+        "secretEnv" (dict "VAULT_SECRET_ID_TOKENS" "vault-secret-id-tokens"))
   (dict "name" "gateway" "port" 8510 "sa" "zta-gateway" "cmd" "uvicorn services.gateway.main:app --host 0.0.0.0 --port 8510"
         "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwtPublic" true
         "env" (dict "MCP_KB_SEARCH_URL" "http://mcp-kb-search:8511/mcp" "MCP_TICKETS_URL" "http://mcp-tickets:8512/mcp"
@@ -50,7 +55,8 @@
 {{- /* The API pod's second container: its own environment, nothing of the API's. */}}
 {{- $researcher := dict "name" "researcher" "cmd" "uvicorn services.a2a.researcher:app --host 127.0.0.1 --port 8520"
         "mem" "512Mi" "lim" "1Gi" "cpu" "50m" "jwtPublic" true "modelKey" true
-        "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp" "VAULT_IDENTITY" "researcher")
+        "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
+                    "TOKEN_SERVICE_URL" "http://token-service:8516" "VAULT_IDENTITY" "researcher")
         "secretEnv" (dict "VAULT_SECRET_ID_RESEARCHER" "vault-secret-id-researcher") }}
 {{- $modelEnv := dict "MODEL_PROVIDER" .Values.model.provider "OPENAI_BASE_URL" .Values.model.baseUrl "OPENAI_MODEL" .Values.model.name
      "OPENAI_CLEARED_FOR" .Values.model.clearedFor
@@ -184,7 +190,7 @@ spec:
         - name: jwt
           secret: {secretName: zta-jwt, defaultMode: 0440}
         {{- end }}
-        {{- if or $c.jwtPublic (eq $c.name "api") }}
+        {{- if $c.jwtPublic }}
         - name: jwt-public
           secret: {secretName: zta-jwt-public, defaultMode: 0444}
         {{- end }}

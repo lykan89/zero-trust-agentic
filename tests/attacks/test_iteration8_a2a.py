@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from services import approval_grants, audit, config, integrity, killswitch
 from services.a2a import cards, client, researcher
-from services.auth import agent_tokens, tokens, tool_tokens
+from services.auth import agent_tokens, tickets, tokens, tool_tokens
 from services.gateway.client import ToolCallFailed
 from tests.attacks.test_iteration5_gateway import _error, _lift_all, _post
 from tests.helpers import bearer, security_context
@@ -154,7 +154,7 @@ def test_a_delegation_token_is_useless_anywhere_else(api):
 
 
 def test_the_researcher_may_only_use_web_search():
-    researcher_ctx = ALICE.model_copy(update={"agent_id": "web-researcher"})
+    researcher_ctx = tickets.with_ticket(ALICE.model_copy(update={"agent_id": "web-researcher"}))
     with pytest.raises(tool_tokens.ExchangeRefused, match="agent web-researcher may not use ticket_read"):
         tool_tokens.exchange_for(researcher_ctx, "ticket_read")
     # A tool token forged past the exchange (right key, wrong agent) is refused by the gateway's policy.
@@ -169,7 +169,7 @@ def test_the_researcher_may_only_use_web_search():
 
 
 def test_the_researcher_cannot_delegate_further():
-    researcher_ctx = ALICE.model_copy(update={"agent_id": "web-researcher"})
+    researcher_ctx = tickets.with_ticket(ALICE.model_copy(update={"agent_id": "web-researcher"}))
     with pytest.raises(agent_tokens.DelegationRefused, match="may not delegate"):
         agent_tokens.mint(researcher_ctx, "web-researcher", "web_research", args_sha256="0" * 64)
 
@@ -182,7 +182,7 @@ def test_the_kill_switch_on_the_person_stops_the_researcher(web):
         killswitch.press(omar, scope="user", user="liam", reason="test: a2a")
         r = _researcher(delegated)
         assert r.status_code == 403 and "kill switch" in r.json()["error"]["message"]
-        with pytest.raises(agent_tokens.DelegationRefused):
+        with pytest.raises(tickets.ExchangeRefused, match="kill switch"):
             _delegation(liam)
         assert web.requests == []
     finally:
@@ -231,6 +231,26 @@ def test_a_source_list_with_a_bad_entry_and_a_citation_without_a_source_are_cut(
 
 
 # ------------------------------------------------------------------ the support assistant as an A2A server
+
+def test_another_program_hears_why_it_was_refused_in_its_own_protocol(api, token, monkeypatch):
+    from services.token_service import client as token_service
+    omar, liam = security_context("omar", "quickcart", "admin"), token("liam")
+    ask = lambda: api.post("/a2a", json=_message("hi"), headers=bearer(liam) | {"A2A-Version": "1.0"})  # noqa: E731
+    with monkeypatch.context() as down:
+        def no_answer(_token):
+            raise tickets.ExchangeRefused("temporarily_unavailable", token_service.UNAVAILABLE)
+        down.setattr(token_service, "ticket", no_answer)
+        r = ask()
+        assert r.status_code == 503 and "cannot be reached" in r.json()["error"]["message"]
+    try:
+        killswitch.press(omar, scope="user", user="liam", reason="test: a2a from outside")
+        time.sleep(1.1)
+        liam = token("liam")   # signing in still works
+        r = ask()
+        assert r.status_code == 423 and "kill switch" in r.json()["error"]["message"]
+    finally:
+        _lift_all(omar)
+
 
 def test_the_support_assistant_answers_a2a_send_message(api, token):
     headers = bearer(token("alice")) | {"A2A-Version": "1.0"}

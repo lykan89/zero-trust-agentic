@@ -28,8 +28,9 @@ import httpx
 import logfire
 
 from services import approval_grants, audit, config, integrity, log_privacy
-from services.auth import agent_tokens
+from services.auth.tickets import ExchangeRefused
 from services.gateway.client import ToolCallFailed
+from services.token_service import client as token_service
 from services.web import sources
 
 from . import cards
@@ -152,12 +153,12 @@ def delegate(ctx, agent: str, skill: str, text: str, approval: str = "") -> dict
         detail["card"] = cards.digest(card)[:16]
         check_card(agent, skill, card)
         digest = approval_grants.args_digest("research", {"question": text})
-        token, claims = agent_tokens.mint(ctx, agent, skill, args_sha256=digest, approval=approval)
-    except (cards.CardRefused, agent_tokens.DelegationRefused, httpx.HTTPError, ValueError) as exc:
+        token, token_id = token_service.agent_token(ctx, agent, skill, args_sha256=digest, approval=approval)
+    except (cards.CardRefused, ExchangeRefused, httpx.HTTPError, ValueError) as exc:
         reason = str(exc) or type(exc).__name__
         audit.record(ctx, "a2a.refused", detail | {"reason": reason[:300]}, required=False)
         logfire.warn("a2a: not delegating to {agent}: {reason}", agent=agent, reason=log_privacy.safe_error(exc), user=ctx.user)
-        raise ToolCallFailed(f"Not delegated to {agent}: {reason}.") from exc
+        raise ToolCallFailed(f"Not delegated to {agent}: {reason.rstrip('.')}.") from exc
     body = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "SendMessage",
             "params": {"message": {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}}}
     try:
@@ -172,7 +173,7 @@ def delegate(ctx, agent: str, skill: str, text: str, approval: str = "") -> dict
         logfire.warn("a2a: no answer from {agent}: {error}", agent=agent, error=type(exc).__name__, user=ctx.user)
         audit.record(ctx, "a2a.refused", detail | {"reason": f"no usable answer ({type(exc).__name__})"}, required=False)
         raise ToolCallFailed(FAILED) from exc
-    audit.record(ctx, "a2a.delegated", detail | {"task": task_id, "token": claims["jti"], "approval": approval,
+    audit.record(ctx, "a2a.delegated", detail | {"task": task_id, "token": token_id, "approval": approval,
                                                  "hosts": [s["address"].split("/")[0] for s in listed],
                                                  "dropped": dropped})
     return {"text": answer, "sources": listed, "dropped": dropped, "task": task_id}

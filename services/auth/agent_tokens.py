@@ -16,8 +16,9 @@ exchanges it (the same idea as RFC 8693, done in-process) for a token that only 
     exp         120 seconds
 
 Who may delegate to whom is a table in OPA data (delegations): the support assistant to web-researcher, and
-web-researcher to nobody, so a chain cannot grow. Signed with the API's own Ed25519 key, like tool tokens. The one
-thing web-researcher can do with it is swap it for a web_search tool token (tool_tokens.exchange_http).
+web-researcher to nobody, so a chain cannot grow. Made by the token service for the person of a run ticket (ADR 0037)
+and signed with its Ed25519 key, like tool tokens; the API asks through services/token_service/client.py. The one thing
+web-researcher can do with it is swap it for a web_search tool token (tool_tokens.exchange_http).
 """
 from __future__ import annotations
 
@@ -27,16 +28,16 @@ from typing import Any
 
 import jwt
 
-from services import config, db, killswitch, policy
-from services.auth import tokens
+from services import config, db, policy
+from services.auth import tickets, tokens
 
 AUDIENCE_PREFIX = "zta-agents"
 TTL_SECONDS = 120
 PROOF_SECONDS = 300   # longer than the token: the agent's last audit row comes after a search and its model's answer
 
 
-class DelegationRefused(Exception):
-    """No token: this agent may not delegate this skill to that agent, or the person's token is revoked."""
+class DelegationRefused(tickets.ExchangeRefused):
+    """No token: this agent may not hand anything to that agent."""
 
 
 class InvalidAgentToken(Exception):
@@ -47,19 +48,16 @@ def audience(agent: str) -> str:
     return f"{AUDIENCE_PREFIX}/{agent}"
 
 
-def mint(ctx, agent: str, skill: str, *, args_sha256: str, approval: str = "") -> tuple[str, dict[str, Any]]:
-    """A delegation token for `agent` to do `skill` for the person in ctx, with exactly these arguments."""
-    if agent not in policy.delegations(ctx.agent_id):
-        raise DelegationRefused(f"{ctx.agent_id} may not delegate to {agent}")
-    revoked = killswitch.token_revoked(ctx, token_id=ctx.token_id, issued_at=getattr(ctx, "issued_at", None))
-    if revoked or killswitch.blocking(ctx):
-        raise DelegationRefused("the person's access token was revoked by the kill switch")
+def mint(asked, agent: str, skill: str, *, args_sha256: str, approval: str = "") -> tuple[str, dict[str, Any]]:
+    """A delegation token for `agent` to do `skill` for the person of asked.ticket, with exactly these arguments."""
+    person = tickets.owner(asked)
+    if agent not in policy.delegations(person.agent_id):
+        raise DelegationRefused("access_denied", f"{person.agent_id} may not delegate to {agent}")
     now = int(time.time())
-    issued = getattr(ctx, "issued_at", None)
-    claims = {"iss": config.JWT_ISSUER, "aud": audience(agent), "sub": ctx.user, "tenant": ctx.tenant,
-              "role": ctx.role, "scope": f"skill:{skill}", "act": {"sub": ctx.agent_id},
-              "args": args_sha256, "approval": approval, "scope_proof": db.scope_proof(ctx, agent, PROOF_SECONDS),
-              "parent_jti": str(ctx.token_id), "parent_iat": int(issued.timestamp()) if issued else now,
+    claims = {"iss": config.JWT_ISSUER, "aud": audience(agent), "sub": person.user, "tenant": person.tenant,
+              "role": person.role, "scope": f"skill:{skill}", "act": {"sub": person.agent_id},
+              "args": args_sha256, "approval": approval, "scope_proof": db.scope_proof(person, agent, PROOF_SECONDS),
+              "parent_jti": person.token_id, "parent_iat": int(person.issued_at) if person.issued_at else now,
               "iat": now, "nbf": now, "exp": now + TTL_SECONDS, "jti": str(uuid.uuid4())}
     token = jwt.encode(claims, tokens._private_key(), algorithm=tokens.ALGORITHM,
                        headers={"kid": tokens.key_id(), "typ": "at+jwt"})

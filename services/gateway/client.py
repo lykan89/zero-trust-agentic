@@ -3,8 +3,8 @@
     call_tool(ctx, "kb_search", {"query": "refunds"})  ->  {"text": ..., "artifact": ...}
 
 For every call it:
-1. exchanges the user's verified access token (ctx) for a tool token good for this one tool for one minute
-   (services/auth/tool_tokens.py, RFC 8693). The token also carries the digest of the call's arguments and, for an
+1. asks the token service, with the run ticket in ctx, for a tool token good for this one tool for one minute
+   (services/token_service/, RFC 8693). The token also carries the digest of the call's arguments and, for an
    approved call, its approval grant (services/approval_grants.py);
 2. sends one stateless MCP 2026-07-28 request: no initialize, no session; the protocol version, client
    capabilities and client info ride in the request's _meta, and the Mcp-Method / Mcp-Name headers repeat
@@ -28,7 +28,8 @@ import httpx
 from langgraph.config import get_config
 
 from services import approval_grants, config
-from services.auth import tool_tokens
+from services.auth.tickets import ExchangeRefused
+from services.token_service import client as token_service
 
 PROTOCOL_VERSION = "2026-07-28"
 CLIENT_INFO = {"name": "zta-support-assistant", "version": "5"}
@@ -110,9 +111,9 @@ def call_tool(ctx, name: str, arguments: dict[str, Any], approval: str | None = 
     (services/approval_grants.py), or no token is made."""
     grant = approved_grant(ctx, name, arguments, approval) if approval else None
     try:
-        token = tool_tokens.exchange_for(ctx, name, approval=grant,
+        token = token_service.tool_token(ctx, name, approval=grant,
                                          args_sha256=approval_grants.args_digest(name, arguments))
-    except tool_tokens.ExchangeRefused as exc:
+    except ExchangeRefused as exc:
         raise ToolCallFailed(f"Refused: {exc.description}") from exc
     return call_with_token(token, name, arguments)
 

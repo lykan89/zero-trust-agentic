@@ -1,6 +1,7 @@
 # ADR 0034: Every database login but the API's works for one company at a time
 
-Status: accepted (2026-12-26). Tested with Postgres 17 and Vault in local containers, not yet on AWS.
+Status: accepted (2026-12-26). Tested with Postgres 17 and Vault in local containers, not yet on AWS. The
+signed note comes from the token service now: [ADR 0037](0037-token-service.md).
 
 ## Context
 

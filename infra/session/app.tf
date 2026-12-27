@@ -1,6 +1,6 @@
 # The app itself: namespace, per-session secrets, AWS identities for the pods that call AWS, and the Helm
-# release of deploy/chart (all pods: ui, api + researcher, gateway, 4 MCP servers (5 with web research), Postgres, Redis, OPA, Vault,
-# Keycloak, Portkey, Mailpit).
+# release of deploy/chart (all pods: ui, api + researcher, token service, gateway, 4 MCP servers (5 with web research),
+# Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit).
 #
 # Secrets: every password, token and key below is random and made fresh for each session. They sit in this
 # stack's state (encrypted S3 bucket, gone at `down.sh`) and in Kubernetes Secrets (KMS-encrypted). The model
@@ -34,14 +34,15 @@ resource "random_password" "app" {
 # One independent AppRole secret id per Vault identity (vault/init.sh): knowing one says nothing about another, and
 # each container is given only its own (deploy/chart/templates/app.yaml, migrate.yaml).
 resource "random_password" "vault_secret_id" {
-  for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher"])
+  for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher",
+  "tokens"])
 
   length  = 32
   special = false
 }
 
-# The API's own Ed25519 key (tool tokens and A2A tokens). Only the API container gets the private key; the
-# researcher beside it, the gateway and the MCP servers get public_key_pem alone and cannot sign a token.
+# The app's own Ed25519 key (run tickets, tool tokens and A2A tokens). Only the token service gets the private key; the
+# API, the researcher, the gateway and the MCP servers get public_key_pem alone and cannot sign a token.
 resource "tls_private_key" "jwt" {
   algorithm = "ED25519"
 }

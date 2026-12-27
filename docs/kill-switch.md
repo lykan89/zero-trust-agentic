@@ -66,6 +66,7 @@ On AWS. Each part refuses when the one it needs is gone, so nothing gets around 
 
 ```bash
 kubectl -n zta scale deploy/gateway --replicas=0           # every tool: no search, tickets, email or code
+kubectl -n zta scale deploy/token-service --replicas=0     # whatever acts in a person's name: chat, tools, uploads, approvals
 kubectl -n zta scale deploy/mcp-email --replicas=0         # only email (also mcp-tickets, mcp-kb-search, mcp-code-runner, mcp-web)
 kubectl -n zta scale deploy/portkey --replicas=0           # the model: no answers, and nothing leaves for DeepSeek or Bedrock
 kubectl -n zta scale deploy/ui --replicas=0                # the site
