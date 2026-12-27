@@ -63,7 +63,8 @@ def create(ctx, *, thread_id: str, run_id: str, call_id: str, tool: str, args: d
 
 def record(person, *, thread_id: str, run_id: str, call_id: str, tool: str, args_sha256: str,
            approved_by: list[dict]) -> str | None:
-    """Writes the grant (the token service's login). Postgres checks the approvers and that the call has no other."""
+    """Writes the grant (the token service's login). Postgres checks the approvers and that the call has no other.
+    person: who asked, as in create. Who said the last yes stands in approved_by."""
     sql = ("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, run_id, call_id, tool, args_sha256, "
            "approved_by, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, "
            "clock_timestamp() + make_interval(secs => %s)) ON CONFLICT DO NOTHING RETURNING approval_id")

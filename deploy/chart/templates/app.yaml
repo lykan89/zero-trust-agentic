@@ -1,8 +1,8 @@
 # The app: all from the one signed image, one pod per component (services/). The researcher agent runs as a second
 # container in the API pod, because its signed agent card (manifests/agent-cards) names http://127.0.0.1:8520.
 # Keys: only the token service mounts the token-signing private key ("jwt", ADR 0037); every other pod mounts the public
-# key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets only its own Vault secret id. The API's Vault token cannot read the owner login: migrations run in their own Job
-# (migrate.yaml).
+# key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets only its own Vault secret id.
+# The API's Vault token cannot read the owner login: migrations run in their own Job (migrate.yaml).
 # The token service never calls API_URL: the agents' client ids start with it, so it is the same text as the API's.
 # Web research (webResearch.enabled, off by default; ADR 0026): mcp-web is the only pod with the Firecrawl key and the
 # only one that may reach Firecrawl (networkpolicies.yaml). Switched off, the pod does not exist.

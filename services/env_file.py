@@ -6,8 +6,10 @@ for them. A line that has a value stays as it is. It says names only, and needs 
 """
 from __future__ import annotations
 
+import os
 import re
 import secrets
+import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,12 +34,27 @@ def fill(text: bytes) -> tuple[bytes, list[str]]:
     return text, done
 
 
+def save(path: Path, text: bytes) -> None:
+    """All or nothing: a run that breaks off leaves the old file as it was. A new file is for its owner only."""
+    draft = path.with_name(path.name + ".new")
+    draft.unlink(missing_ok=True)
+    draft.touch(mode=0o600)
+    try:
+        draft.write_bytes(text)
+        if path.exists():
+            shutil.copymode(path, draft)
+        os.replace(draft, path)
+    except OSError:
+        draft.unlink(missing_ok=True)
+        raise
+
+
 def main() -> None:
     path = ROOT / ".env"
     new = not path.exists()
     text, done = fill((EXAMPLE if new else path).read_bytes())
     if new or done:
-        path.write_bytes(text)
+        save(path, text)
     print(f".env {'made from .env.example' if new else 'kept'}; "
           f"{'new random value for ' + ', '.join(done) if done else 'nothing was missing'}")
 

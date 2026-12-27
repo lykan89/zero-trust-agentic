@@ -66,6 +66,31 @@ def test_a_value_stays_and_an_empty_line_is_filled_in_its_place(here, capsys):
     assert re.match(rb"%s=[0-9a-f]{48}   # to do\nB=2\n" % name.encode(), (here / ".env").read_bytes())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such rights")
+def test_a_new_env_is_for_its_owner_only_and_an_old_one_keeps_its_rights(here):
+    env_file.main()
+    assert (here / ".env").stat().st_mode & 0o777 == 0o600
+    (here / ".env").write_bytes(b"A=1\n")
+    (here / ".env").chmod(0o640)
+    env_file.main()
+    assert b"A=1\n" in (here / ".env").read_bytes() and (here / ".env").stat().st_mode & 0o777 == 0o640
+
+
+def test_a_run_that_breaks_off_leaves_the_old_env_whole(here, monkeypatch):
+    # It holds the only copy of somebody's keys.
+    (here / ".env").write_bytes(b"OPENAI_API_KEY=mine\n")
+    real = type(here).write_bytes
+
+    def disk_full(path, text):
+        real(path, text[:5])
+        raise OSError("No space left on device")
+    monkeypatch.setattr(type(here), "write_bytes", disk_full)
+    with pytest.raises(OSError, match="space"):
+        env_file.main()
+    assert (here / ".env").read_bytes() == b"OPENAI_API_KEY=mine\n"
+    assert sorted(f.name for f in here.iterdir()) == [".env", ".env.example"]     # no half file with secrets either
+
+
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
 @pytest.mark.parametrize("given", ["", "made-up-here"], ids=["empty", "from .env"])
 def test_vault_opens_for_no_value_that_can_be_guessed(tmp_path, given):
