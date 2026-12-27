@@ -13,6 +13,7 @@ DOCX (python-docx, run by run):
 Markdown (UTF-8 only):
   html_comment  <!-- ... -->
   md_comment    Markdown text that no reader shows: [//]: # (...), or behind the ``` that begins a code block
+                (on the same line). The first goes from inside a code block too, where a reader would see it
   html_hidden   an HTML element that a browser doesn't show, or whose style isn't known to be harmless, with
                 everything inside it (hidden_html.py). When it is unclear where it ends, the file is refused
   html_tag      any other raw HTML tag (the tag goes, its text stays). A tag shown as code is text and stays

@@ -144,10 +144,14 @@ def test_page_offers_only_the_sections_from_the_api(monkeypatch):
     assert ("GET", "/documents/quarantine") not in calls          # not a reviewer: no queue
 
 
-def test_page_takes_no_file_over_the_policys_limit(monkeypatch):
+@pytest.mark.parametrize("max_bytes,said,taken", [
+    (20 * 1024 ** 2, "at most 20 MB", 20), (1024 ** 2 // 2, "at most 0.5 MB", 1),
+    (3 * 1024 ** 2 // 2, "at most 1.5 MB", 2)])
+def test_page_takes_no_file_over_the_policys_limit(monkeypatch, max_bytes, said, taken):
+    monkeypatch.setitem(OPTIONS, "max_bytes", max_bytes)
     at, _ = _page(monkeypatch, UPLOADER_ROUTES)
     [picker] = at.get("file_uploader")
-    assert picker.proto.max_upload_size_mb == 20
+    assert said in picker.proto.label and picker.proto.max_upload_size_mb == taken   # whole MB only; the API is exact
 
 
 def test_page_shows_searchable_held_and_removed(monkeypatch):

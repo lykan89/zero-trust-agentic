@@ -377,6 +377,13 @@ def test_an_html_file_named_md_is_refused_whatever_it_starts_with(start, page):
     assert caught.value.rule == "upload_kind"
 
 
+@pytest.mark.parametrize("page", ["<!doctype\nhtml>", "<!a><html>", "<?x><html>", "</b><html>", "<head>", "<body>"])
+def test_an_html_file_is_refused_when_it_begins_in_an_odd_way(page):
+    with pytest.raises(detect.Refused) as caught:   # B-229
+        detect.check("notes.md", f"\n{page}<b hidden>SECRET".encode())
+    assert caught.value.rule == "upload_kind"
+
+
 @pytest.mark.parametrize("filler", [" ", "\x01", "\u200b"], ids=repr)
 def test_a_long_start_is_read_in_no_time(filler):
     """This runs before anyone checked whether the person may upload (B-227)."""
@@ -389,6 +396,7 @@ def test_a_long_start_is_read_in_no_time(filler):
 def test_a_markdown_file_may_start_with_a_byte_order_mark():
     assert detect.check("notes.md", "\ufeff# Notes\n".encode()) == "markdown"
     assert detect.check("notes.md", b"<!-- draft -->\n# Notes\n") == "markdown"
+    assert detect.check("notes.md", b"<header>Notes</header>\n") == "markdown"   # often at the top of a README
 
 
 @pytest.mark.parametrize("text", [

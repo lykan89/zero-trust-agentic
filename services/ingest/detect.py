@@ -5,6 +5,9 @@ content and must agree with the file name's extension, so a renamed executable, 
 or a macro-enabled .docm called .docx is refused. The original file name is never used for storage (the
 document is stored under its UUID) and is cut to a plain title for display.
 
+This only tells what kind of file it is. A page behind a line of text passes as Markdown, and then the cleaner takes out
+what no reader would see, as it does for any Markdown file (hidden_html.py).
+
 No python-magic: libmagic is awkward on Windows, and three formats need three small checks.
 
 This runs before anyone checked whether the person may upload, so it unpacks next to nothing: the sizes a zip claims
@@ -18,6 +21,7 @@ import re
 import sys
 import unicodedata
 import zipfile
+from functools import cache
 
 MAX_FILE = 20 * 1024 * 1024        # the API reads no more than this; a test compares it with OPA's number
 MAX_UNPACKED = 200 * 1024 * 1024   # a zip whose parts claim more is refused
@@ -76,24 +80,31 @@ def sniff(data: bytes) -> str:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise Refused("upload_kind", "Markdown files must be UTF-8 text.") from exc
-    if _start_of(text).startswith(("<!doctype html", "<html", "<script", "<svg", "<?xml")):
+    if _PAGE.match(_start_of(text)):
         raise Refused("upload_kind", "HTML, SVG and XML files are not accepted.")
     return "markdown"
 
 
-# What a file may have in front of its first words: spaces, characters that nobody sees, and comments. "<!-->" is all of
-# a comment, and "--!>" ends one too. The wide and small forms of "<", "!", "-" and ">" count as well, because the
-# cleaner turns them into the plain ones before it reads the file (B-226). It is one pattern, and one that never goes
-# back ("++", "*+"), because a loop in Python took seconds for 20 MB of invisible characters (B-227).
-_INVISIBLE = "".join(c for c in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(c) in ("Cf", "Cc"))
-_LT, _BANG, _DASH, _GT = "[<\uff1c\ufe64]", "[!\uff01\ufe57\ufe15]", "[-\uff0d\ufe63]", "[>\uff1e\ufe65]"
-_COMMENT = rf"{_LT}{_BANG}{_DASH}{{2}}(?:{_DASH}?{_GT}|.*?(?:{_DASH}{{2}}{_BANG}?{_GT}|\Z))"
-_IN_FRONT = re.compile(rf"(?:[\s{re.escape(_INVISIBLE)}]++|{_COMMENT})*+", re.S)
+# "<!" is a doctype, or one of the odd comments that a browser drops, like "<?" and a closing tag that closes nothing
+# (B-229). No Markdown file begins with them: of 3,075 real ones none did.
+_PAGE = re.compile(r"<(?:[!?/]|(?:html|head|body|script|svg)\b)")
+
+
+@cache
+def _in_front() -> re.Pattern:
+    """What a file may have in front of its first words: spaces, characters that nobody sees, and comments. "<!-->" is
+    all of a comment, and "--!>" ends one too. The wide and small forms of "<", "!", "-" and ">" count as well, because
+    the cleaner turns them into the plain ones before it reads the file (B-226). It is one pattern, and one that never
+    goes back ("++", "*+"), because a loop in Python took seconds for 20 MB of invisible characters (B-227)."""
+    unseen = "".join(c for c in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(c) in ("Cf", "Cc"))
+    lt, bang, dash, gt = "[<\uff1c\ufe64]", "[!\uff01\ufe57\ufe15]", "[-\uff0d\ufe63]", "[>\uff1e\ufe65]"
+    comment = rf"{lt}{bang}{dash}{{2}}(?:{dash}?{gt}|.*?(?:{dash}{{2}}{bang}?{gt}|\Z))"
+    return re.compile(rf"(?:[\s{re.escape(unseen)}]++|{comment})*+", re.S)
 
 
 def _start_of(text: str) -> str:
     """The first words that a browser would act on: not a byte-order mark, spaces or a comment in front of them."""
-    at = _IN_FRONT.match(text).end()
+    at = _in_front().match(text).end()
     return unicodedata.normalize("NFKC", text[at:at + 64]).lower()
 
 

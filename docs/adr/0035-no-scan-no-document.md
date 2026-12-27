@@ -26,7 +26,9 @@ them (B-150 to B-154):
   store 500 documents and 200 MB (`upload_limits` in policy/data.json); OPA is asked before the file is read, and again
   inside the transaction that writes it, one upload of a company at a time (409, rule `upload_quota`).
 - **The file's name is checked like its text**, because it becomes the title of every piece: personal data in it is
-  masked, and a name that reads like an instruction to the assistant is replaced by "Untitled document".
+  masked, and a name that reads like an instruction to the assistant is replaced by "Untitled document". When a detector
+  is down the name stays, as the text's parts do ([ADR 0030](0030-detection-model-for-uploads.md)), and the finding
+  `title_unchecked` says so.
 
 ## Why
 
@@ -68,6 +70,8 @@ them (B-150 to B-154):
   mentions `<object>` without backticks, and took no text away as hidden.
 - Visible text goes too when its element has a style that isn't on the list, for example `position:absolute`, a fixed height or
   a dark background. The 6,500 Markdown files on our test machine have 20 different styles, and 14 of them are on it.
+- A Markdown comment (a link definition with no address) goes even from a code block, where a reader would see it: it is the
+  usual way to hide a line, and readers don't agree on where every code block begins.
 - **What it doesn't find:** text hidden by a style sheet outside the file, inside a closed `<details>`, in a picture's
   alternative text, in a link's address or title, or in a footnote that nothing refers to. Nor many elements inside each
   other that each make the text a little smaller or paler. The later screening for instructions still reads all of these.
