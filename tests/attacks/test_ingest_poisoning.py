@@ -184,8 +184,6 @@ def test_markdown_comments_hidden_html_and_pii(cleanup):
     assert result.findings["html_comment"] == 1 and result.findings["md_comment"] == 1
     assert result.findings["html_hidden"] == 2
     assert "support@foodcart.test" in body                     # the tenant's own address stays
-    if result.findings.get("pii_scan_unavailable"):
-        pytest.skip("Presidio is not installed: masking skipped (recorded as a finding)")
     assert "jane.doe@gmail.com" not in body and "<EMAIL_ADDRESS>" in body and "<PHONE_NUMBER>" in body
 
 
@@ -287,6 +285,7 @@ def test_a_part_the_model_could_not_check_is_counted(monkeypatch, cleanup):
     doc = pipeline.ingest(ALICE, "handbook.md", HANDBOOK + str(uuid.uuid4()).encode(), "shared")
     cleanup.append((ALICE, doc.doc_id))
     assert doc.chunks == 1 and doc.findings["injection_model_unavailable"] == 1
+    assert doc.findings["title_unchecked"] == 1   # B-223
 
 
 def test_a_text_too_long_to_check_is_refused(monkeypatch):

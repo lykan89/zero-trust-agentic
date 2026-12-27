@@ -197,7 +197,8 @@ path and OPA finds nothing.
   `GET /health` gets 503 and every tool is refused: the app fails closed. `GET /health` says whether
   it can reach OPA.
 - PII evidence uses Microsoft Presidio with spaCy's small English model, installed by
-  `requirements.txt`. Without it (or with `PII_SCAN=off`) the approval card just says it was not scanned.
+  `requirements.txt`. Without it (or with `PII_SCAN=off`) the approval card says it was not scanned, uploads are refused
+  and web research can't start.
 
 ## Ports
 
@@ -599,6 +600,9 @@ zero-width, bidi and tag characters), refuses more than 500,000 characters of te
 data, splits into chunks and scores each for injection;
 chunks over the tier's threshold are held for a manager (`GET /documents/quarantine`, then restore or
 discard). `GET /documents` lists, `DELETE /documents/{id}` removes. ADR 0012.
+
+An upload that can't be checked is not stored (ADR 0035): without the scan for personal data it is refused, and so is a
+Markdown file when it is unclear where its hidden HTML text ends. A company may store 500 documents and 200 MB.
 
 The score comes from word patterns and, with `INJECTION_MODEL=on`, from a small local model that also knows other wordings
 and languages (ADR 0030, with its measured hit rate and false alarms). It is always on in the cloud. On your PC:

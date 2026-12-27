@@ -6,3 +6,8 @@ backgroundColor = "#0F0F12"
 secondaryBackgroundColor = "#1C1C21"
 textColor = "#F3F3F3"
 linkColor = "#FFA64D"
+
+# In MB, for the form around the file too: the file itself may have 20 (policy/data.json, upload_limits). Without this
+# line it is 200, and anybody who opens the page can send that much, signed in or not.
+[server]
+maxUploadSize = 21

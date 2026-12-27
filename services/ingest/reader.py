@@ -41,7 +41,7 @@ class ReadRefused(Exception):
 
 
 def read(kind: str, data: bytes, max_text: int) -> cleaning.Cleaned:
-    """cleaning.clean in a child process. Raises cleaning.TooLong or ReadRefused."""
+    """cleaning.clean in a child process. Raises cleaning.TooLong, cleaning.HiddenTextRefused or ReadRefused."""
     if not _one_at_a_time.acquire(timeout=MAX_SECONDS):
         raise ReadRefused("upload_busy", "Other files are being read. Try again in a minute.", 503)
     try:
@@ -67,6 +67,8 @@ def read(kind: str, data: bytes, max_text: int) -> cleaning.Cleaned:
         raise ReadRefused("upload_busy", CANT_NOW, 503, log=type(exc).__name__) from exc
     if answer["too_long"]:
         raise cleaning.TooLong
+    if answer["hidden_in"] is not None:
+        raise cleaning.HiddenTextRefused(answer["hidden_in"])
     return cleaning.Cleaned(answer["text"], Counter(answer["findings"]))
 
 
@@ -78,9 +80,11 @@ def main() -> int:
     out, sys.stdout = sys.stdout, sys.stderr   # nothing a library prints gets into the answer
     try:
         cleaned = cleaning.clean(kind, sys.stdin.buffer.read(), max_text)
-        answer = {"too_long": False, "text": cleaned.text, "findings": cleaned.findings}
+        answer = {"too_long": False, "hidden_in": None, "text": cleaned.text, "findings": cleaned.findings}
     except cleaning.TooLong:
         answer = {"too_long": True}
+    except cleaning.HiddenTextRefused as exc:
+        answer = {"too_long": False, "hidden_in": str(exc)}
     except Exception as exc:  # noqa: BLE001 - whatever a parser raises, the file can't be read
         print(type(exc).__name__, file=sys.stderr)   # its text may quote the file
         return 1

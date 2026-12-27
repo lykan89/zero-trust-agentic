@@ -122,7 +122,7 @@ async def agent_card(request: Request) -> JSONResponse:
 
 class Asker(SecurityContext):
     """The person in the delegation token, with what Postgres asks this process's login for (seed/023)."""
-    scope_proof: str = Field(default="", repr=False)
+    scope_proof: str = Field(default="", repr=False, exclude=True)
 
 
 def _context(claims: dict) -> Asker:

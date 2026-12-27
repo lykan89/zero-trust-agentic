@@ -15,13 +15,14 @@ file in comments, any file in zero-width or tag characters.
   app's settings (services/ingest/reader.py; 2026-12-24, B-129, B-130). A file's own word about its size proves nothing,
   and a limit inside the API's process could not stop a library that is busy unpacking.
 - Cleaning drops hidden PDF text (colour vs background, size, position), hidden DOCX runs, comments and
-  hidden HTML in Markdown, after NFKC; strips zero-width, bidi, tag and control characters. Counts are findings.
+  hidden HTML in Markdown, after NFKC (a file whose hidden text has no plain end is refused, ADR 0035); strips zero-width, bidi, tag and control characters. Counts are findings.
 - At most 500,000 characters of text, about 200 pages: every check below reads all of it, and the upload page waits
   five minutes.
-- PII masked (tenant's own addresses kept), chunked (260 words, 40 overlap, at most 6,000 characters), each chunk scored for injection;
+- PII masked, in the file's name too (tenant's own addresses kept; no scan, no document, ADR 0035), chunked (260 words, 40 overlap, at most 6,000 characters), each chunk scored for injection;
   above the tier's threshold (public_upload 0.5, internal 0.8) it is quarantined for a manager.
 - Written by its own login `zta_ingest` (INSERT/DELETE only, RLS WITH CHECK); trust tier stored per chunk. The
   document and its chunks are one transaction: an upload that fails leaves nothing and can be repeated.
+- A company may store 500 documents and 200 MB (ADR 0035).
 
 ## Why
 

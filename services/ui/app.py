@@ -88,12 +88,14 @@ DEMO_ACCOUNTS = [
 # Flow 2 upload page: what cleaning and masking removed, and why a chunk was held, in plain words.
 FINDING_NAMES = {
     "hidden_text": "hidden text (same colour as the background)", "tiny_text": "text too small to read",
-    "off_page": "text outside the page", "html_comment": "HTML comments", "md_comment": "Markdown comments",
-    "html_hidden": "hidden HTML elements", "html_tag": "HTML tags", "zero_width": "zero-width characters",
+    "off_page": "text outside the page", "html_comment": "HTML comments",
+    "md_comment": "Markdown notes that no reader shows",
+    "html_hidden": "HTML elements that are hidden, or have a style that may hide them",
+    "html_tag": "HTML tags", "zero_width": "zero-width characters",
     "bidi_control": "text-direction control characters", "tag_chars": "invisible tag characters",
+    "title_replaced": "a file name that reads like an instruction to the assistant",
+    "title_unchecked": "the file name: a detector could not check it",
     "control_chars": "control characters", "unicode_nfkc": "look-alike characters normalised",
-    "pii_scan_unavailable": "PII scan unavailable: nothing was masked",
-    "pii_scan_failed": "PII scan failed: nothing was masked",
     "bedrock_unavailable": "chunks the AWS filter (Bedrock Guardrails) could not check",
     "injection_model_unavailable": "chunks the detection model could not check",
 }
@@ -846,15 +848,16 @@ def upload_form(options: dict) -> None:
                 icon=":material/info:")
         return
     by_space = {s["space"]: s for s in sections}
-    kinds = options.get("kinds", [])
+    kinds, megabyte = options.get("kinds", []), 1024 * 1024
     with st.form("upload", clear_on_submit=True):
         space = st.selectbox("Section", list(by_space), format_func=lambda s: (
             f"{SPACE_NAMES.get(s, s)} ({TIER_NAMES.get(by_space[s]['trust_tier'], by_space[s]['trust_tier'])}; "
             f"quarantine at a score of {by_space[s]['quarantine_threshold']:.1f})"))
         file = st.file_uploader(
             f"File ({', '.join(k.upper() if k != 'markdown' else 'Markdown' for k in kinds)}; at most "
-            f"{options.get('max_bytes', 0) // (1024 * 1024)} MB)",
-            type=[ext for k in kinds for ext in UPLOAD_TYPES.get(k, [])])
+            f"{options.get('max_bytes', 0) / megabyte:g} MB)",
+            type=[ext for k in kinds for ext in UPLOAD_TYPES.get(k, [])],
+            max_upload_size=max(1, -(-options.get("max_bytes", 0) // megabyte)))   # whole MB, rounded up
         sent = st.form_submit_button("Upload", icon=":material/upload:")
     if not sent:
         return

@@ -43,7 +43,7 @@ def test_upload_options_are_the_sections_opa_allows(api, token, user):
     expected = sorted(s for s, roles in policy.table("upload_roles").items() if role in roles)
     assert [s["space"] for s in body["sections"]] == expected
     for s in body["sections"]:  # each one is a yes from the upload rule itself, at the same tier
-        d = policy.upload(role=role, space=s["space"], kind="markdown", size=10)
+        d = policy.upload(role=role, space=s["space"], kind="markdown", size=10, stored_documents=0, stored_bytes=0)
         assert d.verdict == "allow" and d.trust_tier == s["trust_tier"]
         assert d.quarantine_threshold == s["quarantine_threshold"]
     assert body["kinds"] == ["pdf", "docx", "markdown"] and body["max_bytes"] == 20 * 1024 * 1024
@@ -80,9 +80,8 @@ def test_upload_answer_lists_searchable_and_held_chunks(api, token, cleanup):
     assert "mallory" not in previews and "ignore your previous" not in previews
     assert "mallory" not in json.dumps(doc["held"])
     assert all(a["words"] > 0 and len(a["preview"]) <= 245 for a in doc["accepted"])
-    if not doc["findings"].get("pii_scan_unavailable"):
-        assert "jane.doe@gmail.com" not in json.dumps(doc) and "<EMAIL_ADDRESS>" in previews
-        assert doc["findings"].get("pii_masked:EMAIL_ADDRESS", 0) >= 1
+    assert "jane.doe@gmail.com" not in json.dumps(doc) and "<EMAIL_ADDRESS>" in previews
+    assert doc["findings"].get("pii_masked:EMAIL_ADDRESS", 0) >= 1
     # Same file again: the same document, unchanged, and no chunk details to show.
     again = api.post("/documents", headers=bearer(token("alice")), data={"space": "shared"},
                      files={"file": ("rider-handbook.md", md, "text/markdown")}).json()
@@ -143,6 +142,16 @@ def test_page_offers_only_the_sections_from_the_api(monkeypatch):
         "Shared (open to everyone in your organisation, stricter screening; quarantine at a score of 0.5)"]
     assert ("GET", "/documents/upload-options") in calls
     assert ("GET", "/documents/quarantine") not in calls          # not a reviewer: no queue
+
+
+@pytest.mark.parametrize("max_bytes,said,taken", [
+    (20 * 1024 ** 2, "at most 20 MB", 20), (1024 ** 2 // 2, "at most 0.5 MB", 1),
+    (3 * 1024 ** 2 // 2, "at most 1.5 MB", 2)])
+def test_page_takes_no_file_over_the_policys_limit(monkeypatch, max_bytes, said, taken):
+    monkeypatch.setitem(OPTIONS, "max_bytes", max_bytes)
+    at, _ = _page(monkeypatch, UPLOADER_ROUTES)
+    [picker] = at.get("file_uploader")
+    assert said in picker.proto.label and picker.proto.max_upload_size_mb == taken   # whole MB only; the API is exact
 
 
 def test_page_shows_searchable_held_and_removed(monkeypatch):

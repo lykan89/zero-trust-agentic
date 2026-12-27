@@ -9,7 +9,7 @@
     strip      images go completely, links keep their words, bare addresses and email addresses go
     score      services/ingest/screening.py on every part of the page and on the title; DROP_SCORE or more in one of
                them drops it. Reason: injection. This filter misses things; nothing after it may depend on it
-    mask       Presidio masks personal data; if it cannot run, the page is dropped (an upload carries on instead).
+    mask       Presidio masks personal data; if it cannot run, the page is dropped, as an upload is refused.
                Reason: pii_scan
 
 Titles go through the same steps. The search engine's snippets are thrown away: Firecrawl's check does not cover them.
@@ -28,7 +28,7 @@ from typing import Any
 import logfire
 
 from services.ingest import chunking, screening
-from services.ingest.cleaning import clean_markdown
+from services.ingest.cleaning import HiddenTextRefused, clean_markdown
 
 from . import sources
 
@@ -66,7 +66,10 @@ def _clean(text: str) -> str:
     if len(text) > MAX_RAW:   # one character can become eighteen
         raise Dropped("too_big")
     for _ in range(PASSES):
-        cleaned = clean_markdown(re.sub(r"[^\S\n]+", " ", text).encode()).text
+        try:
+            cleaned = clean_markdown(re.sub(r"[^\S\n]+", " ", text).encode()).text
+        except HiddenTextRefused as exc:
+            raise Dropped("injection") from exc
         if cleaned == text:
             return cleaned
         text = cleaned
@@ -90,10 +93,10 @@ def _text(raw: Any, tenant: str) -> str:
         if screening.score(chunk.text, model=False).score >= DROP_SCORE:
             raise Dropped("injection")
     findings: Counter = Counter()
-    masked = screening.mask_pii(text, tenant, findings) if text else ""
-    if findings["pii_scan_unavailable"] or findings["pii_scan_failed"]:
-        raise Dropped("pii_scan")
-    return masked
+    try:
+        return screening.mask_pii(text, tenant, findings) if text else ""
+    except screening.ScanUnavailable as exc:
+        raise Dropped("pii_scan") from exc
 
 
 def _page(result: Any, tenant: str) -> Page:

@@ -477,12 +477,27 @@ model_call := object.union(deny("model_not_cleared", "This conversation read con
 
 # ------------------------------------------------------------------ document upload (Flow 2)
 
-# The API asks before it ingests a file: POST /v1/data/zta/upload with input = {role, space, kind, size}.
+# The API asks before it ingests a file: POST /v1/data/zta/upload with input = {role, space, kind, size,
+# stored_documents, stored_bytes}.
 # The section decides the trust tier: "shared" (anyone employed may upload) gives public_upload, every other
 # section internal. Same answer shape as decision, plus trust_tier and the quarantine threshold for that tier.
 upload_roles := object.get(t.upload_roles, object.get(input, "space", ""), [])
 
 upload_tier := object.get(t.upload_trust_tiers, object.get(input, "space", ""), "internal")
+
+# stored_documents and stored_bytes: what the company stores already, without this file. Not said, or no number: no room.
+upload_no_room if {
+	some key in ["size", "stored_documents", "stored_bytes"]
+	not is_number(object.get(input, key, null))
+}
+
+upload_no_room if {
+	input.stored_documents >= t.upload_limits.company_max_documents
+}
+
+upload_no_room if {
+	input.stored_bytes + input.size > t.upload_limits.company_max_bytes
+}
 
 upload := deny("upload_kind", sprintf("Only %s files are accepted.", [concat(", ", t.upload_limits.kinds)])) if {
 	not object.get(input, "kind", "") in t.upload_limits.kinds
@@ -492,6 +507,8 @@ upload := deny("upload_kind", sprintf("Only %s files are accepted.", [concat(", 
 	count(upload_roles) == 0
 } else := deny("upload_role", sprintf("Your role (%s) may not upload to %s.", [input.role, input.space])) if {
 	not input.role in upload_roles
+} else := deny("upload_quota", sprintf("Your organisation has no room left for this file: it may store %d documents and %d MB. Delete what nobody needs any more.", [t.upload_limits.company_max_documents, floor(t.upload_limits.company_max_bytes / 1048576)])) if {
+	upload_no_room
 } else := object.union(allow("upload", sprintf("%s may upload to %s (trust tier %s).", [input.role, input.space, upload_tier])), {
 	"trust_tier": upload_tier,
 	"quarantine_threshold": t.ingest_quarantine_threshold[upload_tier],

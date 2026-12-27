@@ -204,13 +204,17 @@ def test_what_is_scanned_has_the_same_places():
 
 
 @pytest.mark.parametrize("markdown, left", [
-    ('<div hidden><div>a</div>SECRET</div>b', "b"), ('<div hidden>SECRET<div></div> b', "b"),
+    ('<div hidden><div>a</div>SECRET</div>b', "b"),
     ('<p style="display:none">SECRET</p>b', "b"), ('<P STYLE="COLOR: WHITE">SECRET</P>b', "b"),
     ("<input hidden>b", "b"), ("<b>a</b> < c > d", "a < c > d"), ("if (a<b) return", "if (a<b) return"),
     ('<span hidden>a<span hidden>SECRET</span></span>b', "b"),
 ])
 def test_hidden_elements_go_with_everything_inside(markdown, left):
     assert clean_markdown(markdown.encode()).text == left
+
+
+def test_a_page_that_hides_text_to_its_end_is_dropped():
+    assert _dropped(markdown="<div hidden>SECRET<div></div> b") == {"injection": 1}
 
 
 # ------------------------------------------------------------------ the one request
