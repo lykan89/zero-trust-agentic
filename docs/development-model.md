@@ -54,5 +54,5 @@ reviews' (B-02, B-39 to B-45) were fixed the same way, with a test where one cou
 - `python -m services.integrity verify` is OK; a change to a prompt, a tool definition or an Agent Card is followed
   by `python -m services.integrity sign`.
 - A decision that someone could later question has an ADR; a problem found on the way has a B-number.
-- README, CHECKLIST.md and the folder READMEs say what the code does now; code comments describe the code, not its
-  history (history belongs in the logs and ADRs).
+- docs/how-it-works.md, docs/setup.md, CHECKLIST.md and the folder READMEs say what the code does now; code comments
+  describe the code, not its history (history belongs in the logs and ADRs).

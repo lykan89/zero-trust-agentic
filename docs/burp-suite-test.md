@@ -14,7 +14,7 @@ them into Burp for you.
 
 ## Run
 
-1. Start the app as usual (README, "Run it"), but with `EMAIL_PASSKEYS=off`: the script answers an approval itself and has no
+1. Start the app as usual (docs/setup.md, "Run it"), but with `EMAIL_PASSKEYS=off`: the script answers an approval itself and has no
    passkey to sign with. `MODEL_PROVIDER=scripted` is enough for all but test 13.
 2. In a second window:
 

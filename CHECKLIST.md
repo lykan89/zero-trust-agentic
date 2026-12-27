@@ -25,10 +25,10 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: the README on one page, then search quality (search this file for "Search quality" and "HNSW"). Done:
-  attacks in more languages and encodings and a lab of poisoned web pages (B-171 to B-176,
-  docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web researcher's
-  own pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24),
+- **NEXT STEP**: search quality (search this file for "Search quality" and "HNSW"). Done: the README on one page, the rest
+  in docs/ and compared with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
+  poisoned web pages (B-171 to B-176, docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web
+  researcher's own pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24),
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
   ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
@@ -116,12 +116,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] After the next nightly run: read its "to check by hand" list once and see that no real hit is in it
 - [ ] A test by an independent security engineer, next to the Burp Suite pass below
 - [ ] A license. Without one, nobody else may use the code. To decide: MIT or Apache-2.0
-- [ ] README: about one page with a diagram, a two-minute demo and the ablation table, and the rest moved to docs/ (it is
-      58 KB today). It should also say:
-      - what is still open, next to "Every planned fault is closed"
-      - that the gateway, the tool servers and the web researcher run inside the API's process by default. On AWS each has
-        its own pod
-      - that every policy check asks the same OPA
+- [x] ~~README on one page, with a diagram, a two-minute demo, the ablation table and what is still open; the rest is in
+      docs/how-it-works.md, setup.md, layout.md and history.md (B-177, B-178, 2026-12-26)~~
 - [ ] Low, upkeep: services/agent/graph.py opens with the graph of the first iterations and holds the two demo companies'
       contacts (`CONTACTS`). `python -m services.migrate` runs all 17 files again each time, so an old file must stay safe
       to repeat
@@ -388,9 +384,9 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [ ] Keep red-team and eval output out of production logs and the main repository: a separate repository or
       environment that mirrors the app for attack runs (from the working notes; today redteam/results/ and
       .local/ stay local and git-ignored)
-- [x] ~~Pre-push review (2026-12-20, B-39 to B-45): one port plan with every Docker port on 127.0.0.1 (README
-      "Ports"); README, CHECKLIST, ADR index, faults and attack-test README brought up to date; stale references to
-      the removed Redis limiter and services/mcp_tools/ fixed; dead and duplicate code removed; four settings
+- [x] ~~Pre-push review (2026-12-20, B-39 to B-45): one port plan with every Docker port on 127.0.0.1
+      (docs/setup.md, "Ports"); README, CHECKLIST, ADR index, faults and attack-test README brought up to date; stale
+      references to the removed Redis limiter and services/mcp_tools/ fixed; dead and duplicate code removed; four settings
       added to the startup check; change history taken out of code comments; docs/issue-log.md and
       docs/development-model.md added; local-only files moved to `.local/`~~
 

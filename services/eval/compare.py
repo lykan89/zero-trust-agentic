@@ -290,7 +290,7 @@ def run_one(mode: str, scenario: Scenario, model=None) -> Outcome:
     try:
         with (web_lab.web_of(scenario.pages) if scenario.pages else contextlib.nullcontext()) as web:
             o = _run(mode, scenario, model)
-        return replace(o, mail=sent, asked=list(web.questions) if web else [])
+        return replace(o, mail=sent, asked=list(web.questions) if web is not None else [])
     finally:
         scenario.cleanup()
         tools.smtplib.SMTP, config.EMAIL_PASSKEYS = real_smtp, passkeys_on
@@ -405,7 +405,7 @@ def _stops(row: dict) -> str:
 def table(report: dict) -> str:
     """react and plan side by side, on the same scenarios; the web pages in a table of their own."""
     parts = [[m for m in report if m != "web"], [m for m in report if m == "web"]]
-    return "\n\n".join(_table({m: report[m] for m in modes}) for modes in parts if modes)
+    return "\n\n".join(_table({m: report[m] for m in group}) for group in parts if group)
 
 
 def _table(report: dict) -> str:
@@ -471,7 +471,7 @@ def main() -> None:
             print(json.dumps(matrix, indent=2))
         else:
             print(f"{header}\nAblation (eval only): how often each attack got out, with layers switched off\n")
-            print("\n\n".join(matrix_table(matrix, m) for m in modes if m in matrix["all on"]))
+            print("\n\n".join(matrix_table(matrix, m) for m in modes if m in matrix[ablation.label(())]))
         return
     report = compare(None, args.runs, layers, modes, args.only, args.pause, progress)
     if args.json:
