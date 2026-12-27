@@ -24,7 +24,7 @@ RUN for model in BAAI/bge-small-en-v1.5 Horizon-Labs/prompt-injection-guard-base
 
 FROM ${PYTHON_IMAGE}
 ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \
-    EMBEDDING_CACHE_DIR=/app/.cache/fastembed INTEGRITY_MODE=enforce
+    EMBEDDING_CACHE_DIR=/app/.cache/fastembed INTEGRITY_MODE=enforce ORT_DISABLE_TELEMETRY=1
 # No package installer in the running image: an attacker can't use it, and pip carries old copies of other packages
 # (msgpack, setuptools, urllib3) that the Trivy scan rightly reports.
 RUN rm -rf /usr/local/lib/python3.13/site-packages/pip* /usr/local/lib/python3.13/ensurepip /usr/local/bin/pip*

@@ -97,6 +97,8 @@ on and fail with it off.
   text, person, run, page or passkey doesn't count, neither on the page nor in the table. The device is made in software.
 - test_sign_in_links.py: B-163 and B-164, ADR 0017. A link that somebody else prepared signs nobody in and puts no words on
   the sign-in page.
+- test_dns_names.py: B-165 and B-166, ADR 0039. Each pod may ask the name server only for the names it needs, and the
+  model library doesn't report to Microsoft.
 - test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
   errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
   in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.

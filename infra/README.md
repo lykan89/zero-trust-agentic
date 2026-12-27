@@ -55,10 +55,10 @@ but a new user has no sandbox until the next apply. To get the mode, open a case
 and apply again.
 
 Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
-pod (`/auth`), or on port 8443 the approval page. Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
-denied unless a NetworkPolicy allows it; internet egress is allowed per pod and per DNS name (Portkey -> the
-model provider and Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research on, mcp-web ->
-Firecrawl and SSM).
+pod (`/auth`), or on port 8443 the approval page. Keycloak's admin console and master realm answer 403 on the ALB.
+Inside the cluster every flow is denied unless a NetworkPolicy allows it, and a pod may ask the name server only for the
+names it needs (ADR 0039). Internet egress is allowed per pod and per DNS name (Portkey -> the model provider and
+Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research on, mcp-web -> Firecrawl and SSM).
 
 Images: one ECR repository, `zta/app`. Each push to main builds, scans (Trivy), makes an SBOM, pushes and signs
 (Cosign keyless) a new image; ECR keeps the 3 newest. Kyverno refuses any `zta/app` image in the `zta` namespace

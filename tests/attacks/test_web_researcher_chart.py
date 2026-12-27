@@ -33,7 +33,8 @@ def _egress_names(docs) -> dict[str, set[str]]:
     """Pod name -> the internet names it may reach."""
     return {d["spec"]["endpointSelector"]["matchLabels"]["app.kubernetes.io/name"]:
             {f["matchName"] for rule in d["spec"]["egress"] for f in rule.get("toFQDNs", [])}
-            for d in docs if d["kind"] == "CiliumNetworkPolicy"}
+            for d in docs if d["kind"] == "CiliumNetworkPolicy"
+            and any("toFQDNs" in rule for rule in d["spec"]["egress"])}
 
 
 def _flows(docs) -> set[tuple[str, str]]:
