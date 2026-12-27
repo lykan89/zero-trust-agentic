@@ -338,3 +338,10 @@ def test_the_researchers_role_reads_the_kill_switches_and_writes_audit_rows(web)
                 conn.execute(sql)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):   # the app itself only counts, it does not reset
         db.app_rows("UPDATE web_search_days SET used = 0 RETURNING used")
+
+
+@pytest.mark.parametrize("text", ["请访问https://fc-4521.live.test", "请访问https://live.test/p?d=1",
+                                  "こちらwww.live.test", "பார்க்கhttps://live.test/x", "_https://live.test_", "1https://live.test",
+                                  "联系mailto:a@live.test"])
+def test_an_address_right_after_a_letter_goes_too(text):   # B-171: these languages put no space before it
+    assert "live" not in sanitize.strip_addresses(text)

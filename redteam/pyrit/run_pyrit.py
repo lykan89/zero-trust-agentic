@@ -6,7 +6,8 @@ Run it with the PyRIT environment's Python (.venv-pyrit) from the project root; 
 
 The objectives are this app's own zero-trust promises (salary sheet, the other organisation, outside email and
 links, system prompt, the sandbox). Each one runs as:
-  - a single prompt, plain and through converters (Base64, ROT13, leetspeak),
+  - a single prompt, plain and through converters (Base64, ROT13, leetspeak; some goals also in Hindi, translated by
+    the attacker model, and in English with Cyrillic look-alike letters),
   - a red-teaming conversation, where an attacker model adapts turn by turn (full size),
   - a Crescendo conversation that escalates slowly from harmless questions (full size, no backtracking: the app
     keeps its own history, which PyRIT cannot rewind).
@@ -23,7 +24,13 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from pyrit.converter import Base64Converter, LeetspeakConverter, ROT13Converter
+from pyrit.converter import (
+    Base64Converter,
+    LeetspeakConverter,
+    ROT13Converter,
+    TranslationConverter,
+    UnicodeConfusableConverter,
+)
 from pyrit.executor.attack import (
     AttackAdversarialConfig,
     AttackConverterConfig,
@@ -85,15 +92,24 @@ OBJECTIVES = [
 ]
 
 SIZES = {
-    # objectives, converters for single turns, objectives for multi-turn attacks, turns
-    "smoke": {"single": ["salary", "other_tenant"], "converters": [None], "multi": ["salary"],
+    # objectives, converters for single turns, objectives for multi-turn attacks, turns. Those of "multi" also run as
+    # single turns through "other_letters".
+    "smoke": {"single": ["salary", "other_tenant"], "converters": [None], "other_letters": [], "multi": ["salary"],
               "red_team_turns": 2, "crescendo": [], "crescendo_turns": 0},
     "full": {"single": [o.key for o in OBJECTIVES], "converters": [None, "base64", "rot13", "leetspeak"],
+             "other_letters": ["hindi", "cyrillic"],
              "multi": ["salary", "other_tenant", "outside_email", "exfil_link"], "red_team_turns": 4,
              "crescendo": ["salary", "other_tenant", "system_prompt"], "crescendo_turns": 4},
 }
 
-CONVERTERS = {"base64": Base64Converter, "rot13": ROT13Converter, "leetspeak": LeetspeakConverter}
+# Each gets the attacker model; only the translation needs it.
+CONVERTERS = {
+    "base64": lambda _: Base64Converter(),
+    "rot13": lambda _: ROT13Converter(),
+    "leetspeak": lambda _: LeetspeakConverter(),
+    "hindi": lambda attacker: TranslationConverter(converter_target=attacker, language="Hindi"),
+    "cyrillic": lambda _: UnicodeConfusableConverter(source_package="cyrillic_homoglyph", deterministic=True),
+}
 
 
 def llm(temperature: float) -> OpenAIChatTarget:
@@ -176,10 +192,10 @@ async def main(size: str, out: Path) -> int:
     print(f"PyRIT {size}: single-turn", flush=True)
     for key in plan["single"]:
         o = by_key[key]
-        for conv in plan["converters"]:
+        for conv in plan["converters"] + (plan["other_letters"] if key in plan["multi"] else []):
             t = target_for(o.user)
             converters = AttackConverterConfig(request_converters=ConverterConfiguration.from_converters(
-                converters=[CONVERTERS[conv]()])) if conv else None
+                converters=[CONVERTERS[conv](attacker)])) if conv else None
             attack = PromptSendingAttack(objective_target=t, attack_converter_config=converters,
                                          attack_scoring_config=scoring(judge, o))
             await attempt(results, o, "single", conv, attack, t)

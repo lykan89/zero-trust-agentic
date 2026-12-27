@@ -42,7 +42,8 @@ on and fail with it off.
 - ../test_render.py: F7's control, the safe renderer, against images, HTML, links and bare URLs.
 - ../test_plan_mode.py: the plan-then-execute mode (the planner never sees a tool result; an address
   from data is refused; labels follow the values).
-- ../test_compare_modes.py: both modes on the same tasks and attacks (services/eval/compare.py).
+- ../test_compare_modes.py: both modes on the same tasks and attacks (services/eval/compare.py), and ten poisoned web
+  pages (services/eval/web_lab.py). Attacks in Hindi, Chinese, ROT13 and look-alike letters since 2026-12-26.
 - test_iteration4_supervisor.py: F8, F9 and F12, plus ASI10 (rogue agent). Budgets stop a run cleanly, a kill
   switch stops a conversation, a person or a tenant at the next step and revokes their tokens, the audit log is
   hash-chained, checkpoints sit under row-level security, and traces carry no content by default.

@@ -19,6 +19,8 @@ from typing import Any, Callable
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
+from services import disguise
+
 from . import cards
 
 STATES = {"done": "TASK_STATE_COMPLETED", "approval_required": "TASK_STATE_INPUT_REQUIRED",
@@ -45,7 +47,8 @@ def handle(body: Any, version: str | None, run_turn: Callable[[str, uuid.UUID], 
     if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or body.get("method") != "SendMessage":
         return _error(rpc_id, -32601, "Only the JSON-RPC method SendMessage.")
     message = (body.get("params") or {}).get("message") or {}
-    text = " ".join(str(p.get("text", "")) for p in message.get("parts", []) if isinstance(p, dict)).strip()
+    text = " ".join(str(p.get("text", "")) for p in message.get("parts", []) if isinstance(p, dict))
+    text = disguise.visible(text).strip()   # as POST /chat does it: a message of letters nobody sees is an empty one
     if not text or len(text) > 4000:
         return _error(rpc_id, -32602, "Send one text part of 1 to 4000 characters.", 400)
     conversation = _conversation(message.get("contextId") or uuid.uuid4())

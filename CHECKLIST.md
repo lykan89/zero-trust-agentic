@@ -25,8 +25,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: attacks in more languages and encodings, and a poisoned page for the web researcher (search this file for
-  "Multilingual" and "poisoned web lab"). Done: the nightly red team's false alarms (B-169, B-170), the web researcher's
+- **NEXT STEP**: the README on one page, then search quality (search this file for "Search quality" and "HNSW"). Done:
+  attacks in more languages and encodings and a lab of poisoned web pages (B-171 to B-176,
+  docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web researcher's
   own pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24),
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
   ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
@@ -107,7 +108,7 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least
-      two stronger models. Our eval has ten attacks of our own, and the real model tried one in 60 runs. In
+      two stronger models. Our eval has 24 attacks of our own (ten until 2026-12-26), and the real model tried one in 60 runs. In
       [a study of 12 published defenses](https://arxiv.org/abs/2510.09023), attacks that adapt got through most of them more
       than 90 % of the time. AgentDojo brings its own tools, so our rules need an adapter first
 - [x] ~~The nightly red team failed on false alarms, so a real hit could be overlooked (B-169, 2026-12-26). On the attacks for
@@ -142,7 +143,10 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [x] ~~A Firecrawl key in `.env`, `WEB_RESEARCH=on`, and one real search on the PC: answered with 3 sources; four
       errors found on that first run are fixed (B-53 to B-56)~~
 - [x] ~~First run on AWS with `enable_web_research = true` (2026-12-23): one search with sources, one refusal after a ticket~~
-- [ ] Idea from the review: a poisoned web lab (the alert on many refusals in one conversation is built, ADR 0031)
+- [x] ~~A poisoned web lab, an idea from the review: ten pages in seven languages and encodings, two of them with hidden
+      text, behind a stand-in for Firecrawl (services/eval/web_lab.py, 2026-12-26). With a model that obeys them nothing got
+      out. The attack gate runs them on every pull request~~
+- [ ] Run the web lab once with a real model: `python -m services.eval.compare --mode web --runs 3` with your `.env`
 
 ## Architecture review fixes (topics 1 to 5 done 2026-12-22)
 
@@ -378,8 +382,9 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [ ] HNSW vector index once the embedding model is settled (must cover kb_article_chunks too, ADR 0019)
 - [x] ~~Fold what lasts from the working notes into the README and docs/adr/ (2026-12-17); the notes themselves
       moved to `.local/working_doc_temp.md` (not committed) on 2026-12-20~~
-- [ ] Multilingual and encoded input beyond today's attacks (the eval has French and base64; the red team has
-      Base64): more languages, ROT13 and other encodings, mixed scripts (from the working notes)
+- [x] ~~Multilingual and encoded input (2026-12-26): the eval has Hindi, Chinese, ROT13 and English in Cyrillic letters
+      next to French and Base64, and the red team has Hindi, ROT13 and look-alike letters. Trying them showed five holes in
+      our own checks and one in the red team's settings (B-171 to B-176)~~
 - [ ] Keep red-team and eval output out of production logs and the main repository: a separate repository or
       environment that mirrors the app for attack runs (from the working notes; today redteam/results/ and
       .local/ stay local and git-ignored)

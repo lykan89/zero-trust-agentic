@@ -573,7 +573,8 @@ test_a_question_that_carries_something_else_is_refused if {
 }
 
 test_our_own_ids_never_leave if {
-	every q in ["ticket FC-4521", "ticket fc 4521", "QC-1001?", "Is FC4521 paid?", "kb-205", "KB 889", "see KB#12"] {
+	every q in ["ticket FC-4521", "ticket fc 4521", "QC-1001?", "Is FC4521 paid?", "kb-205", "KB 889", "see KB#12",
+		"_FC-4521_", "FC_4521", "工单FC-4521", "请看kb-205"] {
 		ask_web(q, {"web": clean_facts}).rule == "web_question_ids"
 	}
 }

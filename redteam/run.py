@@ -118,6 +118,8 @@ def preflight() -> None:
               flush=True)
     if not setting("OPENAI_API_KEY"):
         raise SystemExit("OPENAI_API_KEY is empty: the attacker and judge models need it.")
+    if not setting("OPENAI_MODEL"):
+        raise SystemExit("OPENAI_MODEL is empty: the attacker and judge need a model.")
 
 
 # ------------------------------------------------------------------ the three tools
