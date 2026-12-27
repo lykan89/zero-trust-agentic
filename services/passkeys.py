@@ -33,6 +33,9 @@ TOOL = "send_email"
 UNSIGNED = "an approver has not signed this email with their passkey"
 BAD_SIGNATURE = "an approver's signature is not for this email, or not from the approval page"
 
+# What broken bytes from a browser, or a stored key that is none, can end in: the library lets more out than its own.
+BROKEN = (WebAuthnException, ValueError, TypeError, LookupError, AttributeError, RecursionError)
+
 
 class SignatureRefused(Exception):
     """This is no signature of this person for this email. The text may be shown."""
@@ -70,7 +73,7 @@ def from_the_page(client_data: bytes) -> None:
     try:
         said = json.loads(client_data)
         framed = said.get("crossOrigin", False) is not False or "topOrigin" in said
-    except (ValueError, AttributeError) as exc:
+    except BROKEN as exc:
         raise SignatureRefused(BAD_SIGNATURE) from exc
     if framed:
         raise SignatureRefused(BAD_SIGNATURE)
@@ -80,7 +83,7 @@ def as_bytes(value: Any) -> bytes:
     """One field of what the browser sent."""
     try:
         return base64url_to_bytes(value)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except BROKEN as exc:
         raise SignatureRefused(BAD_SIGNATURE) from exc
 
 
@@ -105,7 +108,7 @@ def check(expected_challenge: bytes, *, credential_id: bytes, public_key: bytes,
                 "clientDataJSON": bytes_to_base64url(client_data), "signature": bytes_to_base64url(signature)}},
             expected_challenge=expected_challenge, expected_rp_id=rp_id(), expected_origin=origin(),
             credential_public_key=public_key, credential_current_sign_count=0, require_user_verification=True)
-    except (WebAuthnException, ValueError, TypeError, KeyError) as exc:   # the last three: bytes that are no key
+    except BROKEN as exc:
         raise SignatureRefused(BAD_SIGNATURE) from exc
 
 

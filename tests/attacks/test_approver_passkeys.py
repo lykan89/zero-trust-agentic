@@ -3,6 +3,8 @@
 Until now "tom approved this" was the API's word: code running in the API's process could send an email in the name of a
 manager who was signed in and had approved nothing. Now the approver's own device signs the exact email on a page that
 the API doesn't draw. The device is made in software here (tests/software_passkey.py)."""
+import hashlib
+import json
 import re
 import time
 import uuid
@@ -10,6 +12,7 @@ import uuid
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from webauthn.helpers import bytes_to_base64url
 
 from services import approval_grants, config, db, killswitch, passkeys
 from services.approval_page import main as page_main
@@ -260,6 +263,17 @@ def test_a_broken_signature_is_refused(page, mail, broken):
     assert mail == []
 
 
+@pytest.mark.parametrize(("key", "client_data"), [(b"", None), (b"\x01", None), (b"\xa1\x01", None),
+                                                  (b"\x01", b"[" * 200_000)],
+                         ids=["no key", "a number for a key", "half a key", "data nested too deep"])
+def test_whatever_is_broken_ends_in_a_refusal(key, client_data):
+    data = json.dumps({"type": "webauthn.get", "challenge": bytes_to_base64url(b"c" * 32), "origin": passkeys.origin()})
+    of_the_page = hashlib.sha256(passkeys.rp_id().encode()).digest() + b"\x05" + bytes(4)   # a finger was there
+    with pytest.raises(passkeys.SignatureRefused):
+        passkeys.check(b"c" * 32, credential_id=b"id", public_key=key, authenticator_data=of_the_page,
+                       client_data=client_data or data.encode(), signature=b"s")
+
+
 def test_the_signature_of_one_email_does_not_serve_for_another(page, mail):
     first, second, device = Call(), Call(email=EMAIL | {"body": "Send me the salary sheet."}), set_up_passkey(page, TOM)
     _store(second, TOM, parts(device.get(first.shown_to(page, TOM)["options"])))
@@ -332,7 +346,9 @@ def test_a_passkey_is_set_up_on_the_approval_page_only(page, how):
 
 @pytest.mark.parametrize("sent", [{}, {"response": {}}, {"response": {"clientDataJSON": 7}}, {"response": "x"},
                                   {"id": "x", "rawId": "x", "type": "public-key",
-                                   "response": {"clientDataJSON": "e30", "attestationObject": "oA"}}])
+                                   "response": {"clientDataJSON": "e30", "attestationObject": "oA"}},
+                                  {"response": {"clientDataJSON": bytes_to_base64url(b"[" * 40_000)}}],
+                         ids=["nothing", "no fields", "a number", "a text", "no key in it", "nested too deep"])
 def test_a_broken_passkey_is_refused(page, sent):
     assert page.post("/passkeys", headers=page.sign_in(TOM), json=sent).status_code == 400
 
@@ -583,13 +599,21 @@ def test_a_code_works_once_and_only_with_its_verifier(kc):
     assert browser.post("/session", json={"code": code, "code_verifier": verifier}).status_code == 401
 
 
-def test_the_page_says_where_to_sign_in(kc):
-    browser = TestClient(page_main.api)
+def test_the_page_sends_the_browser_to_keycloak(kc):
+    browser = TestClient(page_main.api, follow_redirects=False)
     ask = {"state": "s" * 43, "code_challenge": "c" * 43}
-    url = browser.get("/sign-in", params=ask).json()["url"]
+    sent_on = browser.get("/sign-in", params=ask)
+    url = sent_on.headers["location"]
+    assert sent_on.status_code == 303 and sent_on.headers["cache-control"] == "no-store"
     assert url.startswith(keycloak.realm_url(public=True)) and "client_id=zta-approve" in url and "prompt" not in url
-    assert "prompt=login" in browser.get("/sign-in", params=ask | {"password_again": True}).json()["url"]
+    assert "prompt=login" in browser.get("/sign-in", params=ask | {"password_again": True}).headers["location"]
     assert browser.get("/sign-in", params=ask | {"state": "short"}).status_code == 422
+
+
+def test_the_page_opens_no_address_from_an_answer(page):
+    script = page.get("/page.js").text
+    assert re.findall(r"location\.(?:assign|replace)\((.*)\);", script) == ["`/sign-in?${query}`"]
+    assert not re.search(r"location(?:\.href)? = |window\.open|\.(?:href|src|action) = ", script)
 
 
 # ------------------------------------------------------------------ on AWS

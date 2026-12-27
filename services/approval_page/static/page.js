@@ -40,7 +40,7 @@ async function signIn(passwordAgain = false) {
   const query = new URLSearchParams({
     state, code_challenge: base64url(new Uint8Array(digest)), password_again: passwordAgain,
   });
-  location.assign((await ask("GET", `/sign-in?${query}`)).url);
+  location.assign(`/sign-in?${query}`);   // this page's server sends the browser on: no address from an answer is opened
 }
 
 async function comeBack(query) {
@@ -112,7 +112,7 @@ async function attempt(button, action) {
       say("Your sign-in here has run out. Sign in again; nothing was signed.", true);
       at("again").hidden = false;
     } else if (error instanceof DOMException) {   // cancelled, timed out, or the device has no such passkey
-      say("Nothing was signed: the passkey was not used. Try again.", true);
+      say("The passkey was not used, so nothing has changed. Try again.", true);
     } else {
       say(error.message, true);
     }

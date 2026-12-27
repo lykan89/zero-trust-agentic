@@ -734,7 +734,8 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: ActingContext):
     if set(req.decisions) != expected:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"Answer every waiting action, and only those: {sorted(expected)}")
-    if passkeys.unsigned(ctx, item["requester"].thread_id(item["conversation_id"]), item["approval"], req.decisions):
+    thread_id = item["requester"].thread_id(item["conversation_id"])
+    if passkeys.unsigned(ctx, thread_id, item["approval"], req.decisions):
         raise HTTPException(status.HTTP_409_CONFLICT, SIGN_FIRST)
     # Answered once, by one person: whoever deletes the row first owns the answer.
     if not db.scoped_rows(ctx, "DELETE FROM approval_queue WHERE approval_id = %s RETURNING approval_id",
@@ -742,7 +743,6 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: ActingContext):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No approval with that id is waiting for you")
     # In the asker's name, with the ticket of whoever is here: it is good for exactly what they approve (ADR 0037).
     requester: SecurityContext = item["requester"].model_copy(update={"ticket": ctx.ticket})
-    thread_id = requester.thread_id(item["conversation_id"])
     reason = refresh.may_not_act(requester)
     # A kill switch drops what waits. A request that was just being sent can still arrive after it.
     if reason is None and (stop := killswitch.run_stop(requester, thread_id)):

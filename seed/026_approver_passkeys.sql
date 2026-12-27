@@ -11,7 +11,7 @@
 --   emails_to_sign     the emails that wait for an approval, word for word. The API writes them for the page to show,
 --                      and takes them away when the request is answered. What it writes here is only a question
 --   email_signatures   who signed which email for which call of which run. Only the approval page adds them, each in the
---                      name of the person who is signed in there; the API sees that there is one, not what is in it
+--                      name of the person who is signed in there; the API's login reads that there is one
 --
 --   zta_approval_page  the page's login: the three tables above, and the accounts and kill switches it checks first
 --   approval_signatures()  for the email server: one row for each approver of a grant, with their signature or without
@@ -140,6 +140,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     WHERE g.approval_id = p_id
 $$;
 REVOKE ALL ON FUNCTION approval_signatures(uuid, integer) FROM PUBLIC;
+-- zta_app as well, like consume_approval() (017): without Vault the email server has no login of its own. The API gains
+-- nothing by it. A signature is no secret: it is good for this one email, and only the approval page can add one.
 GRANT EXECUTE ON FUNCTION approval_signatures(uuid, integer) TO zta_approval_consumer, zta_app;
 
 -- The check of 022 for the role made here.

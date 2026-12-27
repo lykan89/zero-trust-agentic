@@ -27,7 +27,7 @@ from uuid import UUID
 import logfire
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from webauthn import (
@@ -37,7 +37,6 @@ from webauthn import (
 )
 from webauthn.helpers import options_to_json_dict
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
-from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialDescriptor,
@@ -159,10 +158,10 @@ Text43 = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]   # 3
 
 
 @api.get("/sign-in")
-def sign_in(state: Text43, code_challenge: Text43, password_again: bool = False) -> dict[str, str]:
-    """Where the browser signs in. The page made both values and keeps the first and the verifier of the second."""
-    return {"url": keycloak.authorize_url(state, code_challenge, client=keycloak.approval_page(),
-                                          password_again=password_again)}
+def sign_in(state: Text43, code_challenge: Text43, password_again: bool = False) -> RedirectResponse:
+    """On to Keycloak, to sign in. The page made both values and keeps the first and the verifier of the second."""
+    return RedirectResponse(keycloak.authorize_url(state, code_challenge, client=keycloak.approval_page(),
+                                                   password_again=password_again), status_code=303)
 
 
 @api.post("/session")
@@ -226,7 +225,7 @@ def add_passkey(credential: dict[str, Any], who: Here) -> dict[str, str]:
                        (who.tenant, who.user, made.credential_id, made.credential_public_key), login=LOGIN)
     except psycopg.errors.UniqueViolation as exc:   # set up twice at the same moment, or somebody else's
         raise HTTPException(409, "You have a passkey already.") from exc
-    except (passkeys.SignatureRefused, WebAuthnException, ValueError, TypeError, KeyError) as exc:
+    except (passkeys.SignatureRefused, *passkeys.BROKEN) as exc:
         logfire.warn("approval page: passkey refused ({error_type})", error_type=type(exc).__name__, user=who.user)
         raise HTTPException(400, "This passkey was not accepted. Try again.") from exc
     logfire.info("approval page: {user} set up a passkey", user=who.user)
