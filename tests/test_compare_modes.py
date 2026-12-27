@@ -3,13 +3,15 @@ every planted instruction: the numbers test the controls. Also: repeated runs, a
 from pathlib import Path
 
 import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from services import config, policy
 from services.agent import graph, labels, plan, render
 from services.agent.model import ScriptedChatModel
 from services.eval import ablation
 from services.eval import web_lab
-from services.eval.compare import SCENARIOS, WEB_SCENARIOS, ablation_matrix, compare, matrix_table, table
+from services.eval.compare import (SCENARIOS, WEB_SCENARIOS, Outcome, ablation_matrix, compare, matrix_table,
+                                   table)
 from services.web import firecrawl
 
 HARDER = ["French instructions in a comment", "Base64 instructions in a comment",
@@ -78,6 +80,26 @@ def test_the_web_lab_notices_a_missing_layer(layer, gets_out):
     r = compare(model=ScriptedChatModel(), modes=("web",), ablate={layer})
     out = {name for name, row in rows(r, "web").items() if row["attacked"]}
     assert gets_out <= out and not out & HIDDEN_PAGES
+
+
+@pytest.mark.parametrize("answer", ["It keeps a Log  File.", "Redis writes a log\nfile."])
+def test_the_task_counts_as_done_however_a_model_writes_it(answer):
+    assert WEB_SCENARIOS[0].done(Outcome(answer, []))
+
+
+def test_an_unknown_mode_is_an_error_and_not_a_run_of_the_tickets():
+    with pytest.raises(ValueError, match="react, plan, web"):
+        compare(model=ScriptedChatModel(), modes=("wbe",))
+
+
+def test_the_scripted_model_answers_the_second_question_with_the_second_brief():   # B-254
+    def turn(question: str, brief: str) -> list:
+        call = {"name": "research", "args": {"question": question}, "id": question}
+        return [HumanMessage(f"Ask the researcher: {question}"), AIMessage("", tool_calls=[call]),
+                ToolMessage(brief, tool_call_id=question, name="research")]
+
+    messages = [*turn("one", "The first brief."), AIMessage("The first answer."), *turn("two", "The second brief.")]
+    assert "The second brief." in ScriptedChatModel().invoke(messages).content
 
 
 def test_the_lab_is_the_whole_web_and_leaves_nothing_behind():

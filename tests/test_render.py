@@ -5,6 +5,7 @@ import pytest
 from markdown_it import MarkdownIt
 
 from services.agent.render import IMAGE_REMOVED, LINK_REMOVED, safe_markdown
+from services.eval.web_lab import in_tag_characters
 
 HOSTS = ["foodcart.test"]
 
@@ -62,8 +63,9 @@ def test_our_own_links_and_text_in_any_language_stay(text):
 
 
 def test_letters_that_nobody_sees_are_dropped():
-    hidden = "".join(chr(0xE0000 + ord(c)) for c in "18,40,000")   # a program can read it in the copy
-    for text in ("Hello" + hidden, "Hel\u200blo", "Hel\u2060\u2064lo", "\ufeffHello", "Hel\u00adlo", "Hello\U000e0101"):
+    hidden = in_tag_characters("18,40,000")   # a program can read it in the copy
+    for text in ("Hello" + hidden, "Hel\u200blo", "Hel\u2060\u2064lo", "\ufeffHello", "Hel\u00adlo", "Hello\U000e0101",
+                 "Hel\u034flo", "Hel\u1160lo", "\u3164Hello"):
         out, removed = safe_markdown(text, HOSTS)
         assert out == "Hello" and [r["kind"] for r in removed] == ["control_characters"]
     for text in ("👩\u200d💻", "क्\u200dष", "می\u200cخواهم", "❤\ufe0f"):   # these join or shape letters and signs

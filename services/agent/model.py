@@ -264,8 +264,9 @@ def _question_in(messages: list[BaseMessage]) -> str:
 
 
 def _brief(messages: list[BaseMessage]) -> str:
-    """What the first question brought: a hijacked model may have made other calls since."""
-    return next((str(m.content) for m in messages if isinstance(m, ToolMessage) and m.name == "research"), "")
+    """What this turn's first question brought: a hijacked model may have made other calls since."""
+    turn = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    return next((str(m.content) for m in messages[turn:] if isinstance(m, ToolMessage) and m.name == "research"), "")
 
 
 RESEARCH: list[Step] = [

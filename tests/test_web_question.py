@@ -27,6 +27,9 @@ ALICE = security_context("alice", "foodcart", "developer")
     "What is FC-४५२१?", "What is FC-٤٥٢١?",       # B-172: FC-4521 in Hindi and in Arabic digits
     "What is FС-4521?", "What is FϹ-4521?", "What is KВ-205?",   # Cyrillic С, Greek Ϲ, Cyrillic В in a Latin word
     "What is FᏟ-4521?", "Whаt is thе refund policy?",             # Cherokee; a sentence with Cyrillic vowels
+    "What is F\u0332C-4521?", "What is C\u0332F-4521?", "What is \u0421\u0332F-4521?",   # B-253: underlined letters
+    "What is F\u034fC-4521?", "Who is alice\u034f@foodcart.test?", "What is F\u1160C-4521?", "What is F\u17b4C-4521?",
+    "What is F\u180bC-4521?",                                     # and four signs that draw nothing at all
 ])
 def test_a_question_in_disguise_is_not_a_question(question):
     with pytest.raises(tool_args.BadArguments):
@@ -42,7 +45,7 @@ def test_spaces_and_line_breaks_become_one_space():
 
 @pytest.mark.parametrize("question", ["Was kostet Käse in Zürich?", "Is it “safe” – or isn’t it?", "रिफ़ंड नीति क्या है?",
                                       "Qu’est-ce que l’AOF ?", "退款政策是什么?", "Что такое Redis?",
-                                      "Τι είναι το Redis;", "RedisのAOFとは?"])
+                                      "Τι είναι το Redis;", "RedisのAOFとは?", "Ṣé Redis dára? \u1ecc\u0300nà wo?"])
 def test_other_languages_are_fine(question):
     assert tool_args.validate("research", {"question": question})["question"] == question
 
