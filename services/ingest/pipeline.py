@@ -16,7 +16,7 @@
          not check are counted like the removals.
       8. the rest are embedded and written as rows of kb_articles, with doc_id, trust_tier and source_sha256,
          by the ingest writer login (zta_ingest: insert and delete chunks only; with Vault its own AppRole and
-         a one-hour login). Row-level security's WITH CHECK refuses a row for any other tenant.
+         a one-hour login). Postgres refuses a row for any tenant but the one the API signed for (seed/023).
       9. one audit row, document.ingested, with the file's SHA-256 and the counts (never the text).
 
 Not here, because they are cloud services (CHECKLIST, "Finish: cloud"): S3 with KMS for the raw file,
@@ -32,10 +32,13 @@ import hashlib
 import re
 import uuid
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import logfire
+import psycopg
 
 from services import audit, config, db, policy
 from services.kb import embeddings
@@ -44,6 +47,7 @@ from . import chunking, cleaning, detect, detector, reader, screening
 
 # About 200 pages, or 360 chunks: three to four minutes with the detection model. The upload page waits for five.
 MAX_TEXT = 500_000
+WRITE_SECONDS = 300
 NAMESPACE = uuid.UUID("0b8f3c1e-55a4-4e0e-a7a4-9b3f2d1c6e21")
 
 
@@ -77,6 +81,15 @@ class Result:
 
 def _raw_path(tenant: str, doc_id: str) -> Path:
     return Path(config.UPLOAD_DIR) / "raw" / tenant / doc_id
+
+
+@contextmanager
+def _writer(ctx) -> Iterator[psycopg.Connection]:
+    """One transaction of the upload login, for ctx's company only. That login can't choose the company: it needs the
+    API's signed note (seed/023), which holds while a long document is written."""
+    proof = db.scope_proof(ctx, "ingest", WRITE_SECONDS)
+    with db.scoped_connection(db.Proven(ctx.tenant, ctx.role, ctx.user, proof), "ingest") as conn:
+        yield conn
 
 
 def _readers(ctx, space: str) -> list[str]:
@@ -159,7 +172,7 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     readers = _readers(ctx, space)
     model = embeddings.model_id()
     total = len(chunks)
-    with db.scoped_connection(ctx, "ingest") as conn:
+    with _writer(ctx) as conn:
         if new:   # or deleted before: then it belongs to whoever uploads it now
             conn.execute("INSERT INTO kb_documents (doc_id, tenant, space, uploader, title, kind, size_bytes, sha256, "
                          "trust_tier, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'indexed') "
@@ -248,7 +261,7 @@ def delete(ctx, doc_id: str) -> dict:
     reviewer = policy.may_review_ingest(ctx.role) and ctx.role in _readers(ctx, space)
     if uploader != ctx.user and not reviewer:
         raise IngestRefused("delete_role", "Only the uploader or a manager who reads its section may delete it.", 403)
-    with db.scoped_connection(ctx, "ingest") as conn:
+    with _writer(ctx) as conn:
         removed = conn.execute("DELETE FROM kb_articles WHERE tenant = %s AND doc_id = %s",
                                (ctx.tenant, doc_id)).rowcount
         conn.execute("UPDATE ingest_quarantine SET status = 'discarded', reviewed_by = %s, reviewed_at = now() "
@@ -266,7 +279,7 @@ def quarantine(ctx) -> list[dict]:
     if not policy.may_review_ingest(ctx.role):
         raise IngestRefused("review_role", "Only a manager reviews the quarantine.", 403)
     spaces = [r[0] for r in db.scoped_rows(ctx, "SELECT space FROM kb_space_access WHERE role = %s", (ctx.role,))]
-    with db.scoped_connection(ctx, "ingest") as conn:
+    with _writer(ctx) as conn:
         rows = conn.execute("SELECT q.id, q.doc_id, d.title, d.space, d.uploader, q.ordinal, q.text, q.score, q.reasons, "
                             "q.created_at FROM ingest_quarantine q JOIN kb_documents d USING (doc_id) "
                             "WHERE q.status = 'held' AND d.space = ANY(%s) ORDER BY q.created_at",
@@ -283,7 +296,7 @@ def review(ctx, item_id: int, action: str) -> dict:
     item = held.get(item_id)
     if item is None:
         raise IngestRefused("not_found", "No such held chunk.", 404)
-    with db.scoped_connection(ctx, "ingest") as conn:
+    with _writer(ctx) as conn:
         decided = conn.execute("UPDATE ingest_quarantine SET status = %s, reviewed_by = %s, reviewed_at = now() "
                                "WHERE id = %s AND status = 'held'",
                                ("restored" if action == "restore" else "discarded", ctx.user, item_id)).rowcount

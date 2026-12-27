@@ -19,7 +19,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 4 | The review bot runs the pull request's own code with the model key | True, but only for people who may push to the repository. Running it from `main` is not enough, because the same pull request can change the workflow; a GitHub environment that asks for approval is | High | Low | Read | Open, accepted in ADR 0028 |
 | 5 | A sandbox program can read the AWS keys of its Lambda function | True, seen in AWS's own Python image with made-up keys. The keys open no customer data: the role can write its own log and manage network interfaces. A copied key may escape the deny rule, which AWS applies to calls from inside the function | Critical | High | Ran, not on AWS | Open, needs a test on AWS |
 | 6 | "The sandbox holds no secrets" is not true on Lambda | The same issue as 5 | Critical | See 5 | Ran, not on AWS | See 5 |
-| 7 | The gateway's and the researcher's database logins may name any company | True, known since ADR 0029. The upload login and the web logins may too, which the audit missed | High | Medium | Ran | Open |
+| 7 | The gateway's and the researcher's database logins may name any company | True, known since ADR 0029. The upload login and the web logins may too, which the audit missed | High | Medium | Ran | Fixed (B-148, ADR 0034) |
 | 8 | A small DOCX unpacks to gigabytes before its size is checked | True: 1 MB used 2 GB of memory | High | High | Ran | Fixed (B-129) |
 | 9 | The Lambda sandbox collects all output before cutting it | True, but it ends only that person's own call; the next one worked | High | Low | Ran, not on AWS | Open |
 | 10 | The approval of a web search is not used up | True, but only the same question can be asked again, within two minutes and the daily limit | High | Low | Read | Open |
@@ -33,7 +33,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 18 | PDFs have no page limit | True: 500 pages in 0.07 MB used 2 GB and 25 seconds. A long honest manual could do the same | none | High | Ran | Fixed (B-130) |
 | 19 | Uploads: the size is checked late, and no company has a quota | Partly. There is no quota on the shared 1 GB. The upload API can't be reached from the internet; the open end is the upload page, which allows Streamlit's default of 200 MB | none | Low | Read | Open |
 | 20 | The researcher runs in the API's pod | True: it has the API's network rules and AWS identity | High | Medium | Read | Open |
-| 21 | The counter of web searches trusts its caller | True, but that service holds the search key itself, so it can only use up another company's day | Medium | Low | Ran | Open |
+| 21 | The counter of web searches trusts its caller | True, but that service holds the search key itself, so it can only use up another company's day | Medium | Low | Ran | Fixed (B-148, ADR 0034) |
 | 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Open |
 | 23 | Model costs are not limited well enough | Partly. Token, call and time limits always work, and the cloud sets prices. There is no daily limit per person or company, and the researcher's tokens are not counted | none | Low | Read | Open |
 | 24 | A sign-in started in one browser can end in another | True for the page's own check. An attacker with an account could sign a victim in as the attacker | to be confirmed | Medium | Ran in part | Open |
@@ -60,5 +60,5 @@ Found by our own review of the same day.
 1. The sign-in (B-122 to B-124).
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
-4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21; uploads: 16, 17, 19.
+4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19.
 5. After that: approvals and token signing (10, 11, 12, 15); 3, 4, 20, 24; the rest.

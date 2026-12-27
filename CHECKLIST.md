@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-26 (labels before the model). Done items are ticked and struck out.
+Updated 2026-12-26 (every database login works for one company). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -25,15 +25,15 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: tie the database logins of the gateway, the researcher and the ingest job to one company at a time, like
-  the tool servers' (audit findings 7 and 21, docs/security-audit-2026-12-24.md). The cloud is ready: the first session
+- **NEXT STEP**: uploads: no unmasked personal data when the scanner fails, hidden HTML text, and size limits (audit
+  findings 16, 17 and 19, docs/security-audit-2026-12-24.md). The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 21 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 19 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-147; Docker services up, a new
-  database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1434 tests: 1414 passed, 1
+- Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-149; Docker services up, a new
+  database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1466 tests: 1446 passed, 1
   expected failure (password spraying per address), 19 skipped (tools and keys that were not there). Policy unit tests: 77 of 77 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
@@ -67,6 +67,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] On the PC, when the local data may go: `docker compose down -v`, `docker compose up -d`, `python -m services.migrate`.
       Until then the old data volume goes on working with its superuser
 - [ ] On AWS: the next session starts the database without a superuser for the first time
+- [x] ~~The database logins of the gateway, the researcher, the uploads and the web search count work for one company at a
+      time (B-148, B-149, ADR 0034, 2026-12-26)~~
+- [ ] On AWS: ask for a web search and upload a file once, so each of these logins has worked there with its note
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least

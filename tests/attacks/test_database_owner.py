@@ -6,7 +6,6 @@ superuser the owner is also the one role that row-level security does not hold f
 may own a table or become the owner."""
 import os
 import re
-import subprocess
 
 import psycopg
 import pytest
@@ -15,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from services import config, db, secrets
 from tests.attacks.test_security_review import ROOT, _pods, _rendered_chart
+from tests.helpers import as_superuser, take_forbidden_rights_back
 
 RUNTIME_ROLES = {"zta_app", "zta_ingest", "zta_kb_reader", "zta_ticket_reader", "zta_gateway",
                  "zta_approval_consumer", "zta_web_search", "zta_researcher"}
@@ -80,14 +80,6 @@ def test_no_runtime_role_owns_a_table_or_can_become_the_owner():
     assert {name for (name,) in found} == RUNTIME_ROLES
 
 
-def as_superuser(sql: str) -> None:
-    """Inside the database's container, the only place where the superuser can log in: nobody knows its password."""
-    done = subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-q", "-v", "ON_ERROR_STOP=1",
-                           "-U", "postgres", "-d", "zta", "-c", sql],
-                          cwd=ROOT, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-
-
 CHECKED_ROLES = {   # migration: the role that it checks here
     "022_owner_without_superuser.sql": "zta_app",
 }
@@ -95,7 +87,7 @@ CHECKED_ROLES = {   # migration: the role that it checks here
 
 @pytest.fixture(params=["any table in public", "one with row-level security elsewhere"])
 def a_table_of_each_role(request, new_volume):
-    # The migration looked in public only, the start of the app only for row-level security (B-214).
+    # Either kind makes the role an owner for whom no rule holds, so both checks have to look at both (B-214).
     elsewhere = request.param != "any table in public"
     as_superuser("CREATE SCHEMA test_owned" + "".join(
         f"; CREATE TABLE {table} (id int); ALTER TABLE {table} OWNER TO {role}"
@@ -103,8 +95,7 @@ def a_table_of_each_role(request, new_volume):
         for role in CHECKED_ROLES.values()
         for table in [f"{'test_owned' if elsewhere else 'public'}.test_of_{role}"]))
     yield
-    as_superuser("DROP SCHEMA test_owned CASCADE; DROP TABLE IF EXISTS "
-                 + ", ".join(f"public.test_of_{role}" for role in CHECKED_ROLES.values()))
+    take_forbidden_rights_back()
 
 
 @pytest.mark.parametrize("migration", CHECKED_ROLES)
@@ -127,7 +118,7 @@ def one_step_from_above_the_rules(request, new_volume):
     as_superuser(f"CREATE ROLE above_the_rules {request.param}; "
                  f"GRANT above_the_rules TO {', '.join(CHECKED_ROLES.values())}")
     yield
-    as_superuser("DROP ROLE above_the_rules")
+    take_forbidden_rights_back()
 
 
 @pytest.mark.parametrize("migration", CHECKED_ROLES)

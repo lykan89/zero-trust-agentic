@@ -2,8 +2,7 @@
 -- services/db.py runs this file again in every migration.
 --
 --   web_search_days    how many searches each organisation started on a day (UTC). No question, no page, no person.
---   take_web_search()  the only way to count (SECURITY DEFINER): true and one more if the day still has room, else
---                      false. One statement, so two searches at the same moment cannot both take the last place.
+--   take_web_search()  the only way to count (SECURITY DEFINER), in seed/023.
 --   zta_web_search     the web tool server: may call take_web_search() and touch no table.
 --   zta_researcher     web-researcher as its own process (VAULT_IDENTITY=researcher): reads the kill switches and
 --                      appends audit rows, like zta_gateway (seed/016). No table with company data.
@@ -35,21 +34,8 @@ REVOKE ALL ON web_search_days FROM zta_app, zta_web_search, zta_researcher;
 REVOKE ALL ON tickets, ticket_comments, kb_articles, kb_space_access, app_users, audit_log, kill_switches,
     approval_queue, approval_grants FROM zta_web_search, zta_researcher;
 GRANT SELECT ON kill_switches TO zta_researcher;
-GRANT SELECT, INSERT (tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash, key_id)
-    ON audit_log TO zta_researcher;
+GRANT SELECT (tenant, seq, hash), INSERT (tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash,
+    key_id) ON audit_log TO zta_researcher;   -- reads the end of the chain, not what it says
 
-CREATE OR REPLACE FUNCTION take_web_search(p_tenant text, p_limit integer)
-RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE
-    today date := (clock_timestamp() AT TIME ZONE 'UTC')::date;
-BEGIN
-    IF p_limit < 1 THEN
-        RETURN false;
-    END IF;
-    DELETE FROM web_search_days WHERE day < today - 30;
-    INSERT INTO web_search_days AS d (tenant, day, used) VALUES (p_tenant, today, 1)
-        ON CONFLICT (tenant, day) DO UPDATE SET used = d.used + 1 WHERE d.used < p_limit;
-    RETURN FOUND;
-END $$;
-REVOKE ALL ON FUNCTION take_web_search(text, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION take_web_search(text, integer) TO zta_web_search, zta_app;
+-- Until 2026-12-26 this function took the company from its caller. seed/023 has the one that asks for proof.
+DROP FUNCTION IF EXISTS take_web_search(text, integer);

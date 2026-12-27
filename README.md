@@ -525,8 +525,9 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   gets the SMTP secret and a login that may only spend approvals; the code-runner gets nothing. When the
   gateway runs on its own (`VAULT_IDENTITY=gateway`) it has its own login too, for the kill switch and the
   audit log. A token for one server
-  is refused by every other one. The kb-search and tickets logins see a row only with the API's signed note of tenant,
-  role and person, which travels in the tool token (seed/020, ADR 0029). With Vault on, the static demo logins cannot log in at all.
+  is refused by every other one. Every login but the API's own and the email server's works only with the API's signed
+  note of tenant, role and person, which travels in the token (seed/020 and 023, ADRs 0029 and 0034). With Vault on,
+  the static demo logins cannot log in at all.
 
 ## Tracing (Pydantic Logfire)
 

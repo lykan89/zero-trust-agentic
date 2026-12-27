@@ -73,7 +73,7 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
   the keyed chain move to `audit_log_unkeyed` (owner only). ADR 0023.
 
 - 019_web_research.sql: 2026-12-22. `web_search_days` (how many web searches an organisation started on a day; no
-  question, no person) and `take_web_search()` (SECURITY DEFINER: counts one more while the day has room, else false);
+  question, no person), which only `take_web_search()` (in 023, SECURITY DEFINER) counts;
   the group roles `zta_web_search` and `zta_researcher`. ADR 0026.
 
 - 020_scope_proof.sql: 2026-12-23. The logins of the kb-search and tickets servers see a row only with the API's signed
@@ -86,5 +86,8 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
 - 022_owner_without_superuser.sql: 2026-12-26. Lets Vault's own login hand out the group roles, and stops the migration if
   one of them owns a table, can become the owner or may bypass row-level security. ADR 0033.
 
-`python -m services.migrate` runs 003 to 022 and records them in `schema_migrations`, so an older database is
+- 023_every_login_one_company.sql: 2026-12-26. The logins of the gateway, the researcher and the upload pipeline need the
+  signed note of 020 too, and `take_web_search()` counts for the company in it (it moved here from 019). ADR 0034.
+
+`python -m services.migrate` runs 003 to 023 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

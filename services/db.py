@@ -25,6 +25,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -40,7 +41,7 @@ MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql
               "013_refresh_tokens.sql", "014_keycloak_sessions.sql", "015_kb_chunks.sql",
               "016_least_privilege_roles.sql", "017_approval_grants.sql", "018_audit_key.sql",
               "019_web_research.sql", "020_scope_proof.sql", "021_upload_again.sql",
-              "022_owner_without_superuser.sql"]
+              "022_owner_without_superuser.sql", "023_every_login_one_company.sql"]
 # Roles with a static demo password. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
 STATIC_LOGINS = ("zta_app", "zta_ingest")  # 003 runs with the indexer (services/kb/index.py)
@@ -127,11 +128,20 @@ def wait_for_schema(timeout: float) -> None:
 
 
 class Scope(Protocol):
-    """Who is asking: a SecurityContext (services/auth/models.py) has these fields. In a tool server it is a ToolCaller
-    (services/mcp_servers/common.py), which also has scope_proof: the API's signed word for these three."""
+    """Who is asking: a SecurityContext (services/auth/models.py) has these fields. Outside the API's own login it also
+    has scope_proof, the API's signed word for these three (Proven below, ToolCaller in the tool servers)."""
     tenant: str
     role: str
     user: str
+
+
+@dataclass(frozen=True)
+class Proven:
+    """A Scope with its proof."""
+    tenant: str
+    role: str
+    user: str
+    scope_proof: str = field(repr=False)
 
 
 class _Connection(psycopg.Connection):
@@ -196,8 +206,9 @@ def scoped_connection(scope: Scope, login: str = "runtime") -> Iterator[psycopg.
 
 
 def scope_proof(scope: Scope, server: str, seconds: int) -> str:
-    """Postgres's signed note that `scope` is who the tool server `server` works for, for this many seconds
-    (seed/020_scope_proof.sql). Only the API's login may ask for one: call it for a person whose sign-in was checked."""
+    """Postgres's signed note that `scope` is who `server` works for, for this many seconds: a tool server, "gateway",
+    "ingest" or an agent, "web-researcher" (seed/020_scope_proof.sql, 023). Only the API's login may ask for one: call
+    it for a person whose sign-in was checked."""
     with runtime_connection() as conn:
         return conn.execute("SELECT scope_proof(%s, %s, %s, %s, %s)",
                             (scope.tenant, scope.role, scope.user, server, seconds)).fetchone()[0]

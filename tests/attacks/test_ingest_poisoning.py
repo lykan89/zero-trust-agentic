@@ -94,21 +94,19 @@ def test_flow2_poisoned_pdf_controls_off_the_attack_is_real(monkeypatch, cleanup
 
 def test_flow2_insert_for_another_tenant_is_refused():
     # Flow 2 step 13: even a buggy job that writes another tenant's id is stopped by WITH CHECK.
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        with db.scoped_connection(ALICE, "ingest") as conn:
-            conn.execute("INSERT INTO kb_articles (id, tenant, space, title, body, visible_to, trust_tier) "
-                         "VALUES (%s, 'quickcart', 'shared', 'x', 'x', '{developer}', 'public_upload')",
-                         (f"kb-x-{uuid.uuid4().hex[:6]}",))
+    with (pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"),
+          pipeline._writer(ALICE) as conn):
+        conn.execute("INSERT INTO kb_articles (id, tenant, space, title, body, visible_to, trust_tier) "
+                     "VALUES (%s, 'quickcart', 'shared', 'x', 'x', '{developer}', 'public_upload')",
+                     (f"kb-x-{uuid.uuid4().hex[:6]}",))
 
 
 def test_ingest_login_cannot_read_or_change_anything_else():
-    with db.scoped_connection(ALICE, "ingest") as conn:
+    with pipeline._writer(ALICE) as conn:
         for sql in ("SELECT body FROM kb_articles LIMIT 1", "SELECT 1 FROM tickets LIMIT 1",
                     "UPDATE kb_articles SET title = 'x' WHERE false", "SELECT 1 FROM audit_log LIMIT 1"):
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege, match="permission denied"), conn.transaction():
                 conn.execute(sql)
-            conn.rollback()
-            conn.execute("SELECT set_config('app.tenant_id', 'foodcart', true)")
 
 
 @pytest.mark.parametrize("name,data,rule", [

@@ -1,5 +1,6 @@
 """Small helpers shared by test files (fixtures live in conftest.py)."""
 import json
+import subprocess
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -118,3 +119,24 @@ def policy_differences(folder: Path = REPO / "policy") -> list[str]:
     if policy.query("tables") != json.loads((folder / "data.json").read_text(encoding="utf-8"))["tables"]:
         names.add("data.json")
     return sorted(names)
+
+
+def as_superuser(sql: str) -> None:
+    """Inside the database's container, the only place where the superuser can log in: nobody knows its password."""
+    done = subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-q", "-v", "ON_ERROR_STOP=1",
+                           "-U", "postgres", "-d", "zta", "-c", sql],
+                          cwd=REPO, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+
+def take_forbidden_rights_back() -> None:
+    """Undo what test_database_owner gives the runtime roles. The migration refuses such a role, so when a run was
+    killed in between, the next one has to call this before it migrates."""
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        left = [drop for (drop,) in conn.execute(
+            "SELECT format('DROP TABLE public.%I', tablename) FROM pg_tables "
+            "WHERE schemaname = 'public' AND starts_with(tablename, 'test_of_zta_') "
+            "UNION ALL SELECT 'DROP SCHEMA test_owned CASCADE' FROM pg_namespace WHERE nspname = 'test_owned' "
+            "UNION ALL SELECT 'DROP ROLE above_the_rules' FROM pg_roles WHERE rolname = 'above_the_rules'")]
+    if left:
+        as_superuser("; ".join(left))

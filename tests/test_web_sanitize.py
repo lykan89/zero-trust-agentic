@@ -14,7 +14,7 @@ from services.ingest import screening
 from services.ingest.cleaning import clean_markdown
 from services.web import firecrawl, quota, sanitize, sources
 from tests.fake_firecrawl import page
-from tests.helpers import act_as, security_context
+from tests.helpers import act_as, as_tool_server, security_context
 
 ALICE = security_context("alice", "foodcart", "developer")
 LIAM = security_context("liam", "quickcart", "developer")
@@ -282,14 +282,23 @@ def test_no_key_and_no_server(web, monkeypatch):
 
 # ------------------------------------------------------------------ the daily count
 
+def _take(ctx, limit: int) -> bool:
+    return quota.take(as_tool_server(ctx, "web"), limit)
+
+
 def test_ten_a_day_per_organisation(web):
-    assert [quota.take(ALICE, 10) for _ in range(11)] == [True] * 10 + [False]
-    assert quota.take(LIAM, 10) is True and quota.take(LIAM, 0) is False
+    assert [_take(ALICE, 10) for _ in range(11)] == [True] * 10 + [False]
+    assert _take(LIAM, 10) is True and _take(LIAM, 0) is False
+
+
+def test_no_search_is_counted_without_the_apis_note(web):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="no valid scope proof"):
+        quota.take(ALICE, 10)
 
 
 def test_two_at_once_cannot_both_take_the_last_one(web):
     taken = []
-    threads = [threading.Thread(target=lambda: taken.append(quota.take(ALICE, 5))) for _ in range(12)]
+    threads = [threading.Thread(target=lambda: taken.append(_take(ALICE, 5))) for _ in range(12)]
     for t in threads:
         t.start()
     for t in threads:
@@ -300,26 +309,28 @@ def test_two_at_once_cannot_both_take_the_last_one(web):
 def test_yesterday_does_not_count(web):
     with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
         conn.execute("INSERT INTO web_search_days VALUES ('foodcart', (now() AT TIME ZONE 'UTC')::date - 1, 10)")
-    assert quota.take(ALICE, 1) is True and quota.take(ALICE, 1) is False
+    assert _take(ALICE, 1) is True and _take(ALICE, 1) is False
 
 
 def test_the_web_servers_role_can_count_and_nothing_else(web):
     with psycopg.connect(config.DATABASE_URL) as conn, act_as(conn, "zta_web_search"):
-        assert conn.execute("SELECT take_web_search('foodcart', 10)").fetchone() == (True,)
+        conn.execute("SELECT set_config('app.scope_proof', %s, true)", (db.scope_proof(ALICE, "web", 60),))
+        assert conn.execute("SELECT take_web_search(10)").fetchone() == (True,)
         for sql in ("SELECT * FROM web_search_days", "DELETE FROM web_search_days", "SELECT * FROM kb_articles",
                     "SELECT * FROM tickets", "SELECT * FROM app_users", "SELECT * FROM audit_log",
                     "INSERT INTO web_search_days VALUES ('foodcart', now()::date, 0)"):
-            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege, match="permission denied"), conn.transaction():
                 conn.execute(sql)
 
 
 def test_the_researchers_role_reads_the_kill_switches_and_writes_audit_rows(web):
     with psycopg.connect(config.DATABASE_URL) as conn, act_as(conn, "zta_researcher"):
+        conn.execute("SELECT set_config('app.scope_proof', %s, true)", (db.scope_proof(ALICE, "web-researcher", 60),))
         conn.execute("SELECT count(*) FROM kill_switches")
         for sql in ("SELECT * FROM kb_articles", "SELECT * FROM tickets", "SELECT * FROM approval_grants",
-                    "SELECT take_web_search('foodcart', 10)", "DELETE FROM audit_log",
+                    "SELECT take_web_search(10)", "DELETE FROM audit_log",
                     "UPDATE kill_switches SET reason = 'x'"):
-            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege, match="permission denied"), conn.transaction():
                 conn.execute(sql)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):   # the app itself only counts, it does not reset
         db.app_rows("UPDATE web_search_days SET used = 0 RETURNING used")

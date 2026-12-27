@@ -47,6 +47,9 @@ One Vault identity per tool server (the plan's "Vault database roles per tool"):
     researcher  AppRole zta-researcher                       database/creds/zta-researcher (member of zta_researcher:
                                                              read kill switches, append audit rows), the audit key
 
+Every database login here but the API's, the email server's and the migration's works only for the person in the API's
+signed note, which comes with the request (seed/020, 023).
+
 Each AppRole login returns a token for that identity only (one hour, renewed by logging in again). The
 AppRole secret ids are each identity's "secret zero" (VAULT_SECRET_ID_<IDENTITY>). In dev they are fixed values
 from vault/init.sh, all in one .env that every local process reads anyway. In the cloud each one is its own random
