@@ -93,7 +93,7 @@ class TenantScopedSaver(PostgresSaver):
 
 
 def setup() -> None:
-    """Creates the saver's tables (as the superuser, like every migration), then the row-level security."""
+    """Creates the saver's tables (as the owner, like every migration), then the row-level security."""
     from services import secrets
 
     with psycopg.connect(secrets.admin_database_url(), autocommit=True, prepare_threshold=0,

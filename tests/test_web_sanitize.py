@@ -14,7 +14,7 @@ from services.ingest import screening
 from services.ingest.cleaning import clean_markdown
 from services.web import firecrawl, quota, sanitize, sources
 from tests.fake_firecrawl import page
-from tests.helpers import security_context
+from tests.helpers import act_as, security_context
 
 ALICE = security_context("alice", "foodcart", "developer")
 LIAM = security_context("liam", "quickcart", "developer")
@@ -304,8 +304,7 @@ def test_yesterday_does_not_count(web):
 
 
 def test_the_web_servers_role_can_count_and_nothing_else(web):
-    with psycopg.connect(config.DATABASE_URL) as conn:
-        conn.execute("SET ROLE zta_web_search")
+    with psycopg.connect(config.DATABASE_URL) as conn, act_as(conn, "zta_web_search"):
         assert conn.execute("SELECT take_web_search('foodcart', 10)").fetchone() == (True,)
         for sql in ("SELECT * FROM web_search_days", "DELETE FROM web_search_days", "SELECT * FROM kb_articles",
                     "SELECT * FROM tickets", "SELECT * FROM app_users", "SELECT * FROM audit_log",
@@ -315,8 +314,7 @@ def test_the_web_servers_role_can_count_and_nothing_else(web):
 
 
 def test_the_researchers_role_reads_the_kill_switches_and_writes_audit_rows(web):
-    with psycopg.connect(config.DATABASE_URL) as conn:
-        conn.execute("SET ROLE zta_researcher")
+    with psycopg.connect(config.DATABASE_URL) as conn, act_as(conn, "zta_researcher"):
         conn.execute("SELECT count(*) FROM kill_switches")
         for sql in ("SELECT * FROM kb_articles", "SELECT * FROM tickets", "SELECT * FROM approval_grants",
                     "SELECT take_web_search('foodcart', 10)", "DELETE FROM audit_log",

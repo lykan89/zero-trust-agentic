@@ -108,6 +108,7 @@ async def lifespan(_app: FastAPI):
         # Embed any knowledge base article that has no vector yet, so semantic search covers it.
         count = index_articles()
         logfire.info("knowledge base ready: embedded {count} new article(s)", count=count)
+    db.check_runtime_logins()   # row-level security must hold for every request
     if no_model_for_confidential_text():
         logfire.warn("no model here may be sent confidential text: a question about a ticket or a confidential section "
                      "ends without an answer. Set TRUSTED_MODEL, or OPENAI_CLEARED_FOR (.env.example, ADR 0032)")

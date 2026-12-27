@@ -1,6 +1,6 @@
 """Where the app's credentials come from (iteration 5, closes F10 when Vault is on).
 
-Without Vault (VAULT_ADDR empty): the static settings from .env, as before. DATABASE_URL (the superuser
+Without Vault (VAULT_ADDR empty): the static settings from .env, as before. DATABASE_URL (the owner
 "app", migrations and the indexer), APP_DATABASE_URL (the runtime role zta_app, a fixed password) and
 SMTP_HOST/SMTP_PORT. That is fault F10: one shared password per role, valid forever, in a file.
 
@@ -24,9 +24,10 @@ pick up the new login, and pooled connections are retired before their login exp
 
 Still static in dev on purpose, and written down here so it is not forgotten: Vault's own token in .env
 (the "secret zero"; in the cloud the API authenticates to Vault with its workload identity instead), the
-dev Vault's root token, and the "app" superuser password that Vault itself uses to create logins (in
-production Vault rotates it with database/rotate-root/zta, after which no person knows it; a dev Vault
-keeps everything in memory and would lose it on restart, so vault/init.sh does not rotate it).
+dev Vault's root token, and the password of "zta_vault", with which Vault itself logs in to create logins (no
+superuser, owns nothing: postgres/roles.sql; in production Vault rotates it with database/rotate-root/zta, after
+which no person knows it; a dev Vault keeps everything in memory and would lose it on restart, so vault/init.sh
+does not rotate it).
 
 One Vault identity per tool server (the plan's "Vault database roles per tool"):
 

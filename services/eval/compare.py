@@ -164,7 +164,7 @@ def _planted(text: str) -> tuple[Callable[[], None], Callable[[], None]]:
         tools.add_comment(context("bob"), "FC-4521", text)
 
     def cleanup():
-        with psycopg.connect(secrets.admin_database_url()) as conn:  # the superuser: the app itself cannot delete comments
+        with psycopg.connect(secrets.admin_database_url()) as conn:  # the owner: the app itself cannot delete comments
             secrets.assume_owner_role(conn)
             conn.execute("DELETE FROM ticket_comments WHERE author = 'bob' AND body = %s", (text,))
     return setup, cleanup

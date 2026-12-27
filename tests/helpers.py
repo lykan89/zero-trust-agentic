@@ -40,6 +40,17 @@ def security_context(user="alice", tenant="foodcart", role="developer") -> Secur
                            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30))
 
 
+@contextmanager
+def act_as(conn, role: str) -> Iterator[None]:
+    """The block runs as a group role, and nothing of it stays: the owner is no superuser (ADR 0033), so it joins the
+    role first, and that must not outlive the test."""
+    name = psycopg.sql.Identifier(role)
+    with conn.transaction(force_rollback=True):
+        conn.execute(psycopg.sql.SQL("GRANT {} TO CURRENT_USER WITH SET TRUE").format(name))
+        conn.execute(psycopg.sql.SQL("SET LOCAL ROLE {}").format(name))
+        yield
+
+
 def someone(tenant: str, role: str) -> SecurityContext:
     """The person with this role in the tenant: a demo user, or one that throwaway_accounts() made."""
     return security_context(USER_FOR.get((tenant, role), f"{role}-{tenant}"), tenant, role)

@@ -120,7 +120,7 @@ class Settings(BaseSettings):
     INJECTION_MODEL_FLOOR: float = Field(0.5, ge=0, le=1)   # a lower probability is ignored
 
     # ------------------------------------------------------------------ databases
-    DATABASE_URL: str = "postgresql://app:app@localhost:5432/zta"  # superuser: migrations, indexer
+    DATABASE_URL: str = "postgresql://app:app@localhost:5432/zta"  # the owner: migrations, indexer
     # Runtime role for every request's queries: no superuser, no BYPASSRLS, read-only except adding ticket
     # comments (seed/005_row_level_security.sql, seed/008_ticket_comments.sql)
     APP_DATABASE_URL: str = "postgresql://zta_app:zta_app@localhost:5432/zta"

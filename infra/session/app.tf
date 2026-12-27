@@ -24,7 +24,7 @@ resource "kubernetes_namespace_v1" "zta" {
 # --- Random per-session secrets ---------------------------------------------------------------------------------
 resource "random_password" "app" {
   for_each = toset([
-    "postgres", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api", "log-key",
+    "postgres", "vault-db", "keycloak-db", "keycloak-admin", "keycloak-client", "vault-root", "vault-api", "log-key",
   ])
 
   length  = 32
@@ -205,6 +205,9 @@ resource "helm_release" "app" {
     }
     albSourceCidrs = module.vpc.public_subnets_cidr_blocks
     files = {
+      postgresFirstStart = file("${path.module}/../../postgres/first-start.sh")
+      postgresRoles      = file("${path.module}/../../postgres/roles.sql")
+
       seed      = { for f in fileset("${path.module}/../../seed", "*.sql") : f => file("${path.module}/../../seed/${f}") }
       policy    = { for f in fileset("${path.module}/../../policy", "*.{rego,json}") : f => file("${path.module}/../../policy/${f}") if !endswith(f, "_test.rego") }
       vaultInit = file("${path.module}/../../vault/init.sh")
@@ -218,6 +221,7 @@ resource "helm_release" "app" {
     type = "literal"
     value = jsonencode({
       postgresPassword      = random_password.app["postgres"].result
+      vaultDbPassword       = random_password.app["vault-db"].result
       keycloakDbPassword    = random_password.app["keycloak-db"].result
       keycloakAdminPassword = random_password.app["keycloak-admin"].result
       keycloakClientSecret  = random_password.app["keycloak-client"].result

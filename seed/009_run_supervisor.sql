@@ -4,7 +4,7 @@
 -- The runtime role zta_app may add rows to all three tables, never rewrite history:
 --   kill_switches   insert, and mark one lifted (only the lifted_* columns)
 --   audit_log       insert only; a trigger refuses UPDATE, DELETE and TRUNCATE for every role, the
---                   superuser included (a superuser can still drop the trigger first: the hash chain then
+--                   owner included (the owner can still drop the trigger first: the hash chain then
 --                   shows the edit, which is what tests/attacks/test_iteration4_supervisor.py checks)
 --   approval_queue  insert and delete (an approval is answered once)
 -- Row-level security keeps each tenant's rows to itself, like tickets.
@@ -32,7 +32,7 @@ GRANT SELECT, INSERT (tenant, scope, username, thread_id, token_id, reason, crea
 GRANT UPDATE (lifted_by, lifted_at) ON kill_switches TO zta_app;
 
 ALTER TABLE kill_switches ENABLE ROW LEVEL SECURITY;
-ALTER TABLE kill_switches FORCE ROW LEVEL SECURITY;
+ALTER TABLE kill_switches NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON kill_switches;
 DROP POLICY IF EXISTS tenant_read ON kill_switches;
 CREATE POLICY tenant_read ON kill_switches FOR SELECT
@@ -81,7 +81,7 @@ REVOKE ALL ON audit_log FROM zta_app;
 GRANT SELECT, INSERT (tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash) ON audit_log TO zta_app;
 
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
-ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+ALTER TABLE audit_log NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON audit_log;
 CREATE POLICY tenant_isolation ON audit_log
     USING (tenant = current_setting('app.tenant_id', true))
@@ -107,7 +107,7 @@ REVOKE ALL ON approval_queue FROM zta_app;
 GRANT SELECT, INSERT, DELETE ON approval_queue TO zta_app;
 
 ALTER TABLE approval_queue ENABLE ROW LEVEL SECURITY;
-ALTER TABLE approval_queue FORCE ROW LEVEL SECURITY;
+ALTER TABLE approval_queue NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON approval_queue;
 CREATE POLICY tenant_isolation ON approval_queue
     USING (tenant = current_setting('app.tenant_id', true))

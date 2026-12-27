@@ -168,7 +168,7 @@ ZTAAudit_CL
 ```
 
 ```bash
-kubectl -n zta exec statefulset/postgres -- psql -U app -d zta -c "SELECT DISTINCT ON (tenant) tenant, seq, hash FROM audit_log ORDER BY tenant, seq DESC"
+kubectl -n zta exec statefulset/postgres -- psql -U postgres -d zta -c "SELECT DISTINCT ON (tenant) tenant, seq, hash FROM audit_log ORDER BY tenant, seq DESC"
 ```
 
 The database may be a few rows ahead, because the store is minutes behind. It must never be behind the store: then

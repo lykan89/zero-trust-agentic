@@ -45,7 +45,7 @@ GRANT SELECT, INSERT (approval_id, tenant, username, thread_id, call_id, tool, a
     ON approval_grants TO zta_app;
 
 ALTER TABLE approval_grants ENABLE ROW LEVEL SECURITY;
-ALTER TABLE approval_grants FORCE ROW LEVEL SECURITY;
+ALTER TABLE approval_grants NO FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_read ON approval_grants;
 CREATE POLICY tenant_read ON approval_grants FOR SELECT
     USING (tenant = current_setting('app.tenant_id', true));
