@@ -332,7 +332,7 @@ def _trace(messages: list[BaseMessage], ctx: SecurityContext) -> list[dict]:
     for m in messages[start:]:
         if isinstance(m, AIMessage):
             for c in m.tool_calls:
-                calls[c["id"]] = {"tool": c["name"], "args": c["args"], "result": None}
+                calls[c["id"]] = {"id": c["id"], "tool": c["name"], "args": c["args"], "result": None}
         elif isinstance(m, ToolMessage) and m.tool_call_id in calls:
             calls[m.tool_call_id]["result"] = labels.unfence(str(m.content))  # the fence is for the model
             calls[m.tool_call_id]["refused"] = m.status == "error"
@@ -765,9 +765,12 @@ def answer_approval(approval_id: UUID, req: ApproverAnswer, ctx: ActingContext):
         _put_back(item)
     if isinstance(result, JSONResponse):
         return result
-    # The approver sees the outcome, not the requester's conversation.
+    # The approver sees what became of the emails they said yes to, not the requester's conversation. The model may have
+    # asked for another one since: that one has no result yet and isn't theirs (B-245).
+    emails = [c for c in result["trace"] if c["tool"] == "send_email" and req.decisions.get(c["id"]) == "approve"]
     return {"status": result["status"], "requested_by": requester.user,
-            "sent": [c["result"] for c in result["trace"] if c["tool"] == "send_email" and not c.get("refused")]}
+            "sent": [c["result"] for c in emails if c.get("refused") is False],
+            "not_sent": [c["result"] or "The run ended before it." for c in emails if c.get("refused") is not False]}
 
 
 # ------------------------------------------------------------------ documents (Flow 2)

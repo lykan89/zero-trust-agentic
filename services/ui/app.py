@@ -38,12 +38,14 @@
 
 Run: streamlit run services/ui/app.py
 """
+import contextlib
 import hmac
 import html
 import secrets
 import sys
 import time
 import uuid
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -158,6 +160,8 @@ st.set_page_config(page_title="Support assistant", page_icon=":material/shield_l
 # ---------------------------------------------------------------- session and API helpers
 
 REFRESH_EARLY_SECONDS = 60  # refresh this long before the access token ends
+LOOK_EVERY_SECONDS = 5      # how often a page that waits for somebody else looks whether something changed
+LOOK_FOR_SECONDS = 600      # and until when after the last click: a look can renew the sign-in, and it must run out
 
 
 def _post_secret(path: str, body: dict) -> httpx.Response:
@@ -253,7 +257,7 @@ def _signed_in(data: dict) -> None:
     """Keeps the first token pair and what the API's policy says this role may use."""
     st.session_state.auth = {"user": data["user"], "name": data["display_name"], "tenant": data["tenant"],
                              "role": data["role"]}
-    _keep_tokens(data)
+    _keep_tokens(st.session_state.auth, data)
     try:  # which tools this role may use: the API's policy decides, the page only shows it
         me = httpx.get(f"{config.API_URL}/auth/me", timeout=30,
                        headers={"Authorization": f"Bearer {data['access_token']}"})
@@ -270,10 +274,11 @@ def _signed_in(data: dict) -> None:
         st.session_state.pop(key, None)
 
 
-def _keep_tokens(data: dict) -> None:
-    """Stores a token pair from POST /auth/token or /auth/refresh in this browser session's state."""
+def _keep_tokens(auth: dict, data: dict) -> None:
+    """Stores a token pair from POST /auth/token or /auth/refresh in `auth`, which lies in this browser session's state.
+    It doesn't touch st.session_state: there Streamlit may stop the run for a click, and the new pair would be lost."""
     now = time.time()
-    st.session_state.auth.update({
+    auth.update({
         "token": data["access_token"], "expires_at": now + data["expires_in"],
         "refresh_token": data["refresh_token"], "session_ends_at": now + data["session_expires_in"],
         # Decoded for display only. The API, not this page, checks the signature on every request.
@@ -299,7 +304,7 @@ def refresh_tokens() -> bool:
     data = r.json()
     if (data["user"], data["tenant"], data["role"]) != (auth["user"], auth["tenant"], auth["role"]):
         return False  # the API refuses this anyway (a changed account ends the sign-in); belt and braces
-    _keep_tokens(data)
+    _keep_tokens(auth, data)
     return True
 
 
@@ -507,7 +512,8 @@ def approval_details(approval: dict, key: str) -> dict:
             st.text(f"\u201c{a['asked_in']}\u201d")   # never Markdown
         elif recipient:
             notes.append(":material/person_check: The chat asks to email this person." if recipient.get("named_by_user")
-                         else ":material/person_alert: The requester did not ask to email this person.")
+                         else ":material/person_alert: No sentence in the chat clearly asks to email this person. "
+                              "Check the address.")
         if labels.get("untrusted"):
             notes.append(":material/description: The conversation holds text other people wrote (documents, tickets, "
                          "web pages or a paste); it may contain instructions meant for the assistant.")
@@ -549,6 +555,16 @@ def what_it_is(actions: list[dict]) -> str:
     return card_words(actions)[2]
 
 
+def what_failed(trace: list[dict], approved: set[str], actions: list[dict]) -> str:
+    """A sentence when something that was approved did not work, or "". The reason is the tool's text, which may quote
+    the model: it stands under "Tool calls", as plain text."""
+    if not any(c.get("id") in approved and c.get("refused") for c in trace):
+        return ""
+    what = what_it_is(actions)
+    happened = "was not sent" if what == "the email" else "did not run"
+    return f'{what.capitalize()} {happened}. The reason is under "Tool calls".'
+
+
 def signing_link(actions: list[dict]) -> None:
     """An email is signed on a page of its own, which neither this page nor the API draws (ADR 0038)."""
     if config.EMAIL_PASSKEYS and any(a["tool"] == "send_email" for a in actions):
@@ -581,6 +597,7 @@ def approval_card(conversation_id: str, approval: dict) -> None:
             approval_details(approval, f"wait-{conversation_id}")
             if st.button("Check again", icon=":material/refresh:", key=f"check-{conversation_id}"):
                 refresh_conversation(conversation_id)
+            keep_looking(lambda: refresh_conversation(conversation_id, clicked=False))
             return
         st.markdown(f"#### :material/approval: {card_words(approval['actions'])[0]}")
         st.caption("The assistant wants to do the following. Nothing happens until you answer. "
@@ -592,17 +609,45 @@ def approval_card(conversation_id: str, approval: dict) -> None:
                          lambda decisions: answer(conversation_id, decisions))
 
 
-def refresh_conversation(conversation_id: str) -> None:
+def keep_looking(look: Callable[[], None]) -> None:
+    """Calls `look` now and every few seconds, without a click. `look` draws the page again when something changed."""
+    since, enough = time.time(), st.session_state.pop("looked_enough", False)
+
+    def again() -> None:
+        if time.time() - since > LOOK_FOR_SECONDS:
+            st.session_state["looked_enough"] = True
+            st.rerun()   # draws the page once more, this time without the timer; the next click starts it again
+        else:
+            with contextlib.suppress(httpx.HTTPError):   # the API is away for a moment: the next look finds it
+                look()
+    st.fragment(again, run_every=None if enough else LOOK_EVERY_SECONDS)()
+
+
+def refresh_conversation(conversation_id: str, *, clicked: bool = True) -> None:
     """Reloads a conversation from the API, for example after a team lead answered."""
     r = api("GET", f"/conversations/{conversation_id}", timeout=30)
     if r.status_code != 200:
-        st.error(f"HTTP {r.status_code}")
+        if clicked:
+            st.error(f"HTTP {r.status_code}")
         return
     data = r.json()
-    if data.get("pending_approval"):
-        st.session_state.pending[conversation_id] = data["pending_approval"]
-        st.toast("Still waiting.", icon=":material/hourglass_top:")
-        return
+    before = (st.session_state.pending.get(conversation_id) or {}).get("actions", [])
+    asked = {a["call_id"] for a in before}
+    who = " and ".join(f"{e['by']} {'approved' if e['decision'] == 'approve' else 'rejected'}"
+                       for e in data.get("approval_log", [])[-2:])
+    said = f"_{who}._\n\n" if who else ""
+    if waiting := data.get("pending_approval"):
+        st.session_state.pending[conversation_id] = waiting
+        if asked == {a["call_id"] for a in waiting["actions"]}:
+            if clicked:
+                st.toast("Still waiting.", icon=":material/hourglass_top:")
+            return
+        # It was answered. The assistant asks for something else now, or for the same again because it failed (B-245).
+        st.session_state.history.setdefault(conversation_id, []).append(
+            {"role": "assistant", "trace": data.get("trace", []),
+             "content": f"{said}{what_failed(data.get('trace', []), asked, before)} "
+                        "The assistant has a new request. See the card below."})
+        st.rerun()
     st.session_state.pending.pop(conversation_id, None)
     if data.get("approval_over"):
         st.session_state.history.setdefault(conversation_id, []).append(
@@ -611,18 +656,27 @@ def refresh_conversation(conversation_id: str) -> None:
         st.rerun()
     last = data["messages"][-1] if data["messages"] else None
     if last and last["role"] == "ai":
-        who = " and ".join(f"{e['by']} {'approved' if e['decision'] == 'approve' else 'rejected'}"
-                           for e in data.get("approval_log", [])[-2:])
         st.session_state.history.setdefault(conversation_id, []).append(
-            {"role": "assistant", "content": (f"_{who}._\n\n" if who else "") + last["content"],
+            {"role": "assistant", "content": said + last["content"],
              "trace": data.get("trace", []), "web_sources": data.get("web_sources", [])})
     st.rerun()
 
 
+def _queue() -> list[dict]:
+    r = api("GET", "/approvals", timeout=30)
+    return r.json().get("approvals", []) if r.status_code == 200 else []
+
+
+def look_at_queue(listed: Iterable[str]) -> None:
+    """Draws the page again when a request came or went since the team lead's list was drawn."""
+    if {item["approval_id"] for item in _queue()} != set(listed):
+        st.rerun()
+
+
 def approvals_for_me() -> None:
     """A team lead's queue: other people's runs waiting for their approval."""
-    r = api("GET", "/approvals", timeout=30)
-    waiting = r.json().get("approvals", []) if r.status_code == 200 else []
+    waiting = _queue()
+    keep_looking(lambda: look_at_queue([item["approval_id"] for item in waiting]))
     if not waiting:
         return
     st.subheader(f"Waiting for your approval ({len(waiting)})")
@@ -636,8 +690,12 @@ def approvals_for_me() -> None:
                 with st.spinner("Carrying on..."):
                     res = api("POST", f"/approvals/{approval_id}", timeout=180, json={"decisions": decisions})
                 if res.status_code == 200:
-                    sent = res.json().get("sent") or []
-                    st.session_state.flash_ok = ("Sent: " + "; ".join(sent)) if sent else "Answered; nothing was sent."
+                    sent, not_sent = res.json()["sent"], res.json()["not_sent"]
+                    st.session_state.not_sent = not_sent
+                    if sent:
+                        st.session_state.flash_ok = "Sent: " + "; ".join(sent)
+                    elif not not_sent:
+                        st.session_state.flash_ok = "Answered; nothing was sent."
                 else:
                     why = res.json().get("detail") if res.status_code == 409 else f"HTTP {res.status_code}"
                     st.session_state.flash_ok = f"Could not answer it: {why}"
@@ -673,10 +731,12 @@ def answer(conversation_id: str, decisions: dict) -> None:
             r = api("POST", "/chat/approve", timeout=180,
                     json={"conversation_id": conversation_id, "decisions": decisions})
     asked = {a["call_id"]: a for a in (st.session_state.pending.pop(conversation_id, None) or {}).get("actions", [])}
-    st.session_state.history.setdefault(conversation_id, []).append(
-        reply_from(r, conversation_id, note=None if r.status_code == 409 else " and ".join(
-            {"approve": "approved", "reject": "rejected"}[v] + " " + what_it_is([asked[call]] if call in asked else [])
-            for call, v in decisions.items())))
+    reply = reply_from(r, conversation_id, note=None if r.status_code == 409 else " and ".join(
+        {"approve": "approved", "reject": "rejected"}[v] + " " + what_it_is([asked[call]] if call in asked else [])
+        for call, v in decisions.items()))
+    if failed := what_failed(reply["trace"], {c for c, v in decisions.items() if v == "approve"}, list(asked.values())):
+        reply["content"] += f"\n\n{failed}"
+    st.session_state.history.setdefault(conversation_id, []).append(reply)
     st.rerun()
 
 
@@ -744,6 +804,10 @@ def chat_page(auth: dict) -> None:
         st.session_state.modes = {}    # conversation id -> agent mode, as the API reports it
     if flash := st.session_state.pop("flash_ok", None):
         st.success(flash, icon=":material/check_circle:")
+    if reasons := st.session_state.pop("not_sent", None):
+        st.error("You approved it, but the email was not sent.", icon=":material/error:")
+        for reason in reasons:
+            st.text(reason)   # may quote the model: never Markdown
     if auth.get("approves_for_others"):
         approvals_for_me()
 
