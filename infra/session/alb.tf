@@ -5,7 +5,8 @@
 #   https://<alb dns name>/           -> ui pod (Streamlit, 8501)
 #   https://<alb dns name>/auth/...   -> keycloak pod (8080), except the admin console and the master realm (403)
 #   https://<alb dns name>:8443/      -> approval page pod (8517; ADR 0038). A port of its own makes it an origin of its
-#                                        own: no script of the chat page can read it or ask for a passkey in its name
+#                                        own: no script of the chat page can read it, and a signature that such a
+#                                        script asks for names the chat page, so the email server refuses it
 #
 # A browser offers no passkey on a page whose certificate it warns about, so approvers trust this one on their computer
 # first (infra/README.md, "The approval page"). With a domain and a real certificate that step is gone.

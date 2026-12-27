@@ -36,7 +36,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 21 | The counter of web searches trusts its caller | True, but that service holds the search key itself, so it can only use up another company's day | Medium | Low | Ran | Fixed (B-148, ADR 0034) |
 | 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Open |
 | 23 | Model costs are not limited well enough | Partly. Token, call and time limits always work, and the cloud sets prices. There is no daily limit per person or company, and the researcher's tokens are not counted | none | Low | Read | Open |
-| 24 | A sign-in started in one browser can end in another | True for the page's own check. An attacker with an account could sign a victim in as the attacker | to be confirmed | Medium | Ran in part | Open |
+| 24 | A sign-in started in one browser can end in another | True for the page's own check. An attacker with an account could sign a victim in as the attacker | to be confirmed | Medium | Ran in part, then fully (2026-12-26) | Fixed (B-163, ADR 0017) |
 | 25 | No TLS between the services or to the mail server | True, known (ADR 0024, topic 9 of the architecture review). Today's mail server is a test one | none | Low | Read | Open |
 | 26 | An email approval is used up before the mail is sent | True, and meant so: the same approval can never send twice | none | none | Read | Stays |
 | 27 | A kill switch pressed and lifted within one token exchange is missed | True, and very narrow | none | Low | Read | Open |
@@ -55,6 +55,7 @@ Found by our own review of the same day.
 | Nothing checks the labels before text goes to the model: confidential tickets reach an outside provider | High with real data | Fixed (B-143, ADR 0032) |
 | The migrations and the indexer need a database superuser, which Amazon RDS doesn't give | Medium | Fixed (B-145, ADR 0033) |
 | On AWS the API's pod can reach the mail server directly, past every approval | High | Fixed (B-162) |
+| A link can put its own words, a link and a picture on the sign-in page | Medium | Fixed (B-164) |
 
 ## The order
 
@@ -62,4 +63,4 @@ Found by our own review of the same day.
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
-5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). Next: 3, 4, 20, 24; the rest.
+5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). Next: 3, 4, 20; the rest.
