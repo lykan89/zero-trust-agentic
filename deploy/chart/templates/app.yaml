@@ -79,6 +79,8 @@
 {{- $_ := set $modelEnv "MODEL_FALLBACK_MODEL" .Values.model.fallbackModel }}
 {{- end }}
 {{- range $c := $comps }}
+{{- /* Which provider's key the pod needs, if any: "model" or "web". Its containers and volumes are named after it. */}}
+{{- $keyFor := ternary "model" (ternary "web" "" (default false $c.webKey)) (default false $c.modelKey) }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -115,20 +117,22 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
-      {{- if or $c.modelKey $c.webKey }}
-      {{- $key := ternary "model" "web" (default false $c.modelKey) }}
+      {{- if $keyFor }}
       # The provider's key (the model's, or Firecrawl's): read from SSM Parameter Store with the pod's own AWS identity
       # into a memory-only volume. It is never a Kubernetes Secret, a Helm value or Terraform state.
       initContainers:
-        - name: {{ $key }}-key
+        - name: {{ $keyFor }}-key
           image: {{ include "zta.image" $ }}
           {{- include "zta.containerSecurity" $ | nindent 10 }}
-          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/{{ $key }}/key','w').write(v)"]
+          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/{{ $keyFor }}/key','w').write(v)"]
           env:
             - {name: AWS_REGION, value: {{ $.Values.region | quote }}}
-            - {name: PARAM, value: {{ ternary $.Values.model.apiKeyParameter $.Values.webResearch.apiKeyParameter (eq $key "model") | quote }}}
+            - {name: PARAM, value: {{ ternary $.Values.model.apiKeyParameter $.Values.webResearch.apiKeyParameter (eq $keyFor "model") | quote }}}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 256Mi, ephemeral-storage: 64Mi}
           volumeMounts:
-            - {name: {{ $key }}-key, mountPath: /run/zta/{{ $key }}}
+            - {name: {{ $keyFor }}-key, mountPath: /run/zta/{{ $keyFor }}}
       {{- end }}
       containers:
         - name: {{ $c.name }}
@@ -184,10 +188,8 @@ spec:
             {{- else if $c.jwtPublic }}
             - {name: jwt-public, mountPath: /var/run/zta/jwt, readOnly: true}
             {{- end }}
-            {{- if $c.modelKey }}
-            - {name: model-key, mountPath: /run/zta/model, readOnly: true}
-            {{- else if $c.webKey }}
-            - {name: web-key, mountPath: /run/zta/web, readOnly: true}
+            {{- if $keyFor }}
+            - {name: {{ $keyFor }}-key, mountPath: /run/zta/{{ $keyFor }}, readOnly: true}
             {{- end }}
             {{- if $c.uploads }}
             - {name: uploads, mountPath: /data/uploads}
@@ -202,8 +204,8 @@ spec:
         - name: jwt-public
           secret: {secretName: zta-jwt-public, defaultMode: 0444}
         {{- end }}
-        {{- if or $c.modelKey $c.webKey }}
-        - name: {{ ternary "model" "web" (default false $c.modelKey) }}-key
+        {{- if $keyFor }}
+        - name: {{ $keyFor }}-key
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
         {{- end }}
         {{- if $c.uploads }}

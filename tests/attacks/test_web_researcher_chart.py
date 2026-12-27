@@ -92,8 +92,11 @@ def test_no_two_programs_of_ours_share_a_pod(on):
     """B-167: containers of one pod share its address, its network rules, its AWS identity and every volume both mount.
     The researcher, which reads strangers' web pages, could read and change what the API kept in /tmp."""
     assert [pod for pod, spec in _pods(on).items() if len(spec["containers"]) != 1] == []
-    accounts = [spec["serviceAccountName"] for spec in _pods(on).values() if "serviceAccountName" in spec]
-    assert "zta-researcher" in accounts and len(accounts) == len(set(accounts))
+    accounts = {pod: spec.get("serviceAccountName", "default") for pod, spec in _pods(on).items()}
+    own = {pod for pod, spec in _pods(on).items() if "/zta/app@" in spec["containers"][0]["image"]}
+    assert {"api", "researcher", "migrate-1"} <= own
+    for pod in own:   # the others are programs of third parties and share "default", which gets no AWS role
+        assert accounts[pod] != "default" and list(accounts.values()).count(accounts[pod]) == 1, pod
 
 
 def test_the_researcher_reaches_only_what_its_one_question_needs(on, off):

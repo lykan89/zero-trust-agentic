@@ -89,9 +89,11 @@ def _pods(docs) -> dict[str, dict]:
 
 def test_no_container_can_fill_the_nodes_memory_or_disk():
     # All pods share one machine in the cloud: one that fills its disk would have stopped the others too (B-217).
-    for name, spec in _pods(_rendered_chart()).items():
-        for c in spec["containers"]:
-            assert {"memory", "ephemeral-storage"} <= set(c.get("resources", {}).get("limits", {})), (name, c["name"])
+    # With web research on, for its two pods; and the containers that fetch a key before the program starts (B-252).
+    unlimited = [(name, c["name"]) for name, spec in _pods(_rendered_chart("--set", "webResearch.enabled=true")).items()
+                 for c in spec.get("initContainers", []) + spec["containers"]
+                 if not {"memory", "ephemeral-storage"} <= set(c.get("resources", {}).get("limits", {}))]
+    assert unlimited == []
 
 
 def test_only_the_token_service_mounts_the_private_key():
