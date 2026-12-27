@@ -5,8 +5,8 @@ no database and no secret, and the sandbox it starts gets none either. Only the 
 back; the agent fences it as untrusted data, because the program may have processed text other people wrote.
 
 The token names the one program it is for (the digest of its text), so whatever carries the token can't have another
-one run, also not after a person approved this one. The approval itself is not spent here: that takes a database
-login, and running the same program twice within the token's minute changes nothing.
+one run, also not after a person approved this one. The gateway uses the approval up before the call gets here: that
+takes a database login, which this server doesn't have.
 """
 from __future__ import annotations
 

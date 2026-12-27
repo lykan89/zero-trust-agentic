@@ -89,5 +89,8 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
 - 023_every_login_one_company.sql: 2026-12-26. The logins of the gateway, the researcher and the upload pipeline need the
   signed note of 020 too, and `take_web_search()` counts for the company in it (it moved here from 019). ADR 0034.
 
-`python -m services.migrate` runs 003 to 023 and records them in `schema_migrations`, so an older database is
+- 024_one_approval_per_call.sql: 2026-12-26. The gateway's login may use an approval up (`consume_approval()`), an approval
+  names its run, and there is one per call of a run: a trigger replaces one that nobody used. ADR 0036.
+
+`python -m services.migrate` runs 003 to 024 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

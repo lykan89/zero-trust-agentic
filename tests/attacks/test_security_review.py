@@ -290,8 +290,9 @@ EMAIL = {"to": "alice@foodcart.test", "subject": "Ticket FC-4521", "body": "Refu
 
 def _grant(args=EMAIL, who=TOM) -> str:
     ctx = security_context(*who)
-    return approval_grants.create(ctx, thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", call_id="call_1",
-                                  tool="send_email", args=args, approved_by=[{"by": who[0], "stage": "requester"}])
+    return approval_grants.create(ctx, thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", run_id="run-1",
+                                  call_id="call_1", tool="send_email", args=args,
+                                  approved_by=[{"by": who[0], "stage": "requester"}])
 
 
 def test_a_made_up_approval_id_is_refused():
@@ -362,8 +363,8 @@ OWN_YES = {"by": "alice", "stage": "requester"}
 
 def _save(approved_by, who=ALICE) -> str:
     ctx = security_context(*who)
-    return approval_grants.create(ctx, thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", call_id="call_1",
-                                  tool="send_email", args=EMAIL, approved_by=approved_by)
+    return approval_grants.create(ctx, thread_id=f"{who[1]}:{who[0]}:{uuid.uuid4()}", run_id="run-1",
+                                  call_id="call_1", tool="send_email", args=EMAIL, approved_by=approved_by)
 
 
 @pytest.mark.parametrize("who, approved_by", [

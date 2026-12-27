@@ -8,6 +8,9 @@ fooled approval is not enough. Each stage is one interrupt(); the API decides wh
 stage has said yes, each approved call gets a grant bound to its exact arguments, spendable once
 (services/approval_grants.py): that grant, not the call id, is what the tool token carries.
 
+An answer counts for the run it was given in (for_this_run): the next message starts without any. Call ids can come
+back, and the plan mode's do: the first step of every plan is plan_s1.
+
 Answer format (what Command(resume=...) carries):
     {"decisions": {call_id: "approve" | "reject"}, "by": {"user", "role", "tenant"}}
 A bare {call_id: decision} also works, as the requester's own answer. Anything missing, or from
@@ -24,8 +27,25 @@ from services.auth.models import SecurityContext
 from services.observability import content
 
 
-def ask(ctx: SecurityContext, pending: list[dict], data_read: list[dict]) -> tuple[dict[str, str], list[dict]]:
-    """Asks each approval stage in turn. Returns ({call_id: "approved" | "rejected"}, approval log).
+def for_this_run(old: dict | None, new: dict | None) -> dict:
+    """The reducer of the state's "approvals": answers add up, and None (a new run) takes them all away."""
+    return {} if new is None else {**(old or {}), **new}
+
+
+def refusal(verdict: str | None) -> str | None:
+    """Why a call that needs an approval may not run after this verdict, or None: it was approved."""
+    if verdict == "approved":
+        return None
+    if verdict == "used":
+        return ("Not done again: this approval was already used, and the first try was interrupted. It may have "
+                "worked. Check that before you ask for it again.")
+    return ("Not done: the approval was rejected." if verdict == "rejected"
+            else "Not done: this action needs approval, and none was given.")
+
+
+def ask(ctx: SecurityContext, pending: list[dict], data_read: list[dict],
+        run_id: str) -> tuple[dict[str, str], list[dict]]:
+    """Asks each approval stage in turn. Returns ({call_id: "approved" | "rejected" | "used"}, approval log).
     Runs again from the top when the run resumes, so it must have no side effects before interrupt()."""
     stages: list[str] = []
     for action in pending:
@@ -61,15 +81,22 @@ def ask(ctx: SecurityContext, pending: list[dict], data_read: list[dict]) -> tup
                          requested_by=ctx.user, args=content(a["args"]))
     for a in pending:
         verdicts.setdefault(a["call_id"], "approved")
-    # Every stage has answered (this line runs once, after the last interrupt): bind each approval to the exact
-    # arguments the approvers saw, spendable once (services/approval_grants.py). No grant, no tool token.
-    thread_id = _thread_id()
-    for a in pending:
-        if verdicts[a["call_id"]] == "approved" and thread_id:
-            approval_grants.create(ctx, thread_id=thread_id, call_id=a["call_id"], tool=a["tool"], args=a["args"],
-                                   approved_by=[{"by": e["by"], "stage": e["stage"]} for e in log
-                                                if e["call_id"] == a["call_id"]])
-    return verdicts, log
+    return verdicts | _grants(ctx, [a for a in pending if verdicts[a["call_id"]] == "approved"], log, run_id), log
+
+
+def _grants(ctx: SecurityContext, approved: list[dict], log: list[dict], run_id: str) -> dict[str, str]:
+    """Every stage has answered: binds each approval to the exact arguments the approvers saw, spendable once
+    (services/approval_grants.py). No grant, no tool token. This runs once, unless the API stops before the run is saved
+    and the same request is answered again. An approval that was used by then gets no second one: returns those calls
+    as {call_id: "used"}."""
+    used, thread_id = {}, _thread_id()
+    for a in approved if thread_id else []:
+        by = [{"by": e["by"], "stage": e["stage"]} for e in log if e["call_id"] == a["call_id"]]
+        if approval_grants.create(ctx, thread_id=thread_id, run_id=run_id, call_id=a["call_id"], tool=a["tool"],
+                                  args=a["args"], approved_by=by) is None:
+            logfire.warn("approval: {tool} was approved and used before", tool=a["tool"], requested_by=ctx.user)
+            used[a["call_id"]] = "used"
+    return used
 
 
 def _thread_id() -> str | None:

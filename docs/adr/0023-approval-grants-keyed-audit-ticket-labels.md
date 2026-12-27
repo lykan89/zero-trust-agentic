@@ -50,6 +50,8 @@ gateway and the agent unable to change what the person approved.
 
 ## Consequences
 
+- Since 2026-12-26 the gateway spends the approvals of the other tools, and a call of a run has one approval
+  ([ADR 0036](0036-one-approval-one-action.md)).
 - An approval card that is approved but whose email then fails is not reusable: the person approves again. Only when the
   run failed before it took a team lead's answer in does the request go back into the queue (B-128).
 - A team lead has 24 hours to answer. A role change, a closed account or a stolen sign-in ends the request before that;

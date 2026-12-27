@@ -416,6 +416,16 @@ def test_a_hostile_file_cannot_keep_the_cleaner_busy(text):
     assert time.monotonic() - start < 8
 
 
+@pytest.mark.parametrize("text", ["<div hidden>" * 80_000, "<b><a hidden>" * 40_000, "<ul hidden>" + "<li>" * 100_000],
+                         ids=["div", "a", "ul"])
+def test_elements_inside_each_other_take_no_longer_each(text):
+    """Every tag was looked for among all the open ones: twice the tags took four times as long (B-235)."""
+    start = time.process_time()
+    with pytest.raises(cleaning.HiddenTextRefused):
+        cleaning.clean_markdown(text.encode())
+    assert time.process_time() - start < 6
+
+
 # ------------------------------------------------------------------ finding 19: size and room
 
 def _send(path: str, headers: list, chunks: int, chunk: bytes = b"x" * 1024 * 1024) -> tuple[int, int, bytes]:

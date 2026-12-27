@@ -18,7 +18,9 @@ Before it forwards a request the gateway checks, in this order, and refuses with
 5. OPA (policy rule `gateway`): only tools/call, a known tool, one the role has, named in the token's scope,
    and for send_email an approval id in the token -> 403;
 6. the tool manifest (iteration 6, F11): the server's tools/list entry for the tool must match the signed
-   release manifest (services/gateway/manifests.py); a changed description or schema -> 403 "tool_manifest".
+   release manifest (services/gateway/manifests.py); a changed description or schema -> 403 "tool_manifest";
+7. the approval in the token, if there is one: it is used up here, right before the call, so a token that is sent again
+   does nothing (B-155) -> 403. Only the email server uses its approval up itself, with the email in front of it.
 
 Every decision, allowed or not, goes to the audit log (gateway.decision) with the tool token's id and its
 parent's, never the arguments. It fails closed: a call whose decision cannot be recorded is refused (503) and
@@ -26,8 +28,8 @@ never reaches a tool. The MCP server checks the token again (defence in depth).
 
 Run on its own (the cloud), it verifies tool tokens with the public key alone (JWT_PUBLIC_KEY_PATH: it cannot sign
 one) and uses its own Vault identity (VAULT_IDENTITY=gateway, AppRole zta-gateway) to read the kill switches and
-append audit rows, nothing else, and only for the person of the request: Postgres wants the note in the token's claim
-gateway_proof (seed/023).
+append audit rows, only for the person of the request (Postgres wants the note in the token's claim gateway_proof,
+seed/023), and to use up an approval whose id it was given (seed/024). Nothing else.
 
 Routing: one MCP server per tool, picked by the Mcp-Name header. Each runs inside this process
 as its own ASGI app, or as its own process when MCP_<SERVER>_URL is set (then the request is forwarded to it
@@ -53,7 +55,7 @@ import contextlib
 
 import httpx
 
-from services import audit, config, integrity, killswitch, mcp_servers, policy
+from services import approval_grants, audit, config, integrity, killswitch, log_privacy, mcp_servers, policy
 from services.auth import tool_tokens
 from services.observability import Standalone
 
@@ -69,6 +71,8 @@ class Caller:
     role: str
     user: str
     agent_id: str
+    approval: str = ""      # the id of the approval grant, and
+    args_sha256: str = ""   # the digest of the arguments it is for
     scope_proof: str = field(default="", repr=False)   # what Postgres asks this login for (seed/023)
 
 
@@ -103,6 +107,7 @@ def _check(headers: dict[str, str]) -> tuple[int, dict, Caller | None, dict]:
         return 401, _rpc_error(-32001, f"Refused: {exc}."), None, {}
     caller = Caller(tenant=claims["tenant"], role=claims["role"], user=claims["sub"],
                     agent_id=str((claims.get("act") or {}).get("sub", "")),
+                    approval=str(claims.get("approval", "")), args_sha256=str(claims.get("args", "")),
                     scope_proof=str(claims.get("gateway_proof", "")))
     method, name = headers.get("mcp-method", ""), headers.get("mcp-name", "")
     detail = {"method": method[:64], "tool": name[:64], "token": claims["jti"], "parent": claims["parent_jti"],
@@ -126,14 +131,35 @@ def _check(headers: dict[str, str]) -> tuple[int, dict, Caller | None, dict]:
         detail |= {"verdict": "deny", "rule": "kill_switch", "kill": kill.get("id")}
         return 403, _rpc_error(-32003, f"Stopped by the kill switch (#{kill.get('id')})."), caller, detail
     decision = policy.gateway(method=method, name=name, role=caller.role, tenant=caller.tenant,
-                              scope=str(claims.get("scope", "")).split(), approval=str(claims.get("approval", "")),
+                              scope=str(claims.get("scope", "")).split(), approval=caller.approval,
                               agent=caller.agent_id)
     detail |= {"verdict": decision.verdict, "rule": decision.rule}
-    if claims.get("approval"):
-        detail["approval"] = str(claims["approval"])[:80]
+    if caller.approval:
+        detail["approval"] = caller.approval[:80]
     if decision.verdict != "allow":
         return 403, _rpc_error(-32003, f"Refused by policy ({decision.rule}): {decision.reason}"), caller, detail
     return 0, {}, caller, detail
+
+
+def _spend(server: mcp_servers.Server, caller: Caller, detail: dict) -> tuple[int, dict]:
+    """Uses the token's approval up, unless there is none or the tool's own server does it. Returns (http status,
+    response body) of a refusal, or (0, {}). The digest in the token is what was approved; the server refuses the call
+    if the arguments it gets have another one."""
+    if not caller.approval or server.spends_approval:
+        return 0, {}
+    # An agent's own tool runs on the approval of the tool that the person was asked about: web_search on research's.
+    asked = policy.agent_only_tools().get(detail["tool"], detail["tool"])
+    try:
+        spent = approval_grants.spend(caller, approval_id=caller.approval, tool=asked, args_sha256=caller.args_sha256)
+    except Exception as exc:  # noqa: BLE001 - Postgres, Vault or anything else: any failure to ask is the same failure
+        logfire.error("gateway: an approval could not be checked: {error}", error=log_privacy.safe_error(exc))
+        detail |= {"verdict": "deny", "rule": "approval_unavailable"}
+        return 503, _rpc_error(-32603, "The approval could not be checked. No tool ran.")
+    if spent == "ok":
+        return 0, {}
+    detail |= {"verdict": "deny", "rule": f"approval_{spent}"}
+    return 403, _rpc_error(-32003, f"Refused (approval_{spent}): {approval_grants.REFUSALS.get(spent, spent)}. "
+                                   "No tool ran.")
 
 
 class Gateway:
@@ -240,6 +266,8 @@ class Gateway:
             if problem:
                 detail |= {"verdict": "deny", "rule": "tool_manifest", "problem": problem[:300]}
                 status, body = 403, _rpc_error(-32003, f"Refused (tool_manifest): {problem}. No tool ran.")
+            else:
+                status, body = await anyio.to_thread.run_sync(_spend, server, caller, detail)
         if caller is not None:
             try:  # fail closed: a call that cannot be recorded does not go through (a refusal is refused anyway)
                 await anyio.to_thread.run_sync(lambda: audit.record(caller, "gateway.decision", detail,

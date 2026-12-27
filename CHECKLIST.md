@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-26 (every database login works for one company). Done items are ticked and struck out.
+Updated 2026-12-26 (one approval, one action). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -25,17 +25,17 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: approvals that the database can check: the approver's own passkey, and a service of its own that signs
-  tokens (audit findings 10, 11, 12 and 15, docs/security-audit-2026-12-24.md). The cloud is ready: the first session
+- **NEXT STEP**: approvals that the database can check: a service of its own that signs tokens, then the approver's own
+  passkey (audit finding 11, docs/security-audit-2026-12-24.md). The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 16 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 13 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-154; Docker services up, a new
-  database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1636 tests: 1612 passed, 1
-  expected failure (password spraying per address), 19 skipped (tools and keys that were not there), 4 failed. Those were
-  fixed, and the tests around uploads and web pages ran again: all 462 passed. Policy unit tests: 79 of 79 passed.
+- Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-158; Docker services up, a new
+  database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1681 tests: 1661 passed, 1
+  expected failure (password spraying per address), 19 skipped (tools and keys that were not there), none failed. Policy
+  unit tests: 79 of 79 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
 
@@ -75,6 +75,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       every company has a limit (B-150 to B-154, ADR 0035, 2026-12-26)~~
 - [ ] On the PC after the merge: `docker compose restart opa`, and `PII_SCAN=on` in `.env`, or uploads are refused.
       ADR 0035 has a query that finds documents that were stored without the scan
+- [x] ~~An approval is good for one action, also for a web search or a program and after a crash, and the approval card
+      shows the sentence that asked for the email (B-155 to B-158, ADR 0036, 2026-12-26)~~
+- [ ] On the PC after the merge: `python -m services.migrate`, then restart the API (seed/024)
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least

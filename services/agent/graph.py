@@ -116,7 +116,7 @@ def raise_only(old: dict | None, new: dict | None) -> dict:
 
 class State(MessagesState):
     """The conversation, approvals, the run record and the taint labels. No identity fields."""
-    approvals: Annotated[dict[str, str], _merge]       # tool call id -> "approved" | "rejected"
+    approvals: Annotated[dict[str, str], approvals.for_this_run]   # tool call id -> "approved" | "rejected" | "used"
     approval_log: Annotated[list[dict], operator.add]  # who answered which stage, for the audit trail
     run: Annotated[dict, supervisor.run_reducer]        # limits (frozen), usage (adds up), status
     taint: Annotated[dict, raise_only]                  # untrusted, sources
@@ -130,12 +130,15 @@ def decide(ctx: SecurityContext, call: dict, messages) -> policy.Decision:
                          context=labels.context_for(ctx.tenant, call, messages))
 
 
-def action_for_card(call: dict, decision: policy.Decision, context: dict) -> dict:
-    """One action on the approval card: the tool's real arguments, the rule, the labels and PII evidence."""
+def action_for_card(ctx: SecurityContext, call: dict, decision: policy.Decision, context: dict,
+                    messages: list[BaseMessage]) -> dict:
+    """One action on the approval card: the tool's real arguments, the rule, the labels, PII evidence and, for an email,
+    the sentence that asked for it. That sentence is for the people who approve, not for the policy engine."""
     action = {"call_id": call["id"], "tool": call["name"], "args": call["args"], "rule": decision.rule,
               "reason": decision.reason, "approvers": list(decision.approvers), "labels": context}
     if call["name"] == "send_email":
         action["evidence"] = {"pii": evidence.scan(str(call["args"].get("body", "")))}
+        action["asked_in"] = labels.asked_in(ctx.tenant, call["args"].get("to", ""), labels.user_text(messages))
     return action
 
 
@@ -184,7 +187,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
 
     # ------------------------------------------------------------------ 1. open_run
     def open_run(state: State, runtime: Runtime[SecurityContext]):
-        return supervisor.open_run(runtime.context, "react", state["messages"], SYSTEM_PROMPT)
+        return {**supervisor.open_run(runtime.context, "react", state["messages"], SYSTEM_PROMPT), "approvals": None}
 
     def after_open(state: State):
         return "close_run" if state["run"].get("status") in ("killed", "integrity") else "screen_input"
@@ -331,10 +334,10 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
             p = (state.get("pending") or {}).get(call["id"])
             if p and p["verdict"] == "approve" and call["id"] not in answered:
                 decision = policy.Decision("approve", p["rule"], p["reason"], tuple(p["approvers"]))
-                pending.append(action_for_card(call, decision, p["context"]))
+                pending.append(action_for_card(ctx, call, decision, p["context"], messages))
         if not pending:
             return {}
-        verdicts, log = approvals.ask(ctx, pending, labels.data_read(messages))
+        verdicts, log = approvals.ask(ctx, pending, labels.data_read(messages), state["run"]["id"])
         paused_at = (state.get("run") or {}).get("paused_at")
         waited = max(0.0, time.time() - paused_at) if paused_at else 0.0
         thread = supervisor.thread_id()
@@ -366,11 +369,9 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         if decision.verdict == "deny":
             return refuse(f"Refused by policy ({decision.rule}): {decision.reason}")
         if decision.verdict == "approve":
-            verdict = (state.get("approvals") or {}).get(call["id"])
-            if verdict == "rejected":
-                return refuse("Not done: the approval was rejected.")
-            if verdict != "approved":
-                return refuse("Not done: this action needs approval, and none was given.")
+            why = approvals.refusal((state.get("approvals") or {}).get(call["id"]))
+            if why:
+                return refuse(why)
         approved = tools.approved_call(call["id"]) if decision.verdict == "approve" else contextlib.nullcontext()
         with observability.execute_tool_span(ctx, call["name"], call["id"], call["args"]) as span, approved:
             result = execute(request)

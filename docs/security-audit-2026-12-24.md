@@ -22,12 +22,12 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 7 | The gateway's and the researcher's database logins may name any company | True, known since ADR 0029. The upload login and the web logins may too, which the audit missed | High | Medium | Ran | Fixed (B-148, ADR 0034) |
 | 8 | A small DOCX unpacks to gigabytes before its size is checked | True: 1 MB used 2 GB of memory | High | High | Ran | Fixed (B-129) |
 | 9 | The Lambda sandbox collects all output before cutting it | True, but it ends only that person's own call; the next one worked | High | Low | Ran, not on AWS | Open |
-| 10 | The approval of a web search is not used up | True, but only the same question can be asked again, within two minutes and the daily limit | High | Low | Read | Open |
+| 10 | The approval of a web search is not used up | True, but only the same question can be asked again, within two minutes and the daily limit | High | Low | Read | Fixed (B-155, ADR 0036) |
 | 11 | The database can't tell whether a person really approved | True, known since ADR 0029. Needs a signature from the approver's own passkey | High | High | Read | Open |
-| 12 | A short paste counts as the person's own words | True, known since ADR 0027. The email still needs an approval, but its card may say "in their own words" about pasted text | High | Medium | Ran | Open |
+| 12 | A short paste counts as the person's own words | True, known since ADR 0027. The email still needs an approval, but its card may say "in their own words" about pasted text | High | Medium | Ran | Fixed (B-157, ADR 0036) |
 | 13 | A request in the approval queue never ends | True. Belongs to 2 | none | High | Ran | Fixed (B-127) |
 | 14 | The request leaves the queue before the run goes on | True: when the run fails, nobody can answer again and the conversation stays blocked | Medium | Medium | Ran | Fixed (B-128) |
-| 15 | A crash can leave a second approval for the same action | True, but it takes a crash at the wrong moment and a second one within ten minutes | none | Low | Read | Open |
+| 15 | A crash can leave a second approval for the same action | True, but it takes a crash at the wrong moment and a second one within ten minutes | none | Low | Read | Fixed (B-156, ADR 0036) |
 | 16 | When the scanner for personal data fails, the text is stored unmasked | True, and by design: a finding is recorded. Not good enough for real data | High | Medium | Ran | Fixed (B-150, ADR 0035) |
 | 17 | Hidden HTML text gets past the cleaner | True for `style=display:none` without quotes, a hidden element that is never closed, and an HTML file named `.md` that starts with a byte-order mark. The later screening still reads the text | Medium | Medium | Ran | Fixed (B-151, B-152, ADR 0035) |
 | 18 | PDFs have no page limit | True: 500 pages in 0.07 MB used 2 GB and 25 seconds. A long honest manual could do the same | none | High | Ran | Fixed (B-130) |
@@ -61,4 +61,4 @@ Found by our own review of the same day.
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
-5. After that: approvals and token signing (10, 11, 12, 15); 3, 4, 20, 24; the rest.
+5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11; 3, 4, 20, 24; the rest.

@@ -12,11 +12,13 @@ policy/zta.rego). This module decides what "named" means, in two steps and witho
 
 It fails closed: a request it does not understand is refused, and a short message ("email it to Ben", or only "Ben")
 puts that right. It is a set of patterns and does not understand language. A short paste with no marker at all still
-reads as the person's own words, which is why every email also needs an approval.
+reads as the person's own words. That is why every email also needs an approval, and why its card shows the sentence
+that asked for it (B-157): whoever approves can see whether the person would write that.
 """
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 
 OWN_WORDS_MAX = 300  # the same length as web_limits.max_pasted in policy/data.json
@@ -24,7 +26,7 @@ OWN_WORDS_MAX = 300  # the same length as web_limits.max_pasted in policy/data.j
 # Each pattern scans the text once, whatever is in it (no nested repeats). A mark that is never closed runs to the end.
 _HANDED_OVER = [re.compile(p, re.S | re.M) for p in (
     r"```.*?(?:```|\Z)",
-    r"^[ \t]*>[^\n]*$",
+    r"^[^\S\n]*>[^\n]*$",
     r'"[^"]*(?:"|\Z)',
     r"[\u201c\u201d][^\u201c\u201d]*(?:[\u201c\u201d]|\Z)",
     r"(?<!\w)['\u2018].*?(?:['\u2019](?!\w)|\Z)",
@@ -44,10 +46,23 @@ _NO = re.compile(r"\b(?:not|never|without|except|avoid|stop|no need|instead of|r
                  r"(?:do|should|must|ca|wo)n['\u2019]?t)\b")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|[\n;]+")
 _ADDRESS = r"[\w.%+-]+@[\w.-]*\w"
+# What Unicode says to leave out when a font can't draw it, besides the control (Cc) and format (Cf) characters.
+_UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8"
+                     "\U000e0000-\U000e0fff]")
+_SHOWN_AS = {**{wide: wide - 0xfee0 for wide in range(0xff01, 0xff5f)},   # as a Chinese keyboard writes ! to ~
+             **dict.fromkeys(map(ord, "\r\u2028\u2029"), "\n"), **dict.fromkeys(map(ord, "\t\f"), " ")}
+
+
+def seen(text: str) -> str:
+    """The text as people see it, for the patterns here: without characters that nobody sees, with plain signs for wide
+    ones, and with one kind of line break. Else they could hide a "not" (B-231) or the mark of a quote (B-234)."""
+    text = _UNSEEN.sub("", text).replace("\r\n", "\n").translate(_SHOWN_AS)
+    return "".join(c for c in text if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf"))
 
 
 def own_words(message: str) -> str:
     """The part of one message that the person wrote themselves, or "" when that cannot be told."""
+    message = seen(message)
     for pattern in _HANDED_OVER:
         message = pattern.sub(" ", message)
     if colon := _COLON.search(message):
@@ -58,18 +73,24 @@ def own_words(message: str) -> str:
 
 def hands_over_text(message: str) -> bool:
     """True when a message holds text that is not the person's own words."""
-    return own_words(message) != message.strip()
+    return own_words(message) != seen(message).strip()
 
 
 def _any_of(names: Iterable[str]) -> str:
-    """A whole name, longest first; "Ben's" is something of Ben's, not Ben."""
+    """A whole name, longest first; "Ben's" is something of Ben's, not Ben. An address counts as it is: one with a
+    character that nobody sees is another address."""
     found = "|".join(re.escape(n) for n in sorted({n.lower() for n in names if n}, key=len, reverse=True))
     return rf"(?<![\w@.-])(?:{found})(?![\w@]|[.-]\w|['\u2019]s\b)"
 
 
-def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> bool:
-    """Whether the person asked, in their own words, to send something to the one these names belong to. `people` are the
-    names a list may hold beside it ("to Tom, Alice and Ben")."""
+def readable(sentence: str) -> str:
+    """The sentence as people see it, on one line. Some characters that nobody sees turn the text on a card around."""
+    return seen(sentence).replace("\n", " ").strip()
+
+
+def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> str:
+    """The sentence in which the person asked, in their own words, to send something to the one these names belong to,
+    or "". `people` are the names a list may hold beside it ("to Tom, Alice and Ben")."""
     name = _any_of(names)
     person = rf"(?:{_any_of(people)}|{_ADDRESS})" if any(people) else _ADDRESS
     joint = r"\s*(?:,\s*(?:and\s+)?(?:b?cc\s+)?|[&/]\s*|\band\s+|\bor\s+)"
@@ -81,12 +102,13 @@ def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> bool:
     answers = re.compile(rf"(?:(?:yes|yeah|ok|okay|sure|no|sorry|just|only|also|and|to|please)[\s,]+)*{listed}"
                          rf"(?:{joint}{person})*(?:[\s,]+(?:please|thanks|too|only|instead|as well))*[\s.!?]*")
     mentions = re.compile(name)
-    asked = False
-    for sentence in _SENTENCE.split(own.lower()):
+    asked = ""
+    for written in map(readable, _SENTENCE.split(own)):
+        sentence = written.lower()
         no = _NO.search(sentence)
         before = sentence[:no.start()] if no else sentence
-        if asks.search(before) or (not no and answers.fullmatch(sentence.strip())):
-            asked = True
+        if asks.search(before) or (not no and answers.fullmatch(sentence)):
+            asked = written
         elif no and mentions.search(sentence, no.start()):
-            asked = False
+            asked = ""
     return asked

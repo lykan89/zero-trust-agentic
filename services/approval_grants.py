@@ -13,9 +13,12 @@ recipient, or send it twice. Now (seed/017_approval_grants.sql):
 3. The email server checks the digest of the arguments it actually received against the token's, then spends the
    grant (consume, the SECURITY DEFINER function consume_approval with its own database login): the grant must
    exist, be for the same tenant, user, tool and arguments, be unused and unexpired. It is marked used in the same
-   transaction, so the same approval can never send a second email, even with a fresh token.
+   transaction, so the same approval can never send a second email, even with a fresh token. The other tools' servers
+   have no such login: the gateway spends their approvals (spend) right before it forwards the call (B-155).
 4. Both when it is saved and when it is spent, the database checks who approved (F35): the person who asked, and for a
    developer's email a team lead of the same company as well, each with an open account.
+5. One call of a run has one approval (B-156, seed/024). When the API stops in the middle and the same request is
+   answered again, the new grant replaces one that nobody used; after one that was used there is no second one.
 """
 from __future__ import annotations
 
@@ -46,16 +49,18 @@ def args_digest(tool: str, args: dict[str, Any]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def create(ctx, *, thread_id: str, call_id: str, tool: str, args: dict[str, Any], approved_by: list[dict]) -> str:
-    """Records one approved call in the requester's name. Returns the grant's id. Raises if it cannot be written:
-    an approval that is not recorded cannot be spent."""
-    grant_id = str(uuid.uuid4())
-    db.scoped_rows(ctx, "INSERT INTO approval_grants (approval_id, tenant, username, thread_id, call_id, tool, "
-                        "args_sha256, approved_by, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, "
-                        "clock_timestamp() + make_interval(secs => %s)) RETURNING approval_id",
-                   (grant_id, ctx.tenant, ctx.user, thread_id, call_id, tool, args_digest(tool, args),
-                    json.dumps(approved_by), config.APPROVAL_GRANT_TTL_SECONDS))
-    return grant_id
+def create(ctx, *, thread_id: str, run_id: str, call_id: str, tool: str, args: dict[str, Any],
+           approved_by: list[dict]) -> str | None:
+    """Records one approved call in the requester's name. Returns the grant's id, or None when this call of this run had
+    an approval already and used it. Raises if it cannot be written: an approval that is not recorded cannot be
+    spent."""
+    sql = ("INSERT INTO approval_grants (approval_id, tenant, username, thread_id, run_id, call_id, tool, args_sha256, "
+           "approved_by, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, "
+           "clock_timestamp() + make_interval(secs => %s)) ON CONFLICT DO NOTHING RETURNING approval_id")
+    rows = db.scoped_rows(ctx, sql, (str(uuid.uuid4()), ctx.tenant, ctx.user, thread_id, run_id, call_id, tool,
+                                     args_digest(tool, args), json.dumps(approved_by),
+                                     config.APPROVAL_GRANT_TTL_SECONDS))
+    return str(rows[0][0]) if rows else None
 
 
 def find(ctx, *, thread_id: str | None, call_id: str, tool: str, args: dict[str, Any]) -> str | None:
@@ -71,11 +76,17 @@ def find(ctx, *, thread_id: str | None, call_id: str, tool: str, args: dict[str,
 
 def consume(scope, *, approval_id: str, tool: str, args: dict[str, Any], login: str = "runtime") -> str:
     """Spends the grant for this exact request: "ok", or the reason it was refused (a key of REFUSALS)."""
+    return spend(scope, approval_id=approval_id, tool=tool, args_sha256=args_digest(tool, args), login=login)
+
+
+def spend(scope, *, approval_id: str, tool: str, args_sha256: str, login: str = "runtime") -> str:
+    """The same for the gateway, which knows the arguments only by the digest in the token: the tool's own server
+    compares that with what it received."""
     try:
         uuid.UUID(str(approval_id))
     except ValueError:
         return "unknown"
     with db.scoped_connection(scope, login) as conn:
         row = conn.execute("SELECT consume_approval(%s::uuid, %s, %s, %s, %s)",
-                           (approval_id, scope.tenant, scope.user, tool, args_digest(tool, args))).fetchone()
+                           (approval_id, scope.tenant, scope.user, tool, args_sha256)).fetchone()
     return str(row[0])
