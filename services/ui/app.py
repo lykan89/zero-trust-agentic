@@ -801,7 +801,7 @@ def budget_line(budget: dict) -> str:
 
 def chat_page(auth: dict) -> None:
     st.title("Support assistant")
-    st.caption(f"Iteration 5: you are signed in to {TENANT_NAMES.get(auth['tenant'], auth['tenant'])} as "
+    st.caption(f"You are signed in to {TENANT_NAMES.get(auth['tenant'], auth['tenant'])} as "
                f"{ROLE_NAMES.get(auth['role'], auth['role'])}. The assistant only sees that organisation's data, "
                "only the articles and tickets your role may see, and only the tools your role may use (a policy "
                "engine, OPA, decides). Emails go only to people you named, inside your organisation, after you "

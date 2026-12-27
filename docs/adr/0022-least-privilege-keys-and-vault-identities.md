@@ -46,7 +46,7 @@ signing key, another pod's login or the schema owner.
   still holds the private key. Moving it out means giving it its own token exchange, a later step. (Done 2026-12-22,
   ADR 0026.)
 - The API pod still reads `VAULT_SECRET_ID_INGEST` because uploads run the ingest pipeline in-process.
-- A local start with Vault needs `python -m services.migrate` before the API (README "Run it").
+- A local start with Vault needs `python -m services.migrate` before the API (docs/setup.md, "Run it").
 
 ## Where
 

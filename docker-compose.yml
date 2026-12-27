@@ -4,7 +4,7 @@
 # Host ports (all bound to 127.0.0.1): Postgres 5432, Redis 6379, Mailpit SMTP 1025 and web UI 9025, Keycloak 8180,
 # OPA 8181, Vault 8200. The Python processes use 8500 (API), 8501 (chat page), 8510 (tool gateway, if run on its
 # own), 8511-8515 (MCP servers, if run on their own), 8516 (token service, if run on its own), 8517 (approval page) and
-# 8520 (web-researcher, if run on its own). README "Ports".
+# 8520 (web-researcher, if run on its own). Table: docs/setup.md, "Ports".
 services:
   postgres:
     image: pgvector/pgvector:pg17   # Postgres 17 with the pgvector extension, for semantic search

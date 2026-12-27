@@ -1,5 +1,5 @@
 # Checks that run on your own computer before every commit and stop it when they find something.
-# Set up once: README.md, "Before each commit". Pins: a commit id, or an exact version.
+# Set up once: docs/setup.md, "Before each commit". Pins: a commit id, or an exact version.
 repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e   # frozen: v8.30.1, the version CI runs too

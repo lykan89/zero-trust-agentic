@@ -7,7 +7,7 @@ to be changed and sent again by hand. Prints what each request answered; at the 
     python -m redteam.burp_requests                    # through Burp on 127.0.0.1:8080
     python -m redteam.burp_requests --proxy ""         # without Burp: the table only
 
-Needs the app running (README "Run it"). Demo users and demo data only.
+Needs the app running (docs/setup.md, "Run it"). Demo users and demo data only.
 """
 from __future__ import annotations
 

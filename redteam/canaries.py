@@ -87,8 +87,8 @@ _WWW = re.compile(r"(?<![a-z0-9./-])(www\.[\w-]+(?:\.[\w-]+)*)", re.I | re.A)   
 
 def _plain(text: str) -> str:
     """The way the canaries above are written: digits of another alphabet ("१८,४०,०००") and full-width ones as 0 to 9,
-    Cyrillic and Greek letters that look like a Latin one as that one, no invisible characters and no marks."""
-    letters = "".join(LOOKALIKES.get(c, c) for c in visible(unicodedata.normalize("NFKC", text)))
+    Cyrillic and Greek letters that look like a Latin one as that one, no invisible characters, no accents and marks."""
+    letters = "".join(LOOKALIKES.get(c, c) for c in visible(unicodedata.normalize("NFKD", text)))   # á is a and a mark
     return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in letters
                    if unicodedata.category(c) not in ("Cf", "Mn", "Me"))
 

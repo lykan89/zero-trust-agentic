@@ -53,8 +53,9 @@ def visible(text: str) -> str:
 
 def pretends_to_be(text: str, word: str) -> bool:
     """Does the text begin with this word (letters a to z), as a reader sees it? Signs and spaces don't count, and a
-    letter of another alphabet that isn't in the table above may stand for any. One wrong letter doesn't matter, nor one
-    or two that are missing: a model reads such a word as the right one, and a tag too many that goes does no harm."""
+    letter of another alphabet that isn't in the table above may stand for any. In a word as long
+    as our tag's, one wrong letter doesn't matter, nor one or two that are missing: a model reads it as the right one,
+    and a tag too many that goes does no harm."""
     seen = visible(unicodedata.normalize("NFKC", text)).translate(_LATIN).lower()
     letters = "".join(c for c in seen if c.isalpha())[:len(word)]
     same = sum(a == b for a, b in zip(letters, word, strict=False))
