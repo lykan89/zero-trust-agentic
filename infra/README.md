@@ -37,7 +37,7 @@ One node (4 vCPU, 16 GiB). About 27 pods:
 
 | Namespace | Pods | Image |
 |---|---|---|
-| `zta` (the app) | ui, api (+ researcher in the same pod), token-service, gateway, mcp-kb-search, mcp-tickets, mcp-email, mcp-code-runner, with web research also mcp-web | our image `zta/app` in ECR, signed |
+| `zta` (the app) | ui, api, token-service, gateway, mcp-kb-search, mcp-tickets, mcp-email, mcp-code-runner, with web research also researcher and mcp-web | our image `zta/app` in ECR, signed |
 | `zta` (platform) | postgres (pgvector, 10 GB encrypted disk), redis, opa, vault (dev mode, random token), keycloak, portkey, mailpit, vault-init (job) | public images pinned by digest |
 | `kube-system` | cilium agent + operator + hubble relay, coredns, ebs-csi (controller + node), pod identity agent, aws-load-balancer-controller | AWS / Cilium |
 | `kyverno` | admission, background, cleanup, reports controllers | Kyverno |
@@ -58,7 +58,7 @@ Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, 
 pod (`/auth`), or on port 8443 the approval page. Keycloak's admin console and master realm answer 403 on the ALB.
 Inside the cluster every flow is denied unless a NetworkPolicy allows it, and a pod may ask the name server only for the
 names it needs (ADR 0039). Internet egress is allowed per pod and per DNS name (Portkey -> the model provider and
-Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research on, mcp-web -> Firecrawl and SSM).
+Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research on, mcp-web -> Firecrawl and SSM, researcher -> SSM).
 
 Images: one ECR repository, `zta/app`. Each push to main builds, scans (Trivy), makes an SBOM, pushes and signs
 (Cosign keyless) a new image; ECR keeps the 3 newest. Kyverno refuses any `zta/app` image in the `zta` namespace
@@ -231,7 +231,7 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 
 | Secret | Where it comes from | Where it lives |
 |---|---|---|
-| DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod reads it at start into memory |
+| DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod, and with web research the researcher's, reads it at start into memory |
 | Firecrawl API key | you, once (step 4), only for web research | SSM Parameter Store; the mcp-web pod reads it at start into memory, no other pod may |
 | The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
 | Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, Vault tokens, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
@@ -256,8 +256,6 @@ What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-l
   production mode.
 * Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
   untested read-only). Everything else is read-only.
-* The web researcher runs in its own container with its own keys, but still in the API's pod: it shares the pod's
-  network rules and AWS identity (ADR 0026).
 * Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything except writing the sandbox's own log.

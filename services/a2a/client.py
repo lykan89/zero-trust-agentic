@@ -16,6 +16,7 @@ The answer is another agent's text, written from web pages: the graph fences it 
 behind it is removed, and when it refuses or fails, the model gets one of the sentences below (REFUSED), never the
 other agent's own words. With A2A_WEB_RESEARCHER_URL empty the researcher runs in this process and is reached through
 ASGI at the URL in its card (no port is opened); set it to call a researcher running on its own.
+The setting says where the researcher is, the card who it is: in the cluster the two addresses differ (ADR 0040).
 """
 from __future__ import annotations
 

@@ -6,7 +6,8 @@
 
 It asks Postgres, OPA, Vault and Keycloak's public keys, and nothing else: it runs no agent, reads no message, ticket or
 article and calls no model. Whoever calls it is not asked who they are: what counts is the ticket or the access token in
-the request. In the cloud only the API's pod can reach it (deploy/chart/templates/networkpolicies.yaml).
+the request. In the cloud only the API's pod and the researcher's can reach it
+(deploy/chart/templates/networkpolicies.yaml).
 
 Every refusal is {"error", "error_description"} as in RFC 6749. Nothing that was sent is repeated, in no answer and in
 no log.

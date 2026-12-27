@@ -32,7 +32,8 @@ Everything after the API checks these tokens carefully, and all of it rested on 
 - **A ticket is never kept**: not in the saved conversation, the approval queue, a log or an answer. It is in memory while
   a request runs.
 - **On the PC nothing extra has to run.** With an empty `TOKEN_SERVICE_URL` the same code works inside the API's process,
-  which then has the key, as before. In the cluster it is a pod of its own, and only the API's pod can reach it.
+  which then has the key, as before. In the cluster it is a pod of its own, and only the API's pod can reach it. (Since ADR
+  0040 the web researcher's pod too: it swaps its delegation token there, and holds no ticket.)
 
 ## Why
 

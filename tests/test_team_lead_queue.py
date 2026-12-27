@@ -56,6 +56,7 @@ def page(api, token, monkeypatch):
             return api.request(method, httpx.URL(url).raw_path.decode(), **kwargs | {"headers": bearer(token(user))})
         monkeypatch.setattr(app.httpx, "request", request)
         if at:   # a page that is open already
+            assert at.session_state.auth["name"] == user and not chat
             return at.run()
         at = AppTest.from_function(_chat_page, default_timeout=30)
         at.session_state.auth = me | {"name": user, "token": "t", "expires_at": time.time() + 600, "claims": {},
@@ -217,7 +218,7 @@ def test_an_answer_that_a_look_found_is_no_click(page, chat, mail, monkeypatch, 
     alice.session_state.clicked_at = before = time.time() - app.LOOK_FOR_SECONDS / 2
     alice.session_state.by_itself = True
     _press(page("ben"), _yes(chat))
-    alice = page("alice", chat, alice)
+    alice = page("alice", at=alice)
     if clicked:
         alice.run()
     assert (alice.session_state.clicked_at == before) is not clicked

@@ -83,9 +83,11 @@ def test_the_model_library_does_not_report_to_microsoft():
     mobile.events.data.microsoft.com, unless this variable is set before it loads. Its own function
     `disable_telemetry_events()` still asked for that name."""
     env = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"}
-    for module in ("services.kb.embeddings", "services.kb.rerank", "services.ingest.detector"):
+    switched_on = env | {"ORT_DISABLE_TELEMETRY": "0"}   # left over in somebody's shell (B-251)
+    for module, given in (("services.kb.embeddings", env), ("services.kb.rerank", env),
+                          ("services.ingest.detector", env), ("services.kb.embeddings", switched_on)):
         code = f"import {module}, os; print(os.environ.get('ORT_DISABLE_TELEMETRY'))"
-        said = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT, capture_output=True, text=True,
+        said = subprocess.run([sys.executable, "-c", code], env=given, cwd=ROOT, capture_output=True, text=True,
                               check=True).stdout.split()
         assert said[-1] == "1", module
     assert "ORT_DISABLE_TELEMETRY=1" in (ROOT / "Dockerfile").read_text(encoding="utf-8")

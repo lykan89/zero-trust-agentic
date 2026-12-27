@@ -1,6 +1,7 @@
 """Web research in the cloud files (deploy/chart, infra/session; ADR 0026), read from the rendered chart. Nothing here
 runs on AWS. What must hold: off by default, one pod may reach Firecrawl, only that pod gets its key, and the
-researcher's container holds none of the API's powers. Also who may ask the token service (ADR 0037)."""
+researcher has a pod of its own with none of the API's powers (ADR 0040): not its network rules, not its AWS identity,
+no folder in common. Also who may ask the token service (ADR 0037)."""
 import re
 
 import pytest
@@ -71,26 +72,53 @@ def test_only_the_web_tool_server_gets_the_firecrawl_key(on):
     assert not any("firecrawl" in str(d).lower() for d in on if d["kind"] == "Secret")
 
 
-@pytest.mark.parametrize("chart", ["on", "off"])
-def test_the_researcher_holds_none_of_the_apis_powers(chart, request):
-    docs = request.getfixturevalue(chart)
-    researcher, api = (_container(docs, "api", name) for name in ("researcher", "api"))
+def test_the_researcher_holds_none_of_the_apis_powers(on):
+    spec, api = _pods(on)["researcher"], _container(on, "api", "api")
+    [researcher] = spec["containers"]
     env = _env(researcher)
     assert env["JWT_PUBLIC_KEY_PATH"] == "/var/run/zta/jwt/public.pem" and env["VAULT_IDENTITY"] == "researcher"
-    assert env["TOOL_GATEWAY_URL"] == "http://gateway:8510/mcp" and env["API_URL"] == "http://localhost:8500"
-    assert not {"JWT_PRIVATE_KEY_PATH", "VAULT_TOKEN", "KEYCLOAK_CLIENT_SECRET", "SMTP_HOST"} & set(env)
+    assert env["TOOL_GATEWAY_URL"] == "http://gateway:8510/mcp"
+    assert env["TOKEN_SERVICE_URL"] == "http://token-service:8516"
+    assert env["API_URL"] == "http://localhost:8500"   # nobody calls it: its client id is made of it
+    assert not {"JWT_PRIVATE_KEY_PATH", "VAULT_TOKEN", "KEYCLOAK_CLIENT_SECRET", "SMTP_HOST", "GUARDRAIL_ID"} & set(env)
     assert {n: v for n, v in env.items() if n.startswith("VAULT_SECRET_ID_")} \
         == {"VAULT_SECRET_ID_RESEARCHER": "vault-secret-id-researcher"}
-    secret_of = {v["name"]: v["secret"]["secretName"] for v in _pods(docs)["api"]["volumes"] if "secret" in v}
-    mounted = {c["name"]: {secret_of[m["name"]] for m in c["volumeMounts"] if m["name"] in secret_of}
-               for c in (researcher, api)}
-    assert mounted == {"researcher": {"zta-jwt-public"}, "api": {"zta-jwt-public"}}
-    assert not any(m["mountPath"].startswith("/data/uploads") for m in researcher["volumeMounts"])
     assert "VAULT_SECRET_ID_RESEARCHER" not in _env(api)
+    assert {v["secret"]["secretName"] for v in spec["volumes"] if "secret" in v} == {"zta-jwt-public"}
+    assert not any(m["mountPath"].startswith("/data/uploads") for m in researcher["volumeMounts"])
 
 
-def test_only_the_api_pod_reaches_the_token_service(on):
-    assert {a for a, b in _flows(on) if b == "token-service"} == {"api"}
+def test_no_two_programs_of_ours_share_a_pod(on):
+    """B-167: containers of one pod share its address, its network rules, its AWS identity and every volume both mount.
+    The researcher, which reads strangers' web pages, could read and change what the API kept in /tmp."""
+    assert [pod for pod, spec in _pods(on).items() if len(spec["containers"]) != 1] == []
+    accounts = [spec["serviceAccountName"] for spec in _pods(on).values() if "serviceAccountName" in spec]
+    assert "zta-researcher" in accounts and len(accounts) == len(set(accounts))
+
+
+def test_the_researcher_reaches_only_what_its_one_question_needs(on, off):
+    flows = _flows(on)
+    assert {a for a, b in flows if b == "researcher"} == {"api"}
+    assert {b for a, b in flows if a == "researcher"} == {"gateway", "token-service", "portkey", "postgres", "vault"}
+    assert _egress_names(on)["researcher"] == {"ssm.us-east-1.amazonaws.com"}   # its model key, at start
+    # Switched off, it does not exist, and nobody has a way to it.
+    assert "researcher" not in _pods(off) and "researcher" not in _egress_names(off)
+    assert not any("researcher" in flow for flow in _flows(off))
+
+
+@pytest.mark.parametrize("chart", ["on", "off"])
+def test_the_api_calls_the_researcher_in_its_own_pod(chart, request):
+    """Also when it is switched off: an empty address would start the researcher inside the API's process."""
+    docs = request.getfixturevalue(chart)
+    assert _env(_container(docs, "api", "api"))["A2A_WEB_RESEARCHER_URL"] == "http://researcher:8520/a2a"
+    services = {d["metadata"]["name"]: d["spec"]["ports"][0]["port"] for d in docs if d["kind"] == "Service"}
+    assert services.get("researcher") == (8520 if chart == "on" else None)
+
+
+def test_who_reaches_the_token_service(on, off):
+    """The researcher swaps its delegation token there. It holds no ticket, so that is all it gets."""
+    assert {a for a, b in _flows(on) if b == "token-service"} == {"api", "researcher"}
+    assert {a for a, b in _flows(off) if b == "token-service"} == {"api"}
     assert {b for a, b in _flows(on) if a == "token-service"} == {"postgres", "vault", "opa", "keycloak"}
     assert "token-service" not in _egress_names(on)   # nothing outside the cluster
 
@@ -114,3 +142,15 @@ def test_terraform_gives_the_key_to_one_identity_only_when_switched_on():
     variables = (ROOT / "infra/session/variables.tf").read_text(encoding="utf-8")
     switch = re.search(r'variable "enable_web_research" \{(.*?)\n\}', variables, re.S).group(1)
     assert re.search(r"default\s+= false", switch)
+
+
+def test_terraform_gives_the_researcher_the_model_and_nothing_else_of_the_apis():
+    app = (ROOT / "infra/session/app.tf").read_text(encoding="utf-8")
+    roles = re.search(r"pod_roles = merge\(\{(.*?)\n  \} : \{\}\)", app, re.S).group(1)
+    always, only_with_web = roles.split("var.enable_web_research ?")
+    assert "zta-researcher" not in always and 'service_account = "zta-researcher"' in only_with_web
+    policy = re.search(r'data "aws_iam_policy_document" "researcher" \{(.*?)\n\}', app, re.S).group(1)
+    assert "source_policy_documents = [data.aws_iam_policy_document.model.json]" in policy
+    model = re.search(r'data "aws_iam_policy_document" "model" \{(.*?)\n\}', app, re.S).group(1)
+    assert set(re.findall(r'"(\w+:\w+)"', model)) == {"ssm:GetParameter", "bedrock:InvokeModel",
+                                                       "bedrock:InvokeModelWithResponseStream"}

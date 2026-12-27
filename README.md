@@ -215,7 +215,7 @@ setting in `.env`; nothing else hard-codes them.
 | Chat page (Streamlit) | 8501 | Streamlit's default; `KEYCLOAK_REDIRECT_URI` and the realm's redirect URIs |
 | Tool gateway, when run on its own | 8510 | `TOOL_GATEWAY_URL` (empty: inside the API's process) |
 | MCP servers, when run on their own | 8511 kb-search, 8512 tickets, 8513 email, 8514 code-runner, 8515 web | `MCP_*_URL` (empty: inside the gateway) |
-| web-researcher (A2A), when run on its own | 8520 | `A2A_WEB_RESEARCHER_URL` (in its signed Agent Card) |
+| web-researcher (A2A), when run on its own | 8520 | `A2A_WEB_RESEARCHER_URL` (empty: inside the API's process) |
 | Token service, when run on its own | 8516 | `TOKEN_SERVICE_URL` (empty: inside the API's process) |
 | Approval page | 8517 | `APPROVAL_PAGE_URL` and the realm's redirect URIs |
 | Postgres | 5432 | docker-compose.yml; `DATABASE_URL`, `APP_DATABASE_URL`, `INGEST_DATABASE_URL` |
@@ -225,8 +225,9 @@ setting in `.env`; nothing else hard-codes them.
 | OPA | 8181 | docker-compose.yml; `OPA_URL` |
 | Vault | 8200 | docker-compose.yml; `VAULT_ADDR` |
 
-The two Agent Cards carry the API's and the researcher's URLs and are signed: after changing `API_URL` or
-`A2A_WEB_RESEARCHER_URL`, run `python -m services.integrity sign` (needs the release key).
+The two Agent Cards carry the API's and the researcher's URLs on one machine and are signed. After changing `API_URL`, run
+`python -m services.integrity sign` (needs the release key). Another `A2A_WEB_RESEARCHER_URL` needs no new signature: the
+setting says where the researcher is, its card who it is (ADR 0040).
 
 ## Tests
 
@@ -681,6 +682,7 @@ FIRECRAWL_API_KEY=...            # from https://www.firecrawl.dev; then `docker 
 - **On its own.** It runs inside the API's process unless `A2A_WEB_RESEARCHER_URL=http://127.0.0.1:8520/a2a` is set
   and `uvicorn services.a2a.researcher:app --host 127.0.0.1 --port 8520` runs with `JWT_PUBLIC_KEY_PATH`,
   `TOOL_GATEWAY_URL` and `VAULT_IDENTITY=researcher`. Then it holds no signing key and can read no company data.
+  On AWS it has a pod of its own (ADR 0040).
 
 The support assistant answers A2A too: card at `GET /.well-known/agent-card.json`, `POST /a2a` with your access token
 and `A2A-Version: 1.0`; the sources come in the answer's `webSourcesNotVerified`. ADRs 0015 and 0026.

@@ -66,8 +66,8 @@ What stays open:
   fenced and scored like the rest.
 - A hijacked researcher can repeat the same approved question while its delegation token lives (120 seconds). That
   costs credits and is stopped by the daily counter.
-- In the cloud the researcher is a container in the API's pod: other key, other Vault login, same network rules and
-  AWS identity. It first ran on AWS on 2026-12-23.
+- In the cloud the researcher was a container in the API's pod: other key, other Vault login, same network rules and
+  AWS identity. It first ran on AWS on 2026-12-23. (Since 2026-12-26 it has a pod of its own, ADR 0040.)
 
 ## Where
 

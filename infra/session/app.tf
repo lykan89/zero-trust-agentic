@@ -1,11 +1,11 @@
 # The app itself: namespace, per-session secrets, AWS identities for the pods that call AWS, and the Helm
-# release of deploy/chart (all pods: ui, api + researcher, token service, approval page, gateway, 4 MCP servers (5 with
-# web research), Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit).
+# release of deploy/chart (all pods: ui, api, token service, approval page, gateway, 4 MCP servers, with web research also
+# the researcher and a fifth MCP server, Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit).
 #
 # Secrets: every password, token and key below is random and made fresh for each session. They sit in this
 # stack's state (encrypted S3 bucket, gone at `down.sh`) and in Kubernetes Secrets (KMS-encrypted). The model
-# provider key and the Firecrawl key are NOT among them: the API pod and the web tool server each read their own from
-# SSM Parameter Store with their own AWS identity.
+# provider key and the Firecrawl key are NOT among them: the API, the researcher and the web tool server each read the one
+# they need from SSM Parameter Store with their own AWS identity.
 
 resource "kubernetes_namespace_v1" "zta" {
   metadata {
@@ -92,7 +92,8 @@ locals {
 }
 
 # --- AWS identities (EKS Pod Identity) for the pods that call AWS ------------------------------------------------
-data "aws_iam_policy_document" "api" {
+# The model: its key, and the Bedrock model behind it. For the two pods that call one, the API and the researcher.
+data "aws_iam_policy_document" "model" {
   statement {
     sid       = "ReadModelKey"
     actions   = ["ssm:GetParameter"]
@@ -107,6 +108,10 @@ data "aws_iam_policy_document" "api" {
       resources = ["arn:aws:bedrock:${var.region}::foundation-model/${var.fallback_model_id}"]
     }
   }
+}
+
+data "aws_iam_policy_document" "api" {
+  source_policy_documents = [data.aws_iam_policy_document.model.json]
 
   dynamic "statement" {
     for_each = var.enable_bedrock_guardrail ? [1] : []
@@ -116,6 +121,11 @@ data "aws_iam_policy_document" "api" {
       resources = ["arn:aws:bedrock:${var.region}:${local.persistent.account_id}:guardrail/${local.persistent.guardrail_id}"]
     }
   }
+}
+
+# The web researcher (ADR 0040), only with web research on: the model and nothing else of the API's.
+data "aws_iam_policy_document" "researcher" {
+  source_policy_documents = [data.aws_iam_policy_document.model.json]
 }
 
 data "aws_iam_policy_document" "code_runner" {
@@ -140,7 +150,8 @@ locals {
     api             = { service_account = "zta-api", policy = data.aws_iam_policy_document.api.json }
     mcp-code-runner = { service_account = "zta-mcp-code-runner", policy = data.aws_iam_policy_document.code_runner.json }
     }, var.enable_web_research ? {
-    mcp-web = { service_account = "zta-mcp-web", policy = data.aws_iam_policy_document.web.json }
+    mcp-web    = { service_account = "zta-mcp-web", policy = data.aws_iam_policy_document.web.json }
+    researcher = { service_account = "zta-researcher", policy = data.aws_iam_policy_document.researcher.json }
   } : {})
 }
 

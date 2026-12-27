@@ -44,8 +44,8 @@ spec:
             httpGet: {path: /v1/sys/health, port: 8200}
             periodSeconds: 5
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 256Mi}
+            requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 256Mi, ephemeral-storage: 512Mi}
           volumeMounts:
             - {name: home, mountPath: /home/vault}
             - {name: tmp, mountPath: /tmp}
@@ -97,6 +97,9 @@ spec:
             - name: SECRET_ID_{{ $name | upper | replace "-" "_" }}
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-{{ $name }}}}
             {{- end }}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 256Mi, ephemeral-storage: 256Mi}
           volumeMounts:
             - {name: script, mountPath: /vault-init, readOnly: true}
             - {name: tmp, mountPath: /tmp}

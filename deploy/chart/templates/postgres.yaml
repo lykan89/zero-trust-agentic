@@ -90,8 +90,8 @@ spec:
             exec: {command: ["pg_isready", "-U", "postgres", "-d", "zta"]}
             periodSeconds: 5
           resources:
-            requests: {cpu: 100m, memory: 512Mi}
-            limits: {memory: 1Gi}
+            requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 32Mi}   # the data has a volume of its own
+            limits: {memory: 1Gi, ephemeral-storage: 512Mi}
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql/data}
             - {name: first-start, mountPath: /docker-entrypoint-initdb.d, readOnly: true}

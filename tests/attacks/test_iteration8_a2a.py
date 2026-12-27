@@ -129,6 +129,35 @@ def test_asi07_unsigned_card_is_refused(monkeypatch):
         client.delegate(ALICE, "web-researcher", "web_research", QUESTION)
 
 
+def test_the_setting_says_where_the_researcher_is_and_the_card_says_who_it_is(web, monkeypatch):
+    """ADR 0040: in the cluster it has an address of its own, and the released card names the one for a single machine.
+    The checks of the card stay the same wherever it is fetched."""
+    asked = []
+
+    def answers_with(card: dict) -> None:
+        inside = httpx.ASGITransport(app=researcher.in_process_app)
+
+        async def reply(request: httpx.Request) -> httpx.Response:
+            asked.append(str(request.url))
+            if request.url.path == cards.CARD_PATH:
+                return httpx.Response(200, json=card)
+            r = await inside.handle_async_request(request)
+            return httpx.Response(r.status_code, content=await r.aread())
+        network = httpx.MockTransport(reply)
+        monkeypatch.setattr(client, "_client", lambda: httpx.AsyncClient(transport=network, timeout=5))
+
+    monkeypatch.setenv("A2A_WEB_RESEARCHER_URL", "http://researcher:8520/a2a")
+    answers_with(cards.signed("web-researcher"))
+    assert client.delegate(ALICE, "web-researcher", "web_research", QUESTION)["sources"]
+    assert asked == ["http://researcher:8520" + cards.CARD_PATH, "http://researcher:8520/a2a"]
+
+    asked.clear()
+    answers_with(cards.build("web-researcher"))
+    with pytest.raises(ToolCallFailed, match="not signed"):
+        client.delegate(ALICE, "web-researcher", "web_research", QUESTION)
+    assert asked == ["http://researcher:8520" + cards.CARD_PATH]   # no question and no token went there
+
+
 # ------------------------------------------------------------------ tokens in the wrong place
 
 def test_the_researcher_accepts_only_its_own_delegation_token(web, token):
