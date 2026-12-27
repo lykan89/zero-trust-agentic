@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-26 (a sign-in ends in the browser that started it). Done items are ticked and struck out.
+Updated 2026-12-26 (each pod may ask only for the names it needs). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -25,12 +25,12 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: a taken-over pod can send data out through DNS names, and the web researcher needs a pod of its own (audit
-  findings 3 and 20, docs/security-audit-2026-12-24.md). The browser sign-in is done (finding 24), and so are approvals:
-  the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is ready: the first
-  session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
+- **NEXT STEP**: the web researcher needs a pod of its own (audit finding 20, docs/security-audit-2026-12-24.md). Done: the
+  way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24), and approvals: the token service (ADR
+  0037) and the approvers' own signature on every email (ADR 0038). The cloud is ready: the first session (2026-12-22)
+  needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 11 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 10 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
@@ -98,6 +98,11 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~A sign-in ends only in the browser that started it, and a link can't put its own words on the sign-in page (B-163,
       B-164, ADR 0017, 2026-12-26)~~
 - [ ] On AWS: sign in once through the load balancer, so the page has seen its cookie there too
+- [x] ~~A taken-over pod can't send data out through DNS names any more (B-165, ADR 0039, 2026-12-26). Tried on a test cluster
+      with the version of Cilium that runs on AWS, where the whole app also started from the chart. The model library no longer
+      reports to Microsoft (B-166)~~
+- [ ] On AWS: after the next start, ask the assistant one question and check that the answer comes from the model provider
+      (its name must now be on the model gateway's list)
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least

@@ -74,7 +74,7 @@ def test_keycloak_errors_are_shown(page, browser):
     assert "auth" not in page.session_state and "The user said no" in page.error[0].value
 
 
-def test_a_browser_without_cookies_is_told_so_and_gets_no_link(browser, monkeypatch):
+def test_a_browser_without_cookies_is_told_so_and_gets_no_link(monkeypatch):
     page = Browser(monkeypatch, takes_cookies=False).open()
     assert "cookies" in page.error[0].value
     assert not [m for m in page.markdown if 'class="zta-signin"' in m.value]

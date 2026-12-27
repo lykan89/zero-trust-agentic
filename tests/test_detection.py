@@ -102,7 +102,7 @@ def test_a_name_typed_at_the_sign_in_page_cannot_forge_a_field(tmp_path):
         "username": "a\\b\t{}"}
 
 
-def test_the_collectors_pod_has_no_rights_it_does_not_need():
+def shipper_chart() -> list[dict]:
     yaml = pytest.importorskip("yaml")
     if not (helm := shutil.which("helm")):
         pytest.skip("helm is not installed")
@@ -110,7 +110,11 @@ def test_the_collectors_pod_has_no_rights_it_does_not_need():
                 "azure.endpoint=https://zta-1.australiaeast-1.ingest.monitor.azure.com"]
     out = subprocess.run([helm, "template", "t", str(SHIPPER), *(a for s in settings for a in ("--set", s))],
                          capture_output=True, text=True, check=True).stdout
-    docs = {d["kind"]: d for d in yaml.safe_load_all(out) if d}
+    return [d for d in yaml.safe_load_all(out) if d]
+
+
+def test_the_collectors_pod_has_no_rights_it_does_not_need():
+    docs = {d["kind"]: d for d in shipper_chart()}
     pod = docs["DaemonSet"]["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False
     assert not any(pod.get(key) for key in ("hostNetwork", "hostPID", "hostIPC"))

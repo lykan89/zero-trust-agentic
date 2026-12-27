@@ -34,6 +34,7 @@ spec:
       serviceAccountName: log-shipper
       automountServiceAccountToken: false
       enableServiceLinks: false
+      dnsConfig: {options: [{name: ndots, value: "1"}]}   # ask for a name as it is written: no other is allowed below
       securityContext:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
@@ -73,6 +74,7 @@ spec:
         - {name: state, emptyDir: {sizeLimit: 64Mi}}
 ---
 # Nobody may call it, and it may call three places: SSM for its secret, Microsoft's sign-in, and our own collection rule.
+{{- $places := list (printf "ssm.%s.amazonaws.com" .Values.region) "login.microsoftonline.com" (regexReplaceAll "^https?://([^/:]+).*$" .Values.azure.endpoint "${1}") }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -91,17 +93,19 @@ spec:
         - ports:
             - {port: "53", protocol: ANY}
           rules:
-            dns:
-              - matchPattern: "*"
+            dns:   # no other name: a free question to the name server is a way out (B-165)
+              {{- range $places }}
+              - matchName: {{ . | quote }}
+              {{- end }}
     # The pod's AWS credentials, from the EKS Pod Identity agent on its node (B-61).
     - toEntities: [host]
       toPorts:
         - ports:
             - {port: "80", protocol: TCP}
     - toFQDNs:
-        - matchName: {{ printf "ssm.%s.amazonaws.com" .Values.region | quote }}
-        - matchName: login.microsoftonline.com
-        - matchName: {{ regexReplaceAll "^https?://([^/:]+).*$" .Values.azure.endpoint "${1}" | quote }}
+        {{- range $places }}
+        - matchName: {{ . | quote }}
+        {{- end }}
       toPorts:
         - ports:
             - {port: "443", protocol: TCP}

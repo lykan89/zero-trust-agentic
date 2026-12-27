@@ -4,6 +4,10 @@ Liam signs in at Keycloak and keeps the way back to the page instead of followin
 end up signed in as liam: they would type their questions and upload their files into liam's account.
 """
 import pytest
+from starlette.requests import Request
+from starlette.responses import Response
+from streamlit.web.server.starlette.starlette_app_utils import decode_xsrf_token_string
+from streamlit.web.server.starlette.starlette_routes import _ensure_xsrf_cookie
 
 from tests.sign_in_page import Browser, answer_in_process, sign_in_link, through_keycloak
 
@@ -17,6 +21,24 @@ def two_browsers(api, kc, monkeypatch):
 def _prepared_link(browser, kc, user="liam") -> dict[str, str]:
     back = through_keycloak(kc, sign_in_link(browser.open()), user)
     return {key: back[key] for key in ("code", "state", "iss")}
+
+
+def _cookie_from_streamlit(sent: str = "") -> str:
+    """What Streamlit's own server answers a browser that sends this cookie, or none yet."""
+    answer = Response()
+    _ensure_xsrf_cookie(Request({"type": "http", "headers": [(b"cookie", sent.encode())] if sent else []}), answer)
+    return answer.headers["set-cookie"].split(";")[0]
+
+
+def test_streamlit_gives_every_browser_a_number_of_its_own():
+    """The page knows a browser by it. The browsers below only imitate the cookie, so this asks Streamlit itself."""
+    def number(cookie: str) -> bytes:
+        return decode_xsrf_token_string(cookie.split("=", 1)[1])[0]
+
+    liam, alice = _cookie_from_streamlit(), _cookie_from_streamlit()
+    assert len(number(liam)) == 16 and number(liam) != number(alice)
+    later = _cookie_from_streamlit(liam)
+    assert later != liam and number(later) == number(liam)
 
 
 def test_a_prepared_link_signs_nobody_else_in(two_browsers, kc):

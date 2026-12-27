@@ -7,9 +7,16 @@ app.kubernetes.io/part-of: zta
 {{ .Values.image.repository }}@{{ .Values.image.digest }}
 {{- end -}}
 
+{{/* A name with a dot in it is asked as it is. By default a pod would try `<name>.<namespace>.svc.cluster.local` first,
+which the name rules refuse (networkpolicies.yaml), and many programs stop at a refusal. */}}
+{{- define "zta.names" -}}
+dnsConfig: {options: [{name: ndots, value: "1"}]}
+{{- end -}}
+
 {{/* Pod-level hardening shared by every pod. */}}
 {{- define "zta.podSecurity" -}}
 automountServiceAccountToken: false
+{{ include "zta.names" . }}
 securityContext:
   runAsNonRoot: true
   seccompProfile:
