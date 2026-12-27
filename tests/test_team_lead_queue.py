@@ -53,7 +53,7 @@ def page(api, token, monkeypatch):
 
         def request(method, url, **kwargs):
             kwargs.pop("timeout", None)
-            return api.request(method, httpx.URL(url).path, **kwargs | {"headers": bearer(token(user))})
+            return api.request(method, httpx.URL(url).raw_path.decode(), **kwargs | {"headers": bearer(token(user))})
         monkeypatch.setattr(app.httpx, "request", request)
         at = AppTest.from_function(_chat_page, default_timeout=30)
         at.session_state.auth = me | {"name": user, "token": "t", "expires_at": time.time() + 600, "claims": {},
@@ -133,14 +133,36 @@ def test_the_askers_card_shows_the_answer_without_a_click(page, chat, mail):
 
 
 @pytest.mark.parametrize(("listed", "waiting", "again"),
-                         [((), ["a"], True), (("a",), ["a"], False), (("a",), [], True)])
+                         [((), ["a"], True), (("a",), ["a"], False), (("a",), [], True),
+                          (("a",), None, False), (None, None, False), (None, [], True)])
 def test_the_team_leads_list_is_drawn_again_when_it_changed(monkeypatch, listed, waiting, again):
+    """None: the API gave no list, now or when the page was drawn. That is not an empty list (B-249)."""
     drawn = []
-    monkeypatch.setattr(app, "api", lambda *_, **__: httpx.Response(200, json={
-        "approvals": [{"approval_id": i} for i in waiting]}))
+    monkeypatch.setattr(app, "api", lambda *_, **__: httpx.Response(503) if waiting is None else httpx.Response(
+        200, json={"approvals": [{"approval_id": i} for i in waiting]}))
     monkeypatch.setattr(app.st, "rerun", lambda: drawn.append(1))
     app.look_at_queue(listed)
     assert bool(drawn) is again
+
+
+@pytest.mark.parametrize("failure", ["503", "no answer"])
+def test_the_team_lead_reads_that_the_list_could_not_be_loaded(page, chat, monkeypatch, failure):
+    ben = page("ben")
+    assert not ben.warning
+    whole_api = app.httpx.request
+
+    def request(method, url, **kwargs):
+        if not url.endswith("/approvals"):
+            return whole_api(method, url, **kwargs)
+        if failure == "503":
+            return httpx.Response(503, request=httpx.Request(method, url))
+        raise httpx.ConnectError("nobody there")
+    monkeypatch.setattr(app.httpx, "request", request)
+    ben.run()
+    assert not ben.exception and "could not be loaded" in ben.warning[0].value
+    monkeypatch.setattr(app.httpx, "request", whole_api)
+    ben.run()
+    assert not ben.warning and ben.button(key=_yes(chat))
 
 
 def test_the_page_stops_looking_after_a_while(monkeypatch):
@@ -170,11 +192,18 @@ def test_a_click_during_a_look_does_not_lose_the_new_refresh_token(monkeypatch):
     class State(dict):
         clicked = False
 
-        def get(self, key, default=None):
+        def touched(self):
             if self.clicked:
                 raise RuntimeError("the run was stopped for a click")
+
+        def __getitem__(self, key):
+            self.touched()
+            return super().__getitem__(key)
+
+        def get(self, key, default=None):
+            self.touched()
             return super().get(key, default)
-        __getattr__ = __getitem__ = get
+        __getattr__ = __getitem__
 
     def refresh(*_):
         state.clicked = True

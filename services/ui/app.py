@@ -662,21 +662,30 @@ def refresh_conversation(conversation_id: str, *, clicked: bool = True) -> None:
     st.rerun()
 
 
-def _queue() -> list[dict]:
-    r = api("GET", "/approvals", timeout=30)
-    return r.json().get("approvals", []) if r.status_code == 200 else []
+def _queue() -> list[dict] | None:
+    """The requests that wait for this team lead. None: the API gave no list, which is not the same as an empty one."""
+    try:
+        r = api("GET", "/approvals", timeout=30)
+    except httpx.HTTPError:
+        return None
+    return r.json().get("approvals", []) if r.status_code == 200 else None
 
 
-def look_at_queue(listed: Iterable[str]) -> None:
-    """Draws the page again when a request came or went since the team lead's list was drawn."""
-    if {item["approval_id"] for item in _queue()} != set(listed):
+def look_at_queue(listed: Iterable[str] | None) -> None:
+    """Draws the page again when a request came or went since the team lead's list was drawn, or when there was no list
+    then (None) and there is one now."""
+    waiting = _queue()
+    if waiting is not None and (listed is None or {item["approval_id"] for item in waiting} != set(listed)):
         st.rerun()
 
 
 def approvals_for_me() -> None:
     """A team lead's queue: other people's runs waiting for their approval."""
     waiting = _queue()
-    keep_looking(lambda: look_at_queue([item["approval_id"] for item in waiting]))
+    if waiting is None:
+        st.warning("The requests that wait for your approval could not be loaded. The page tries again by itself.",
+                   icon=":material/cloud_off:")
+    keep_looking(lambda: look_at_queue(None if waiting is None else [item["approval_id"] for item in waiting]))
     if not waiting:
         return
     st.subheader(f"Waiting for your approval ({len(waiting)})")
