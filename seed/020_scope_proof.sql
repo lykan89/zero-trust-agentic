@@ -85,6 +85,14 @@ LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
         AND (p_customer IS NULL OR scope[2] <> 'customer' OR p_customer = scope[3])
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_in_scope(scope text[], p_tenant text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$ SELECT p_tenant = scope[1] $$;
+
+-- The comparison with the note has to be inside a function, and one that Postgres can't unfold (it never unfolds a
+-- function with SET). Written out, "tenant = the setting" (005) and "tenant = the note" are merged: the planner checks
+-- once per query that the setting equals the note, and then compares the rows with the setting only, which a login may
+-- change in the middle of the query (B-149).
+--
 -- (SELECT ...) makes Postgres ask once per query, not once per row. A policy TO a group role also applies to the
 -- group's members, the short-lived logins that Vault makes. Comments and chunks are visible with their ticket or
 -- article only (008, 015: a lookup under that table's own policies), so here the tenant is enough.
@@ -93,10 +101,10 @@ CREATE POLICY scope_proven ON tickets AS RESTRICTIVE TO zta_ticket_reader
     USING (ticket_in_scope((SELECT proven_scope('tickets')), tenant, customer));
 DROP POLICY IF EXISTS scope_proven ON ticket_comments;
 CREATE POLICY scope_proven ON ticket_comments AS RESTRICTIVE TO zta_ticket_reader
-    USING (tenant = (SELECT proven_scope('tickets'))[1]);
+    USING (tenant_in_scope((SELECT proven_scope('tickets')), tenant));
 DROP POLICY IF EXISTS scope_proven ON kb_articles;
 CREATE POLICY scope_proven ON kb_articles AS RESTRICTIVE TO zta_kb_reader
     USING (article_in_scope((SELECT proven_scope('kb-search')), tenant, visible_to, customer));
 DROP POLICY IF EXISTS scope_proven ON kb_article_chunks;
 CREATE POLICY scope_proven ON kb_article_chunks AS RESTRICTIVE TO zta_kb_reader
-    USING (tenant = (SELECT proven_scope('kb-search'))[1]);
+    USING (tenant_in_scope((SELECT proven_scope('kb-search')), tenant));

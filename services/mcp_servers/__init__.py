@@ -32,7 +32,7 @@ class Server:
     name: str
     tools: tuple[str, ...]
     module: str
-    scope_proof: bool   # its database login reads one company's rows, and only with a proof (seed/020). No default:
+    scope_proof: bool   # its database login works for one company, and only with a proof (seed/020, 023). No default:
                         # whoever adds a server has to decide
 
     @property
@@ -53,7 +53,7 @@ SERVERS: dict[str, Server] = {s.name: s for s in (
     Server("tickets", ("ticket_read",), "services.mcp_servers.tickets", scope_proof=True),
     Server("email", ("send_email",), "services.mcp_servers.email_sender", scope_proof=False),
     Server("code-runner", ("run_python",), "services.mcp_servers.code_runner", scope_proof=False),  # iteration 7
-    Server("web", ("web_search",), "services.mcp_servers.web_search", scope_proof=False),  # ADR 0026
+    Server("web", ("web_search",), "services.mcp_servers.web_search", scope_proof=True),  # ADR 0026
 )}
 
 

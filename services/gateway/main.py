@@ -26,7 +26,8 @@ never reaches a tool. The MCP server checks the token again (defence in depth).
 
 Run on its own (the cloud), it verifies tool tokens with the public key alone (JWT_PUBLIC_KEY_PATH: it cannot sign
 one) and uses its own Vault identity (VAULT_IDENTITY=gateway, AppRole zta-gateway) to read the kill switches and
-append audit rows, nothing else.
+append audit rows, nothing else, and only for the person of the request: Postgres wants the note in the token's claim
+gateway_proof (seed/023).
 
 Routing: one MCP server per tool, picked by the Mcp-Name header. Each runs inside this process
 as its own ASGI app, or as its own process when MCP_<SERVER>_URL is set (then the request is forwarded to it
@@ -42,7 +43,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import anyio
@@ -68,6 +69,7 @@ class Caller:
     role: str
     user: str
     agent_id: str
+    scope_proof: str = field(default="", repr=False)   # what Postgres asks this login for (seed/023)
 
 
 def _headers(scope) -> dict[str, str]:
@@ -100,7 +102,8 @@ def _check(headers: dict[str, str]) -> tuple[int, dict, Caller | None, dict]:
     except tool_tokens.InvalidToolToken as exc:
         return 401, _rpc_error(-32001, f"Refused: {exc}."), None, {}
     caller = Caller(tenant=claims["tenant"], role=claims["role"], user=claims["sub"],
-                    agent_id=str((claims.get("act") or {}).get("sub", "")))
+                    agent_id=str((claims.get("act") or {}).get("sub", "")),
+                    scope_proof=str(claims.get("gateway_proof", "")))
     method, name = headers.get("mcp-method", ""), headers.get("mcp-name", "")
     detail = {"method": method[:64], "tool": name[:64], "token": claims["jti"], "parent": claims["parent_jti"],
               "client_id": str(claims.get("client_id", ""))[:200]}

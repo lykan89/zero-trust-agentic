@@ -12,6 +12,7 @@ exchanges it (the same idea as RFC 8693, done in-process) for a token that only 
                                           refused by the agent and by the web tool server (ADR 0026)
     approval    the approval grant's id, if the person had to say yes; else empty
     parent_jti, parent_iat                the person's access token: the kill switch on it stops the other agent
+    scope_proof  Postgres's signed note of the person, for the agent's own database login (seed/023, ADR 0034)
     exp         120 seconds
 
 Who may delegate to whom is a table in OPA data (delegations): the support assistant to web-researcher, and
@@ -26,11 +27,12 @@ from typing import Any
 
 import jwt
 
-from services import config, killswitch, policy
+from services import config, db, killswitch, policy
 from services.auth import tokens
 
 AUDIENCE_PREFIX = "zta-agents"
 TTL_SECONDS = 120
+PROOF_SECONDS = 300   # longer than the token: the agent's last audit row comes after a search and its model's answer
 
 
 class DelegationRefused(Exception):
@@ -56,7 +58,7 @@ def mint(ctx, agent: str, skill: str, *, args_sha256: str, approval: str = "") -
     issued = getattr(ctx, "issued_at", None)
     claims = {"iss": config.JWT_ISSUER, "aud": audience(agent), "sub": ctx.user, "tenant": ctx.tenant,
               "role": ctx.role, "scope": f"skill:{skill}", "act": {"sub": ctx.agent_id},
-              "args": args_sha256, "approval": approval,
+              "args": args_sha256, "approval": approval, "scope_proof": db.scope_proof(ctx, agent, PROOF_SECONDS),
               "parent_jti": str(ctx.token_id), "parent_iat": int(issued.timestamp()) if issued else now,
               "iat": now, "nbf": now, "exp": now + TTL_SECONDS, "jti": str(uuid.uuid4())}
     token = jwt.encode(claims, tokens._private_key(), algorithm=tokens.ALGORITHM,

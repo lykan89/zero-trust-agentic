@@ -28,8 +28,8 @@ GRANT USAGE ON SCHEMA public TO zta_gateway, zta_approval_consumer;
 REVOKE ALL ON tickets, ticket_comments, kb_articles, kb_space_access, app_users, audit_log, kill_switches,
     approval_queue FROM zta_gateway, zta_approval_consumer;
 GRANT SELECT ON kill_switches TO zta_gateway;
-GRANT SELECT, INSERT (tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash) ON audit_log
-    TO zta_gateway;
+GRANT SELECT (tenant, seq, hash), INSERT (tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash)
+    ON audit_log TO zta_gateway;   -- reads the end of the chain, not what it says
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
     name        text PRIMARY KEY,

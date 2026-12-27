@@ -42,6 +42,7 @@ import logfire
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from pydantic import Field
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -119,11 +120,17 @@ async def agent_card(request: Request) -> JSONResponse:
     return JSONResponse(cards.signed(NAME))
 
 
-def _context(claims: dict) -> SecurityContext:
-    return SecurityContext(user=claims["sub"], tenant=claims["tenant"], role=claims["role"],
-                           display_name=claims["sub"], agent_id=NAME, token_id=uuid.UUID(claims["parent_jti"]),
-                           expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc),
-                           issued_at=datetime.fromtimestamp(int(claims.get("parent_iat", claims["iat"])), timezone.utc))
+class Asker(SecurityContext):
+    """The person in the delegation token, with what Postgres asks this process's login for (seed/023)."""
+    scope_proof: str = Field(default="", repr=False)
+
+
+def _context(claims: dict) -> Asker:
+    return Asker(user=claims["sub"], tenant=claims["tenant"], role=claims["role"],
+                 display_name=claims["sub"], agent_id=NAME, token_id=uuid.UUID(claims["parent_jti"]),
+                 expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc),
+                 issued_at=datetime.fromtimestamp(int(claims.get("parent_iat", claims["iat"])), timezone.utc),
+                 scope_proof=str(claims.get("scope_proof", "")))
 
 
 # ------------------------------------------------------------------ the one search
