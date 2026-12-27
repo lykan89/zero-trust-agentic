@@ -48,7 +48,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 import httpx
 import jwt
@@ -609,18 +609,27 @@ def approval_card(conversation_id: str, approval: dict) -> None:
                          lambda decisions: answer(conversation_id, decisions))
 
 
+def redraw(*, clicked: bool) -> NoReturn:
+    """Draws the whole page again. Without a click the time that keep_looking counts goes on."""
+    st.session_state["by_itself"] = not clicked
+    st.rerun()
+
+
 def keep_looking(look: Callable[[], None]) -> None:
-    """Calls `look` now and every few seconds, without a click. `look` draws the page again when something changed."""
-    since, enough = time.time(), st.session_state.pop("looked_enough", False)
+    """Calls `look` now and every few seconds, until LOOK_FOR_SECONDS after the last click (`clicked_at`, chat_page).
+    `look` draws the page again when something changed."""
+    def enough() -> bool:
+        return time.time() - st.session_state["clicked_at"] > LOOK_FOR_SECONDS
 
     def again() -> None:
-        if time.time() - since > LOOK_FOR_SECONDS:
-            st.session_state["looked_enough"] = True
-            st.rerun()   # draws the page once more, this time without the timer; the next click starts it again
-        else:
-            with contextlib.suppress(httpx.HTTPError):   # the API is away for a moment: the next look finds it
-                look()
-    st.fragment(again, run_every=None if enough else LOOK_EVERY_SECONDS)()
+        if enough():
+            redraw(clicked=False)   # once more, without the timer
+        with contextlib.suppress(httpx.HTTPError):   # the API is away for a moment: the next look finds it
+            look()
+    if enough():
+        st.caption(":material/pause_circle: This page no longer updates by itself. Any click starts it again.")
+    else:
+        st.fragment(again, run_every=LOOK_EVERY_SECONDS)()
 
 
 def refresh_conversation(conversation_id: str, *, clicked: bool = True) -> None:
@@ -647,28 +656,28 @@ def refresh_conversation(conversation_id: str, *, clicked: bool = True) -> None:
             {"role": "assistant", "trace": data.get("trace", []),
              "content": f"{said}{what_failed(data.get('trace', []), asked, before)} "
                         "The assistant has a new request. See the card below."})
-        st.rerun()
+        redraw(clicked=clicked)
     st.session_state.pending.pop(conversation_id, None)
     if data.get("approval_over"):
         st.session_state.history.setdefault(conversation_id, []).append(
             {"role": "assistant", "trace": [],
              "content": "_It was not approved, so it was not done. Ask again if you still need it._"})
-        st.rerun()
+        redraw(clicked=clicked)
     last = data["messages"][-1] if data["messages"] else None
     if last and last["role"] == "ai":
         st.session_state.history.setdefault(conversation_id, []).append(
             {"role": "assistant", "content": said + last["content"],
              "trace": data.get("trace", []), "web_sources": data.get("web_sources", [])})
-    st.rerun()
+    redraw(clicked=clicked)
 
 
 def _queue() -> list[dict] | None:
     """The requests that wait for this team lead. None: the API gave no list, which is not the same as an empty one."""
     try:
         r = api("GET", "/approvals", timeout=30)
-    except httpx.HTTPError:
+        return r.json().get("approvals", []) if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):   # no answer, or one that isn't JSON
         return None
-    return r.json().get("approvals", []) if r.status_code == 200 else None
 
 
 def look_at_queue(listed: Iterable[str] | None) -> None:
@@ -676,7 +685,7 @@ def look_at_queue(listed: Iterable[str] | None) -> None:
     then (None) and there is one now."""
     waiting = _queue()
     if waiting is not None and (listed is None or {item["approval_id"] for item in waiting} != set(listed)):
-        st.rerun()
+        redraw(clicked=False)
 
 
 def approvals_for_me() -> None:
@@ -811,6 +820,8 @@ def chat_page(auth: dict) -> None:
         st.session_state.pending = {}  # conversation id -> the approval its run is waiting for
     if "modes" not in st.session_state:
         st.session_state.modes = {}    # conversation id -> agent mode, as the API reports it
+    if not st.session_state.pop("by_itself", False):
+        st.session_state["clicked_at"] = time.time()   # this run comes from a click, not from keep_looking
     if flash := st.session_state.pop("flash_ok", None):
         st.success(flash, icon=":material/check_circle:")
     if reasons := st.session_state.pop("not_sent", None):

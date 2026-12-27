@@ -48,13 +48,15 @@ def page(api, token, monkeypatch):
     """page("ben") -> the chat page as that person sees it; its calls go to the real API in this process."""
     from services.ui import app
 
-    def open_as(user: str, chat: dict | None = None) -> AppTest:
+    def open_as(user: str, chat: dict | None = None, at: AppTest | None = None) -> AppTest:
         me = api.get("/auth/me", headers=bearer(token(user))).json()
 
         def request(method, url, **kwargs):
             kwargs.pop("timeout", None)
             return api.request(method, httpx.URL(url).raw_path.decode(), **kwargs | {"headers": bearer(token(user))})
         monkeypatch.setattr(app.httpx, "request", request)
+        if at:   # a page that is open already
+            return at.run()
         at = AppTest.from_function(_chat_page, default_timeout=30)
         at.session_state.auth = me | {"name": user, "token": "t", "expires_at": time.time() + 600, "claims": {},
                                       "header": {}}
@@ -145,7 +147,7 @@ def test_the_team_leads_list_is_drawn_again_when_it_changed(monkeypatch, listed,
     assert bool(drawn) is again
 
 
-@pytest.mark.parametrize("failure", ["503", "no answer"])
+@pytest.mark.parametrize("failure", ["503", "no JSON", "no answer"])
 def test_the_team_lead_reads_that_the_list_could_not_be_loaded(page, chat, monkeypatch, failure):
     ben = page("ben")
     assert not ben.warning
@@ -154,8 +156,8 @@ def test_the_team_lead_reads_that_the_list_could_not_be_loaded(page, chat, monke
     def request(method, url, **kwargs):
         if not url.endswith("/approvals"):
             return whole_api(method, url, **kwargs)
-        if failure == "503":
-            return httpx.Response(503, request=httpx.Request(method, url))
+        if failure != "no answer":
+            return httpx.Response(503 if failure == "503" else 200, request=httpx.Request(method, url), text="Sorry")
         raise httpx.ConnectError("nobody there")
     monkeypatch.setattr(app.httpx, "request", request)
     ben.run()
@@ -165,25 +167,60 @@ def test_the_team_lead_reads_that_the_list_could_not_be_loaded(page, chat, monke
     assert not ben.warning and ben.button(key=_yes(chat))
 
 
-def test_the_page_stops_looking_after_a_while(monkeypatch):
-    """Each look can renew the sign-in: a tab that somebody forgot must still run out."""
-    looks, every = [], []
-    monkeypatch.setattr(app.st, "fragment", lambda look, run_every: every.append(run_every) or look)
-    monkeypatch.setattr(app.st, "rerun", lambda: looks.append("stopped"))
-    monkeypatch.setattr(app.time, "time", lambda: 1000.0)
-    monkeypatch.setattr(app.st, "session_state", {})
-    app.keep_looking(lambda: looks.append("look"))
-    assert every == [app.LOOK_EVERY_SECONDS] and looks == ["look"]
-    later = []
-    monkeypatch.setattr(app.st, "fragment", lambda look, run_every: later.append((look, run_every)) or (lambda: None))
-    app.keep_looking(lambda: looks.append("look"))
-    monkeypatch.setattr(app.time, "time", lambda: 1000.0 + app.LOOK_FOR_SECONDS + 1)
-    later[0][0]()
-    assert looks == ["look", "stopped"]          # it draws the page once more, without the timer
-    app.keep_looking(lambda: looks.append("look"))
-    assert later[1][1] is None
-    app.keep_looking(lambda: looks.append("look"))
-    assert later[2][1] == app.LOOK_EVERY_SECONDS   # and the next click starts it again
+@pytest.mark.parametrize("user", ["alice", "ben"])   # her card, his list
+def test_the_page_stops_looking_after_a_while(page, chat, monkeypatch, user):
+    """Each look can renew the sign-in: a tab that somebody forgot must still run out, also when the looks found
+    something on the way and drew the page again (B-250)."""
+    timers = []
+    real = app.st.fragment
+    monkeypatch.setattr(app.st, "fragment", lambda look, run_every: timers.append(run_every) or real(look))
+    at = page(user, chat if user == "alice" else None)
+    assert timers == [app.LOOK_EVERY_SECONDS]
+
+    def drawn_again(later: float, *, clicked: bool) -> list:
+        timers.clear()
+        at.session_state.clicked_at -= later
+        at.session_state.by_itself = not clicked
+        at.run()
+        return timers
+    assert drawn_again(app.LOOK_FOR_SECONDS * 0.6, clicked=False) == [app.LOOK_EVERY_SECONDS]
+    assert drawn_again(app.LOOK_FOR_SECONDS * 0.6, clicked=False) == []
+    assert any("no longer updates by itself" in c.value for c in at.caption)
+    assert drawn_again(0, clicked=True) == [app.LOOK_EVERY_SECONDS]
+
+
+def test_a_look_after_the_time_is_up_draws_the_page_without_a_timer(monkeypatch):
+    class Drawn(Exception):
+        """st.rerun() ends the run."""
+
+    def rerun():
+        raise Drawn
+    looks, timers, state = [], [], {"clicked_at": time.time()}
+    monkeypatch.setattr(app.st, "session_state", state)
+    monkeypatch.setattr(app.st, "rerun", rerun)
+    monkeypatch.setattr(app.st, "caption", lambda *_: None)
+    monkeypatch.setattr(app.st, "fragment", lambda look, run_every: timers.append(look) or look)
+    app.keep_looking(lambda: looks.append(1))
+    assert looks == [1]
+    state["clicked_at"] -= app.LOOK_FOR_SECONDS + 1
+    with pytest.raises(Drawn):
+        timers[0]()
+    assert looks == [1] and state["by_itself"]   # so chat_page doesn't take it for a click
+    app.keep_looking(lambda: looks.append(1))
+    assert looks == [1] and len(timers) == 1
+
+
+@pytest.mark.parametrize("clicked", [True, False])
+def test_an_answer_that_a_look_found_is_no_click(page, chat, mail, monkeypatch, clicked):
+    """Or every change would keep a forgotten tab signed in for ten more minutes."""
+    alice = page("alice", chat)
+    alice.session_state.clicked_at = before = time.time() - app.LOOK_FOR_SECONDS / 2
+    alice.session_state.by_itself = True
+    _press(page("ben"), _yes(chat))
+    alice = page("alice", chat, alice)
+    if clicked:
+        alice.run()
+    assert (alice.session_state.clicked_at == before) is not clicked
 
 
 def test_a_click_during_a_look_does_not_lose_the_new_refresh_token(monkeypatch):
@@ -200,10 +237,14 @@ def test_a_click_during_a_look_does_not_lose_the_new_refresh_token(monkeypatch):
             self.touched()
             return super().__getitem__(key)
 
+        def __getattr__(self, name):
+            if name not in self:
+                raise AttributeError(name)
+            return self[name]
+
         def get(self, key, default=None):
             self.touched()
             return super().get(key, default)
-        __getattr__ = __getitem__
 
     def refresh(*_):
         state.clicked = True
