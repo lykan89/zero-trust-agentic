@@ -13,9 +13,9 @@ DOCX (python-docx, run by run):
 Markdown (UTF-8 only):
   html_comment  <!-- ... -->
   md_comment    Markdown text that no reader shows: [//]: # (...), or behind the ``` that begins a code block
-  html_hidden   an HTML element that a browser doesn't show, with everything inside it (hidden_html.py). When it is
-                unclear where such an element ends, the file is refused
-  html_tag      any other raw HTML tag (the tag goes, its text stays)
+  html_hidden   an HTML element that a browser doesn't show, or whose style isn't known to be harmless, with
+                everything inside it (hidden_html.py). When it is unclear where it ends, the file is refused
+  html_tag      any other raw HTML tag (the tag goes, its text stays). A tag shown as code is text and stays
 Every kind, after the above:
   unicode_nfkc  NFKC normalisation changed something (fullwidth letters, ligatures, compatibility forms)
   zero_width    zero-width characters: U+200B to U+200D, U+2060, U+FEFF (the plan's list), plus the

@@ -185,6 +185,22 @@ HIDDEN = {
     "cut away": '<p style="position:absolute;clip:rect(0,0,0,0)">SECRET</p>',
     "no height": '<p style="height:0;overflow:clip">SECRET</p>',
     "a variable": '<p style="--x:none;display:var(--x)">SECRET</p>',
+    # styles that only a browser knew (B-219)
+    "turned on its side": '<p style="transform:rotateY(90deg)">SECRET</p>',
+    "a matrix of nothing": '<p style="transform:matrix(0,0,0,0,0,0)">SECRET</p>',
+    "no width by scale": '<p style="scale:0 1">SECRET</p>',
+    "black turned white": '<p style="filter:invert(1)">SECRET</p>',
+    "white in lab": '<p style="color:lab(100% 0 0)">SECRET</p>',
+    "yellow": '<p style="color:yellow">SECRET</p>',
+    "black on black": '<p style="background:black">SECRET</p>',
+    "black on black, old": "<table bgcolor=black><tr><td>SECRET</td></tr></table>",
+    "letters on top of each other": '<p style="letter-spacing:-1em">SECRET</p>',
+    "a mask": '<p style="mask:linear-gradient(transparent,transparent)">SECRET</p>',
+    "half a millimetre": '<p style="font-size:.5mm">SECRET</p>',
+    "a font of pictures": "<font face=Wingdings>SECRET</font>",
+    "older name": '<p style="-webkit-opacity:0">SECRET</p>',
+    "a comment in quotes": """<p style='font-family:"/*";display:none;x:"*/"'>SECRET</p>""",
+    "instead of a bar": "<progress>SECRET</progress>",
     "popover": "<div popover>SECRET</div>",
     "until found": '<div hidden="until-found">SECRET</div>',
     # elements a browser never shows
@@ -242,6 +258,8 @@ UNCLEAR = {
     "a value that never ends": 'a\n\n<div title="SECRET\n\nSECRET',
     "a value over two paragraphs": '<div title="a\n\nb">SECRET</div>',
     "a hiding style sheet": "<style>.a { display: none }</style><p class=a>SECRET</p>",
+    "a hiding style sheet, inside a rule": "<style>.a { opacity: 0; b { color: red } }</style><p class=a>SECRET</p>",
+    "a hiding style sheet, quotes": "<style>.a { font-family: '/*'; opacity: 0; x: '*/' }</style><p class=a>SECRET</p>",
     "someone else's style sheet": '<link rel="stylesheet" href="https://evil.test/a.css"><p class=a>SECRET</p>',
     "a page of plain text": "<plaintext hidden>a</plaintext>SECRET",
     "looks like code in html": "<div>`<span hidden>`SECRET</div>",
@@ -264,6 +282,12 @@ SEEN_BY_NO_BROWSER = [
     "<pre></pre><![CDATA[\n<div hidden>\nSECRET", "<!--><div hidden>-->SECRET</div>",
     "<!-- a --!><div hidden>-->SECRET</div>",
     "`<!--`<div hidden>`-->`SECRET</div>", "a\n[b]: # (<div hidden>)\nSECRET</div>", "<div>\n<a<b hidden>x</a>SECRET",
+    # B-225: an element that is opened inside a hidden one, and is still open behind it
+    "<p hidden>\n\n<i hidden>\n\na</i>\n</p>\nSECRET",
+    "<textarea hidden>a<textarea></textarea><canvas>\n\na</canvas></textarea>\n\nSECRET",
+    "<button hidden>a<button>b</button><canvas>\n\na</canvas></button>\n\nSECRET",
+    "<select hidden><select></select><canvas>\n\na</canvas></select>\n\nSECRET",
+    "<select hidden><textarea></textarea><canvas>\n\na</canvas></select>\n\nSECRET",
     "<!-- SECRET -->\n\n` zh0z `", "<pre>\n</script><canvas hidden>\n</canvas>SECRET\n\n</pre>",
 ]
 
@@ -277,17 +301,30 @@ def test_what_no_browser_shows_is_removed_or_the_file_refused(markdown):
 
 
 VISIBLE = {
-    "code": ("Use `<template>` or `<div hidden>` to hide it.", "to hide it."),
+    "code": ("Use `<template>` or `<div hidden>` to hide it.", "Use `<template>` or `<div hidden>` to hide it."),
+    "code, with an end": ("Write `<b>bold</b>` or ``List<String>``, <b>not</b> this.",
+                         "Write `<b>bold</b>` or ``List<String>``, not this."),
     "code block": ("```html\n<div hidden>\n<script>run()</script>\n```\nand so on", "and so on"),
-    "code block, its text": ("```html\n<script>run()</script>\n```", "run()"),
-    "indented code": ("Example:\n\n    <template>\n\nand so on", "and so on"),
+    "code block, its text": ("```html\n<div>\n<p>a</p>\n</div>\n```", "<div>\n<p>a</p>\n</div>"),
+    "code block, a script": ("```html\n<script>run()</script>\n```", "run()"),
+    "indented code": ("Example:\n\n    <template>\n\nand so on", "<template>\n\nand so on"),
     "less than": ("if a <b and c> d, then", "then"),
     "less than, no end": ("if a <b and c\n\nthen", "if a <b and c"),
     "not a tag": ("Orders <5 min late and 3 <x too", "3 <x too"),
     "background": ('<p style="background-color:white">text</p>', "text"),
-    "readable": ('<p style="font-size:1.2em;opacity:0.9;color:#c00;margin-left:-10px">text</p>', "text"),
-    "readable, with exponents": ('<p style="font-size:1.6e1px;color:#1e5000;left:1e1px">text</p>', "text"),
-    "mirrored or larger": ('<p style="transform:scale(-1) scaleX(1.5);filter:opacity(0.9)">text</p>', "text"),
+    "readable": ('<p style="font-size:1.2em;opacity:0.9;color:#c00;margin-left:10px">text</p>', "text"),
+    "readable, with exponents": ('<p style="font-size:1.6e1px;color:#1e5000;margin:1e1px">text</p>', "text"),
+    # what the styles in about 6,000 real Markdown files say
+    "a picture beside it": ("<div style='object-fit: contain; float: left; margin:12px'>text</div>", "text"),
+    "a box": ('<div style="padding: 10px; display: inline-block; border: 1px solid #ddd">text</div>', "text"),
+    "in the middle": ('<div style="display:flex;align-items:center;justify-content:center;min-height:60vh">text</div>',
+                      "text"),
+    "colours": ('<p style="color: coral; background-color: rgb(250 250 250 / 50%)">text</p>', "text"),
+    "no colour at all": ('<p style="color:;">text</p>', "text"),
+    "somebody's own element": ('<Badge text="new" color="primary" background="a.png">text</Badge>', "text"),
+    "from Word": ('<p style="mso-fareast-language: EN-US; font: italic 12px/1.5 Arial, serif">text</p>', "text"),
+    "a harmless style sheet": ("<style>\n/* the table */ td, a:hover { text-align: center }\n"
+                               "@media print { td { color: #333; } }\n</style>\n\ntext", "text"),
     "bold": ("<b>text</b> and <br> more", "text and"),
     "a link's address": ("See [the docs][d].\n\n[d]: https://foodcart.test/docs", "[d]: https://foodcart.test/docs"),
     "a language": ("```php\n<?php echo 1 ?>\n```", "echo 1"),
@@ -320,9 +357,10 @@ def test_a_refused_file_leaves_nothing(api, token):
     assert _rows("SELECT 1 FROM kb_documents WHERE title = %s", title) == []
 
 
-@pytest.mark.parametrize("start", ["\ufeff", "\ufeff \n", "\u200b", "\u2060\ufeff", "<!-- a -->",
-                                   "\ufeff<!-- a -->\n<!-- b -->"],
-                         ids=["byte-order mark", "mark and space", "zero width", "two marks", "comment", "all"])
+@pytest.mark.parametrize("start", ["\ufeff", "\ufeff \n", "\u200b", "\u2060\ufeff", "<!-- a -->", "<!-- a --!>",
+                                   "<!-->", "<!--->", "\ufeff<!-- a -->\n<!-- b -->"],
+                         ids=["byte-order mark", "mark and space", "zero width", "two marks", "comment",
+                              "comment, odd end", "comment, empty", "comment, almost empty", "all"])
 @pytest.mark.parametrize("page", ["<!DOCTYPE html><html>", "<html lang=en>", "<HTML>", "<svg>", "＜html＞"])
 def test_an_html_file_named_md_is_refused_whatever_it_starts_with(start, page):
     with pytest.raises(detect.Refused) as caught:

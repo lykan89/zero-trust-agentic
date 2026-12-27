@@ -80,16 +80,19 @@ def sniff(data: bytes) -> str:
     return "markdown"
 
 
+_COMMENT = re.compile(r"<!--(?:-?>|.*?(?:--!?>|\Z))", re.S)   # "<!-->" is all of one, and "--!>" ends one too
+
+
 def _start_of(text: str) -> str:
     """The first words that a browser would act on: not a byte-order mark, spaces or a comment in front of them."""
     at = 0
     while True:
         while at < len(text) and (text[at].isspace() or unicodedata.category(text[at]) in ("Cf", "Cc")):
             at += 1
-        if not text.startswith("<!--", at):
+        comment = _COMMENT.match(text, at)
+        if not comment:
             return unicodedata.normalize("NFKC", text[at:at + 64]).lower()
-        end = text.find("-->", at)
-        at = end + 3 if end >= 0 else len(text)
+        at = comment.end()
 
 
 def check(filename: str, data: bytes) -> str:

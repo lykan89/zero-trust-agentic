@@ -9,7 +9,7 @@
     strip      images go completely, links keep their words, bare addresses and email addresses go
     score      services/ingest/screening.py on every part of the page and on the title; DROP_SCORE or more in one of
                them drops it. Reason: injection. This filter misses things; nothing after it may depend on it
-    mask       Presidio masks personal data; if it cannot run, the page is dropped (an upload carries on instead).
+    mask       Presidio masks personal data; if it cannot run, the page is dropped, as an upload is refused.
                Reason: pii_scan
 
 Titles go through the same steps. The search engine's snippets are thrown away: Firecrawl's check does not cover them.

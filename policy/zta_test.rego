@@ -395,7 +395,7 @@ test_upload_needs_room if {
 	full := limits.company_max_bytes - 1000
 	fits := zta.upload with input as object.union(file, {"stored_documents": limits.company_max_documents - 1, "stored_bytes": full})
 	fits.verdict == "allow"
-	every more in [{"stored_documents": limits.company_max_documents, "stored_bytes": 0}, {"stored_documents": 0, "stored_bytes": full + 1}, {"stored_documents": 0}, {"stored_bytes": 0}, {}] {
+	every more in [{"stored_documents": limits.company_max_documents, "stored_bytes": 0}, {"stored_documents": 0, "stored_bytes": full + 1}, {"stored_documents": 0}, {"stored_bytes": 0}, {}, {"stored_documents": null, "stored_bytes": 0}, {"stored_documents": 0, "stored_bytes": null}, {"stored_documents": "0", "stored_bytes": 0}, {"stored_documents": 0, "stored_bytes": 0, "size": null}] {
 		u := zta.upload with input as object.union(file, more)
 		u.rule == "upload_quota"
 	}

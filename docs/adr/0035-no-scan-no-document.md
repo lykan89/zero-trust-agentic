@@ -20,6 +20,8 @@ them (B-150 to B-154):
   upload is refused (503, rule `pii_scan`) and nothing is stored. A web page is dropped, as before.
 - **Hidden text goes with its element, or the whole file is refused.** If the cleaner can't tell where hidden text ends, it
   refuses the file (422, rule `upload_hidden_text`) and names the element.
+- **A style hides its text unless we know that it doesn't.** The cleaner has a list of styles that leave text readable, with
+  the values they may have. An element with any other style goes with its text, and the uploader sees how many did.
 - **Limits.** A request may have 256 KB, an upload 21 MB (a file 20 MB). It is stopped while it comes in. A company may
   store 500 documents and 200 MB (`upload_limits` in policy/data.json); OPA is asked before the file is read, and again
   inside the transaction that writes it, one upload of a company at a time (409, rule `upload_quota`).
@@ -35,7 +37,12 @@ them (B-150 to B-154):
   file, and we look where the marks came out.
 - **A real browser is the judge.** We made random files out of tags, comments, quotes, code and broken pieces, opened them in
   Chromium and compared what it showed with what the cleaner kept. That found leaks that we had not thought of (B-152).
-  After the last fix, about 97,000 more files showed no hidden text that was kept.
+  After the last fix, about 97,000 more files showed no hidden text that was kept. A later run found two more leaks in 45,000
+  files (B-225). After that fix, 32,000 files with many more of the elements that end early showed none.
+- **A list of what is harmless, not of what hides.** The first version listed the styles that hide text. The review of the
+  pull request found a turned element (`rotateY(90deg)`), and Chromium then showed dozens more that the list didn't know, such
+  as `filter:invert(1)` or `color:lab(100% 0 0)` (B-219). Such a list is never complete. The new one was compared with
+  Chromium too: 450 random mixes of styles that it calls harmless all showed their text.
 - **FastAPI's own limit** (`max_body_size`) instead of a middleware of ours. It counts the bytes as they arrive, so a request
   that doesn't say its length is stopped too.
 - **The numbers** leave room for five full companies on the disk of 1 GB. They are in the policy data, so they can be changed
@@ -53,12 +60,17 @@ them (B-150 to B-154):
   ```
 
   Delete them, or upload the same file again: it is read again and masked instead of being "unchanged".
+- **Other documents from before this change** keep their old title and text, with hidden text or personal data that the new
+  checks would find, and the same file uploaded again is "unchanged". Delete such a document first, then upload it
+  again (B-224). `created_at` in `kb_documents` says how old one is.
 - The cleaner removes a little too much rather than too little: about 1 % of the visible pieces in the random files. Of
   about 1,200 real Markdown files, from this repository and from installed packages, it refused one, a change log that
   mentions `<object>` without backticks, and took no text away as hidden.
+- Visible text goes too when its element has a style that isn't on the list, for example `position:absolute`, a fixed height or
+  a dark background. The 6,500 Markdown files on our test machine have 20 different styles, and 14 of them are on it.
 - **What it doesn't find:** text hidden by a style sheet outside the file, inside a closed `<details>`, in a picture's
-  alternative text, in a link's address or title, or in a footnote that nothing refers to. The later screening for instructions still
-  reads all of these.
+  alternative text, in a link's address or title, or in a footnote that nothing refers to. Nor many elements inside each
+  other that each make the text a little smaller or paler. The later screening for instructions still reads all of these.
 - The upload page keeps a file in its memory while it is sent, and anybody who can open the page can send some. The limit is
   21 MB for each instead of 200 MB; how many come at once is not limited.
 - A deleted document gives its room back. Its row (without text) stays, for the record.

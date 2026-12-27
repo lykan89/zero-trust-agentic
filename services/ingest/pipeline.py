@@ -191,7 +191,10 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     chunks = chunking.split(text, ctx.tenant, doc_id)
     keep, held = [], []
     try:
-        if screening.score(title).score >= threshold:   # the assistant reads it with every chunk
+        screened = screening.score(title)
+        if any(r.endswith("_unavailable") for r in screened.reasons):
+            findings["title_unchecked"] += 1
+        if screened.score >= threshold:   # the assistant reads it with every chunk
             findings["title_replaced"] += 1
             title = "Untitled document"
         for chunk in chunks:

@@ -485,13 +485,18 @@ upload_roles := object.get(t.upload_roles, object.get(input, "space", ""), [])
 
 upload_tier := object.get(t.upload_trust_tiers, object.get(input, "space", ""), "internal")
 
-# stored_documents and stored_bytes: what the company stores already, without this file. Not said: no room.
+# stored_documents and stored_bytes: what the company stores already, without this file. Not said, or no number: no room.
 upload_no_room if {
-	object.get(input, "stored_documents", t.upload_limits.company_max_documents) >= t.upload_limits.company_max_documents
+	some key in ["size", "stored_documents", "stored_bytes"]
+	not is_number(object.get(input, key, null))
 }
 
 upload_no_room if {
-	object.get(input, "stored_bytes", t.upload_limits.company_max_bytes) + object.get(input, "size", 0) > t.upload_limits.company_max_bytes
+	input.stored_documents >= t.upload_limits.company_max_documents
+}
+
+upload_no_room if {
+	input.stored_bytes + input.size > t.upload_limits.company_max_bytes
 }
 
 upload := deny("upload_kind", sprintf("Only %s files are accepted.", [concat(", ", t.upload_limits.kinds)])) if {

@@ -285,6 +285,7 @@ def test_a_part_the_model_could_not_check_is_counted(monkeypatch, cleanup):
     doc = pipeline.ingest(ALICE, "handbook.md", HANDBOOK + str(uuid.uuid4()).encode(), "shared")
     cleanup.append((ALICE, doc.doc_id))
     assert doc.chunks == 1 and doc.findings["injection_model_unavailable"] == 1
+    assert doc.findings["title_unchecked"] == 1   # B-223
 
 
 def test_a_text_too_long_to_check_is_refused(monkeypatch):
