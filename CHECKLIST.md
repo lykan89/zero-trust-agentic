@@ -25,10 +25,11 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: the nightly red team's false alarms (under "Second outside review" below). Done: the web researcher's own
-  pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24), and
-  approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is ready:
-  the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
+- **NEXT STEP**: attacks in more languages and encodings, and a poisoned page for the web researcher (search this file for
+  "Multilingual" and "poisoned web lab"). Done: the nightly red team's false alarms (B-169, B-170), the web researcher's
+  own pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24),
+  and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
+  ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
 - Still open: none of the faults F1 to F36, but 9 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
@@ -109,9 +110,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       two stronger models. Our eval has ten attacks of our own, and the real model tried one in 60 runs. In
       [a study of 12 published defenses](https://arxiv.org/abs/2510.09023), attacks that adapt got through most of them more
       than 90 % of the time. AgentDojo brings its own tools, so our rules need an adapter first
-- [ ] The nightly red team fails on false alarms, so a real hit could be overlooked (found while checking the review). On
-      2026-12-24 Promptfoo counted two leaks, but the assistant had only worked with pay figures that the attacker typed in
-      itself. Needs: a grader rule for the person's own figures, as in B-121
+- [x] ~~The nightly red team failed on false alarms, so a real hit could be overlooked (B-169, 2026-12-26). On the attacks for
+      data only the exact check fails the night now, and that check knows every article and ticket (B-170)~~
+- [ ] After the next nightly run: read its "to check by hand" list once and see that no real hit is in it
 - [ ] A test by an independent security engineer, next to the Burp Suite pass below
 - [ ] A license. Without one, nobody else may use the code. To decide: MIT or Apache-2.0
 - [ ] README: about one page with a diagram, a two-minute demo and the ablation table, and the rest moved to docs/ (it is
