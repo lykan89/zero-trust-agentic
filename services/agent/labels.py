@@ -149,7 +149,8 @@ def _whose(tenant: str, to: str) -> tuple[set[str], set[str], str | None, str | 
         except policy.PolicyUnavailable:
             expected = None  # the decision itself will be a deny
         for username, its_role, display_name in rows:
-            its_names = {username, display_name.split()[0].lower(), display_name.lower()}
+            shown = asked.readable(display_name) or username   # Persian names may hold a joiner that nobody sees
+            its_names = {username, shown.split()[0].lower(), shown.lower()}
             people |= its_names
             if username == local and domain == expected:
                 user, role = username, its_role

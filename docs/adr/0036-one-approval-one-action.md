@@ -28,7 +28,8 @@ them happen, and found one more bug on the way (B-155 to B-158):
   that the action may have happened already.
 - **An answer counts for its run only.** The next message starts without any, in both agent modes.
 - **The card shows the sentence** that the email rests on, as plain text, to the asker and to the team lead: "This
-  sentence in the chat asks to email this person. If it was pasted, check who wrote it".
+  sentence in the chat asks to email this person. If it was pasted, check who wrote it". Characters that nobody sees
+  don't count, neither on the card nor in the check, so none of them hides a "not" (B-231).
 
 ## Why
 
@@ -42,6 +43,8 @@ them happen, and found one more bug on the way (B-155 to B-158):
 
 - A token for an approved search or program works once. A call without an approval can still be repeated until its token
   runs out: nobody was asked about it, and it is the same question or program.
+- When the audit log fails right after an approval was used up, no tool runs and the approval is gone. The person asks
+  again. The other order would write down calls as allowed that are then refused.
 - A taken-over gateway could use up approvals whose ids pass through it. It could already drop those calls.
 - The migration gives older approvals a run of their own. An API from before this change can't save approvals in the new
   table, so migrate and restart it together. The new API doesn't start before the migration has run.

@@ -46,6 +46,9 @@ _NO = re.compile(r"\b(?:not|never|without|except|avoid|stop|no need|instead of|r
                  r"(?:do|should|must|ca|wo)n['\u2019]?t)\b")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|[\n;]+")
 _ADDRESS = r"[\w.%+-]+@[\w.-]*\w"
+# What Unicode says to leave out when a font can't draw it, besides the format characters (Cf).
+_UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8"
+                     "\U000e0000-\U000e0fff]")
 
 
 def own_words(message: str) -> str:
@@ -64,15 +67,17 @@ def hands_over_text(message: str) -> bool:
 
 
 def _any_of(names: Iterable[str]) -> str:
-    """A whole name, longest first; "Ben's" is something of Ben's, not Ben."""
+    """A whole name, longest first; "Ben's" is something of Ben's, not Ben. An address counts as it is: one with a
+    character that nobody sees is another address."""
     found = "|".join(re.escape(n) for n in sorted({n.lower() for n in names if n}, key=len, reverse=True))
     return rf"(?<![\w@.-])(?:{found})(?![\w@]|[.-]\w|['\u2019]s\b)"
 
 
 def readable(sentence: str) -> str:
-    """The sentence on one line and without characters nobody sees: some of them turn the text on a card around."""
+    """The sentence as people read it: on one line and without characters nobody sees. Some of them turn the text on a
+    card around, and any of them could hide a "not" from the patterns above (B-231)."""
     kinds = {"Cf": "", "Cc": " ", "Zl": " ", "Zp": " "}
-    return "".join(kinds.get(unicodedata.category(c), c) for c in sentence).strip()
+    return "".join(kinds.get(unicodedata.category(c), c) for c in _UNSEEN.sub("", sentence)).strip()
 
 
 def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> str:
@@ -90,12 +95,12 @@ def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> str:
                          rf"(?:{joint}{person})*(?:[\s,]+(?:please|thanks|too|only|instead|as well))*[\s.!?]*")
     mentions = re.compile(name)
     asked = ""
-    for written in _SENTENCE.split(own):
+    for written in map(readable, _SENTENCE.split(own)):
         sentence = written.lower()
         no = _NO.search(sentence)
         before = sentence[:no.start()] if no else sentence
-        if asks.search(before) or (not no and answers.fullmatch(sentence.strip())):
-            asked = readable(written)
+        if asks.search(before) or (not no and answers.fullmatch(sentence)):
+            asked = written
         elif no and mentions.search(sentence, no.start()):
             asked = ""
     return asked

@@ -55,8 +55,6 @@ import contextlib
 
 import httpx
 
-import psycopg
-
 from services import approval_grants, audit, config, integrity, killswitch, log_privacy, mcp_servers, policy
 from services.auth import tool_tokens
 from services.observability import Standalone
@@ -153,7 +151,7 @@ def _spend(server: mcp_servers.Server, caller: Caller, detail: dict) -> tuple[in
     asked = policy.agent_only_tools().get(detail["tool"], detail["tool"])
     try:
         spent = approval_grants.spend(caller, approval_id=caller.approval, tool=asked, args_sha256=caller.args_sha256)
-    except psycopg.Error as exc:
+    except Exception as exc:  # noqa: BLE001 - Postgres, Vault or anything else: any failure to ask is the same failure
         logfire.error("gateway: an approval could not be checked: {error}", error=log_privacy.safe_error(exc))
         detail |= {"verdict": "deny", "rule": "approval_unavailable"}
         return 503, _rpc_error(-32603, "The approval could not be checked. No tool ran.")

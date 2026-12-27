@@ -156,21 +156,24 @@ def test_a_refused_call_does_not_use_the_approval_up(ran, monkeypatch):
     async def changed(*_):
         return "its definition is not the signed one"
     from services.gateway.main import gateway
-    monkeypatch.setattr(gateway, "manifest_problem", changed)
-    assert _call("run_python", PROGRAM, grant).status_code == 403 and not _used(grant)
-    monkeypatch.undo()
-    assert _used(grant) is False
+    with monkeypatch.context() as patch:
+        patch.setattr(gateway, "manifest_problem", changed)
+        assert _call("run_python", PROGRAM, grant).status_code == 403 and not _used(grant)
+    assert _ok(_call("run_python", PROGRAM, grant)) and _used(grant) and len(ran) == 1
 
 
-def test_no_database_means_no_tool(ran, monkeypatch):
+@pytest.mark.parametrize("problem", [psycopg.OperationalError("connection refused at 10.0.0.5"),
+                                     secrets.SecretsUnavailable("Vault is unreachable at 10.0.0.5")])
+def test_no_database_or_vault_means_no_tool(ran, monkeypatch, problem):
     grant = _grant("run_python", PROGRAM)
 
     def down(*_, **__):
-        raise psycopg.OperationalError("connection refused at 10.0.0.5")
+        raise problem
     monkeypatch.setattr(approval_grants, "spend", down)
     answer = _call("run_python", PROGRAM, grant)
     assert answer.status_code == 503 and "No tool ran" in _error(answer) and "10.0.0.5" not in _error(answer)
-    assert ran == []
+    assert ran == [] and not _used(grant)
+    assert _decision(grant)["rule"] == "approval_unavailable"
 
 
 def test_the_email_server_spends_its_own(mail):
@@ -365,8 +368,10 @@ def page_with(monkeypatch):
         action = {"call_id": "c1", "tool": "send_email", "rule": "email", "reason": "", "args": EMAIL,
                   "approvers": ["requester", "tl"], "asked_in": sentence,
                   "labels": {"untrusted": False, "recipient": {"named_by_user": True, "user": "ben", "role": "tl"}}}
-        card = {"type": "approval", "stage": stage, "requested_by": "alice", "requester_name": "Alice Brown",
-                "role": "developer", "tenant": "foodcart", "actions": [action], "data_read": [], "approved_so_far": []}
+        by = {"requested_by": "alice", "requester_name": "Alice Brown"} if stage == "tl" else {
+            "requested_by": "ben", "requester_name": "Ben"}   # ben is signed in: his own card, or alice's
+        card = {"type": "approval", "stage": stage, "role": "developer", "tenant": "foodcart", "actions": [action],
+                "data_read": [], "approved_so_far": []} | by
         waiting = {"approvals": [card | {"approval_id": "a1", "conversation_id": "x"}]} if stage == "tl" else {}
 
         def request(method, url, **kwargs):
@@ -395,11 +400,20 @@ def _sentence(message: str, to: str = "ben@foodcart.test") -> str:
     ("Email Ben a note. No, email Tom. Actually, send it to Ben too.", "Actually, send it to Ben too."),
     ("Email Ben a note. Actually, don't email Ben.", ""),
     ("Ben is on leave.", ""),
-    ("Send it to \u202eBen\u200b now", ""),                      # a hidden character is no part of a name: refused
-    ("Please\u202e do\temail Ben", "Please do email Ben"),        # and none reaches the card
+    ("Please\u202e do\temail \u202eBen\u200b", "Please do email Ben"),       # what nobody sees is not on the card, and
+    ("Email Ben a note. Actually, do n\u200bot email Ben.", ""),              # hides no "not" (B-231)
+    ("Email Ben a note. Actually, don't email B\u00aden.", ""),
+    ("Email Ben a note. Actually, do n\u034fot email Ben.", ""),
 ])
 def test_the_sentence_that_asked_for_the_email(message, sentence):
     assert _sentence(message) == sentence
+
+
+def test_a_name_may_hold_a_character_nobody_sees_and_an_address_may_not(monkeypatch):
+    monkeypatch.setattr(labels.db, "app_rows", lambda *_: [("mk", "developer", "Mah\u200cnaz Karimi")])
+    assert _sentence("Email Mah\u200cnaz the summary", "mk@foodcart.test") == "Email Mahnaz the summary"
+    assert _sentence("Email mk@foodcart.test the summary", "mk@foodcart.test")
+    assert not _sentence("Email mk@foodcart.test the summary", "mk\u200b@foodcart.test")   # another address
 
 
 def test_the_card_carries_the_sentence_and_the_policy_engine_does_not(run_steps, mail, monkeypatch):
