@@ -103,7 +103,7 @@ class PlanState(MessagesState):
     plan: dict | None
     step: int
     values: Annotated[dict[str, dict], _merge]        # step id -> {"text", "items": [labelled items], "error"}
-    approvals: Annotated[dict[str, str], _merge]
+    approvals: Annotated[dict[str, str], approvals.for_this_run]
     approval_log: Annotated[list[dict], operator.add]
     run: Annotated[dict, supervisor.run_reducer]
 
@@ -225,8 +225,9 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         artifact = None
         if decision.verdict == "deny":
             text, error = f"Refused by policy ({decision.rule}): {decision.reason}", True
-        elif decision.verdict == "approve" and (state.get("approvals") or {}).get(call["id"]) != "approved":
-            text, error = "Not done: this action needs approval, and it was not given.", True
+        elif decision.verdict == "approve" and (
+                why := approvals.refusal((state.get("approvals") or {}).get(call["id"]))):
+            text, error = why, True
         elif step.tool in ("kb_search", "ticket_read", "send_email"):
             # Through the tool gateway (iteration 5), each call with its own one-tool, one-minute token.
             try:
@@ -294,7 +295,8 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
             # denied or allowed: execute decides again and refuses or runs
             return {"approvals": {call["id"]: "rejected"}, "run": paused}
         read = list({i["id"]: i for v in (state.get("values") or {}).values() for i in v.get("items", [])}.values())
-        verdicts, log = approvals.ask(ctx, [action_for_card(call, decision, context)], read)
+        card = action_for_card(ctx, call, decision, context, state["messages"])
+        verdicts, log = approvals.ask(ctx, [card], read, run["id"])
         for entry in log:
             audit.record(ctx, "approval.answer", {"call_id": entry["call_id"], "stage": entry["stage"],
                                                   "by": entry["by"], "decision": entry["decision"]},
@@ -308,7 +310,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         return {"messages": [finish_answer(runtime.context, AIMessage(content=answer or "Done."))]}
 
     def open_run(state: PlanState, runtime: Runtime[SecurityContext]):
-        return supervisor.open_run(runtime.context, "plan", state["messages"], PLANNER_PROMPT)
+        return {**supervisor.open_run(runtime.context, "plan", state["messages"], PLANNER_PROMPT), "approvals": None}
 
     def close_run(state: PlanState, runtime: Runtime[SecurityContext]):
         last = state["messages"][-1] if state["messages"] else None

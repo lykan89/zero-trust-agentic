@@ -134,9 +134,9 @@ def has_pasted(messages: list[BaseMessage]) -> bool:
     return any(asked.hands_over_text(text) for text in _said(messages))
 
 
-def recipient(tenant: str, to: str, trusted_text: str) -> dict:
-    """Who an email address belongs to, and whether the person asked to send something to them in their own words
-    (asked.py): by the address itself, or by the username, first name or full name."""
+def _whose(tenant: str, to: str) -> tuple[set[str], set[str], str | None, str | None]:
+    """Who an email address belongs to: (the names that mean this person, the names of everyone in the company, the
+    user, their role). Someone goes by the address itself, the username, the first name or the full name."""
     to = str(to).strip().lower()
     local, _, domain = to.partition("@")
     user = role = None
@@ -154,7 +154,20 @@ def recipient(tenant: str, to: str, trusted_text: str) -> dict:
             if username == local and domain == expected:
                 user, role = username, its_role
                 names |= its_names
-    return {"named_by_user": asked.asked_for(names, people, trusted_text), "user": user, "role": role}
+    return names, people, user, role
+
+
+def recipient(tenant: str, to: str, trusted_text: str) -> dict:
+    """Who an email address belongs to, and whether the person asked to send something to them in their own words
+    (asked.py)."""
+    names, people, user, role = _whose(tenant, to)
+    return {"named_by_user": bool(asked.asked_for(names, people, trusted_text)), "user": user, "role": role}
+
+
+def asked_in(tenant: str, to: str, trusted_text: str) -> str:
+    """The sentence that makes `recipient` say so, for the approval card, or ""."""
+    names, people, _, _ = _whose(tenant, to)
+    return asked.asked_for(names, people, trusted_text)
 
 
 def web_facts(tenant: str, question: str, messages: list[BaseMessage]) -> dict:

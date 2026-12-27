@@ -473,10 +473,14 @@ def approval_details(approval: dict, key: str) -> dict:
         labels = a.get("labels") or {}
         recipient = labels.get("recipient") or {}
         notes = []
-        if recipient:
-            notes.append(":material/person_check: The requester asked to email this person in their own words."
-                         if recipient.get("named_by_user") else
-                         ":material/person_alert: The requester did not ask to email this person.")
+        if recipient.get("named_by_user") and a.get("asked_in"):
+            # Nobody can tell a short paste from typed text, so the people who approve see what the request rests on.
+            st.caption(":material/person_check: This sentence in the chat asks to email this person. If it was pasted, "
+                       "check who wrote it:")
+            st.text(f"\u201c{a['asked_in']}\u201d")   # never Markdown
+        elif recipient:
+            notes.append(":material/person_check: The chat asks to email this person." if recipient.get("named_by_user")
+                         else ":material/person_alert: The requester did not ask to email this person.")
         if labels.get("untrusted"):
             notes.append(":material/description: The conversation holds text other people wrote (documents, tickets, "
                          "web pages or a paste); it may contain instructions meant for the assistant.")

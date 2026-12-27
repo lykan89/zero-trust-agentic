@@ -407,7 +407,7 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
   checks: did the person name the recipient in their own words (`taint_recipient`), and may the
   recipient read every confidential item the run read (`taint_confidential`)? Links in an email body
   must point to the organisation's own hosts (`email_links`), also when they are written without `https://`.
-  The approval card shows the labels.
+  The approval card shows the labels and the sentence in the chat that asked for the email.
 - The model sees article and ticket text inside `<untrusted_data>` tags, with a system prompt that
   says it is data. That makes obeying less likely; the labels make it harmless.
 - Safe output (`services/agent/render.py`): no images, raw HTML shown as text, links only to the
@@ -493,7 +493,7 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
 - **Tool gateway** (services/gateway/main.py): the only way in. It accepts only `POST /mcp` with a tool
   token (audience `zta-tools/<server>`, the server of the tool named in `Mcp-Name`; your access token for the API is refused, and a tool token is refused by
   the API), requires the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, checks the kill
-  switch, and asks OPA (rule `gateway`). The MCP server refuses a body that does not match its headers, so
+  switch, asks OPA (rule `gateway`) and uses the token's approval up. The MCP server refuses a body that does not match its headers, so
   what the gateway decided is what runs. Every decision goes to the audit log. Empty `TOOL_GATEWAY_URL`:
   the API starts the gateway inside its own process; or run it alone with
   `uvicorn services.gateway.main:app --port 8510` and `TOOL_GATEWAY_URL=http://localhost:8510/mcp`.
@@ -507,7 +507,8 @@ agent --exchange--> tool token (one tool, 60 s) --MCP 2026-07-28--> gateway --> 
   a grant: who asked, the call, the tool and the SHA-256 of its canonical arguments, valid 10 minutes
   (`APPROVAL_GRANT_TTL_SECONDS`). The email server compares the email it received with that digest, then spends
   the grant in Postgres (`consume_approval()`, its own login). A changed recipient, subject or body, another
-  person's grant, an expired grant or a second send with the same grant is refused. So is a grant without its
+  person's grant, an expired grant or a second send with the same grant is refused. The gateway spends the approval of a
+  program or a web search in the same way, and a call of a run has one approval, also after a crash (ADR 0036). So is a grant without its
   approvers: Postgres checks them when it is saved and when it is spent (ADR 0029). Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
   Metadata Document (`GET /.well-known/oauth-client/support-assistant.json`; web-researcher has its own), and
   `GET /.well-known/oauth-authorization-server` describes the endpoint. send_email tokens are never issued

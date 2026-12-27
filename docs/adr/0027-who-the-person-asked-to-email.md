@@ -31,7 +31,8 @@ A second gap: pasted text did not count as untrusted. A run that had read nothin
 
 - Some fair requests need that second message, mostly those with the name after a colon or after a "don't".
 - It is a set of patterns, not understanding. Two gaps are known: a short paste with no marker at all reads as the
-  person's own words, and so does a question such as "did you send it to Ben?". The approval card is the control there.
+  person's own words, and so does a question such as "did you send it to Ben?". The approval card is the control there:
+  it shows the sentence that the email rests on ([ADR 0036](0036-one-approval-one-action.md)).
 - English only. In another language the name or address alone, as a message of its own, still works.
 - run_python and research keep their own rules for pasted text (`python_after_untrusted` counts what was read,
   `web_pasted_text` a long message).

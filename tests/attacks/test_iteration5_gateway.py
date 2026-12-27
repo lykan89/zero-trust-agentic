@@ -41,8 +41,9 @@ def _tool_token(user="alice", tenant="foodcart", role="developer", tool="kb_sear
 def _approved_email_token(args: dict, user="tom", tenant="foodcart", role="manager") -> str:
     """What the agent holds after a real approval: a grant for exactly these arguments, and a token naming it."""
     ctx = security_context(user, tenant, role)
-    grant = approval_grants.create(ctx, thread_id=f"{tenant}:{user}:{uuid.uuid4()}", call_id="call_1",
-                                   tool="send_email", args=args, approved_by=[{"by": user, "stage": "requester"}])
+    grant = approval_grants.create(ctx, thread_id=f"{tenant}:{user}:{uuid.uuid4()}", run_id="run-1",
+                                   call_id="call_1", tool="send_email", args=args,
+                                   approved_by=[{"by": user, "stage": "requester"}])
     return _tool_token(user=user, tenant=tenant, role=role, tool="send_email", approval=grant,
                        args_sha256=approval_grants.args_digest("send_email", args))
 

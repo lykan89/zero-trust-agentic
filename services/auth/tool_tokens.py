@@ -15,7 +15,7 @@ For each tool call the agent exchanges it for a tool token that is good for one 
                 tool token made from it (the gateway checks)
     approval    for an approved call: the id of its approval grant (services/approval_grants.py), else empty
     args        the SHA-256 of the call's canonical arguments. The email server, the code runner and the web server
-                refuse any others; the email server also spends the grant, so the same approval never sends twice.
+                refuse any others. The email server or the gateway uses the grant up, so an approval works once.
                 Empty in a token from POST /oauth/token for a person's own client: those three refuse it
     scope_proof  for the kb-search, tickets and web servers: Postgres's own signed note of tenant, role, user and
                 server. Their database logins do nothing without it, so they can't name another company (seed/020, 023,

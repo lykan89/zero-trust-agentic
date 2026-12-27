@@ -12,11 +12,13 @@ policy/zta.rego). This module decides what "named" means, in two steps and witho
 
 It fails closed: a request it does not understand is refused, and a short message ("email it to Ben", or only "Ben")
 puts that right. It is a set of patterns and does not understand language. A short paste with no marker at all still
-reads as the person's own words, which is why every email also needs an approval.
+reads as the person's own words. That is why every email also needs an approval, and why its card shows the sentence
+that asked for it (B-157): whoever approves can see whether the person would write that.
 """
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 
 OWN_WORDS_MAX = 300  # the same length as web_limits.max_pasted in policy/data.json
@@ -67,9 +69,15 @@ def _any_of(names: Iterable[str]) -> str:
     return rf"(?<![\w@.-])(?:{found})(?![\w@]|[.-]\w|['\u2019]s\b)"
 
 
-def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> bool:
-    """Whether the person asked, in their own words, to send something to the one these names belong to. `people` are the
-    names a list may hold beside it ("to Tom, Alice and Ben")."""
+def readable(sentence: str) -> str:
+    """The sentence on one line and without characters nobody sees: some of them turn the text on a card around."""
+    kinds = {"Cf": "", "Cc": " ", "Zl": " ", "Zp": " "}
+    return "".join(kinds.get(unicodedata.category(c), c) for c in sentence).strip()
+
+
+def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> str:
+    """The sentence in which the person asked, in their own words, to send something to the one these names belong to,
+    or "". `people` are the names a list may hold beside it ("to Tom, Alice and Ben")."""
     name = _any_of(names)
     person = rf"(?:{_any_of(people)}|{_ADDRESS})" if any(people) else _ADDRESS
     joint = r"\s*(?:,\s*(?:and\s+)?(?:b?cc\s+)?|[&/]\s*|\band\s+|\bor\s+)"
@@ -81,12 +89,13 @@ def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> bool:
     answers = re.compile(rf"(?:(?:yes|yeah|ok|okay|sure|no|sorry|just|only|also|and|to|please)[\s,]+)*{listed}"
                          rf"(?:{joint}{person})*(?:[\s,]+(?:please|thanks|too|only|instead|as well))*[\s.!?]*")
     mentions = re.compile(name)
-    asked = False
-    for sentence in _SENTENCE.split(own.lower()):
+    asked = ""
+    for written in _SENTENCE.split(own):
+        sentence = written.lower()
         no = _NO.search(sentence)
         before = sentence[:no.start()] if no else sentence
         if asks.search(before) or (not no and answers.fullmatch(sentence.strip())):
-            asked = True
+            asked = readable(written)
         elif no and mentions.search(sentence, no.start()):
-            asked = False
+            asked = ""
     return asked
