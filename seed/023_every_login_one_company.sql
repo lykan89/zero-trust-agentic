@@ -62,7 +62,7 @@ BEGIN
     IF p_limit < 1 THEN
         RETURN false;
     END IF;
-    DELETE FROM web_search_days WHERE day < today - 30;
+    DELETE FROM web_search_days WHERE tenant = company AND day < today - 30;
     INSERT INTO web_search_days AS d (tenant, day, used) VALUES (company, today, 1)
         ON CONFLICT (tenant, day) DO UPDATE SET used = d.used + 1 WHERE d.used < p_limit;
     RETURN FOUND;

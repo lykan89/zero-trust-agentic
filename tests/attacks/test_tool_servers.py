@@ -174,7 +174,7 @@ def _proof(server: str, who=FOODCART, seconds: int = 60) -> str:
 @pytest.fixture
 def rows_everywhere():
     """The demo data has no ticket comments, no article long enough for a second search section, no uploads and no
-    kill switch: adds one of each per company."""
+    kill switch: adds one of each per company. Gives the id of each company's upload."""
     docs = {who[0]: uuid.uuid4() for who in (FOODCART, QUICKCART)}
     for who in (FOODCART, QUICKCART):
         audit.record(security_context(who[2], who[0], who[1]), "test.scope")   # stays: the log is append-only
@@ -197,7 +197,7 @@ def rows_everywhere():
                      "SELECT DISTINCT ON (tenant) id, tenant, 99, embedding, embedding_model FROM kb_articles "
                      "WHERE embedding IS NOT NULL ORDER BY tenant, id")
         try:
-            yield
+            yield docs
         finally:
             conn.execute("DELETE FROM kb_article_chunks WHERE ordinal = 99")
             conn.execute("DELETE FROM ticket_comments WHERE id = ANY(%s)", (comments,))
@@ -303,10 +303,10 @@ def test_every_token_carries_the_proofs_its_servers_need():
         claims = _token(tool)[1]
         assert _proven(claims["gateway_proof"], "gateway") == ["foodcart", "manager", "tom"]
         assert ("scope_proof" in claims) == (tool in ("kb_search", "ticket_read"))   # the others read no table
-    _, claims = agent_tokens.mint(TOM, "web-researcher", "web_research", args_sha256=args_digest("research", QUESTION))
+    delegation, claims = agent_tokens.mint(TOM, "web-researcher", "web_research",
+                                           args_sha256=args_digest("research", QUESTION))
     assert _proven(claims["scope_proof"], "web-researcher") == ["foodcart", "manager", "tom"]
-    token = tool_tokens.exchange_http(researcher.exchange_form(agent_tokens.mint(
-        TOM, "web-researcher", "web_research", args_sha256=args_digest("research", QUESTION))[0]))["access_token"]
+    token = tool_tokens.exchange_http(researcher.exchange_form(delegation))["access_token"]
     claims = jwt.decode(token, options={"verify_signature": False})
     assert _proven(claims["scope_proof"], "web") == ["foodcart", "manager", "tom"]
     assert _proven(claims["gateway_proof"], "gateway") == ["foodcart", "manager", "tom"]
@@ -339,15 +339,16 @@ INSERTS = {
                     "trust_tier, status) VALUES (gen_random_uuid(), %(tenant)s, 'shared', %(user)s, 'x', 'markdown', "
                     "1, 'x', 'public_upload', 'indexed')",
     "ingest_findings": "INSERT INTO ingest_findings (tenant, doc_id, rule, count) VALUES (%(tenant)s, "
-                       "gen_random_uuid(), 'x', 1)",
+                       "%(doc)s, 'x', 1)",
 }
 
 
-def _write(conn, table: str, who, proof: str) -> int:
+def _write(conn, table: str, who, proof: str, docs: dict | None = None) -> int:
     """Adds one row for `who`, which is taken back at once. Returns how many rows it was."""
     with conn.transaction(force_rollback=True):
         _say(conn, who, proof)
-        return conn.execute(INSERTS[table], {"tenant": who[0], "user": who[2]}).rowcount
+        row = {"tenant": who[0], "user": who[2], "doc": (docs or {}).get(who[0])}
+        return conn.execute(INSERTS[table], row).rowcount
 
 
 @pytest.mark.parametrize("login, table", [("gateway", "audit_log"), ("researcher", "audit_log"),
@@ -356,11 +357,10 @@ def _write(conn, table: str, who, proof: str) -> int:
 def test_a_login_cannot_write_into_another_company(vault, rows_everywhere, login, table):
     with psycopg.connect(secrets.database_url(login), autocommit=True) as conn:
         with _refused():
-            _write(conn, table, QUICKCART, "")
+            _write(conn, table, QUICKCART, "", rows_everywhere)
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
-            _write(conn, table, QUICKCART, _proof(login))      # it serves a foodcart request
-        if table != "ingest_findings":                         # (needs a real document: see the upload tests)
-            assert _write(conn, table, FOODCART, _proof(login)) == 1
+            _write(conn, table, QUICKCART, _proof(login), rows_everywhere)      # it serves a foodcart request
+        assert _write(conn, table, FOODCART, _proof(login), rows_everywhere) == 1
 
 
 def test_the_upload_login_cannot_change_or_empty_another_company(vault, rows_everywhere):
@@ -405,6 +405,12 @@ def test_a_web_search_counts_for_the_company_in_the_proof(vault, web):
             _say(conn, QUICKCART, _proof("web"))                                    # says quickcart, serves foodcart
             assert conn.execute("SELECT take_web_search(10)").fetchone() == (True,)
         assert owner.execute(used).fetchall() == [("foodcart", 1)]
+        owner.execute("INSERT INTO web_search_days SELECT t, current_date - 40, 5 FROM unnest(%s::text[]) t",
+                      ([FOODCART[0], QUICKCART[0]],))
+        with conn.transaction():
+            _say(conn, FOODCART, _proof("web"))
+            conn.execute("SELECT take_web_search(10)")
+        assert owner.execute(used).fetchall() == [("foodcart", 2), ("quickcart", 5)]   # clears its own old days only
         with pytest.raises(psycopg.errors.UndefinedFunction):
             conn.execute("SELECT take_web_search('quickcart', 10)")                 # the old way to name one
 

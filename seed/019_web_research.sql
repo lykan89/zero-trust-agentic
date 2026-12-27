@@ -37,5 +37,5 @@ GRANT SELECT ON kill_switches TO zta_researcher;
 GRANT SELECT (tenant, seq, hash), INSERT (tenant, seq, at, actor, agent_id, thread_id, event, detail, prev_hash, hash,
     key_id) ON audit_log TO zta_researcher;   -- reads the end of the chain, not what it says
 
--- Until 2026-12-26 this function took the company from its caller. seed/023 has the one that asks for proof.
+-- Older databases have this one, which believes its caller. seed/023 makes the one that asks for proof.
 DROP FUNCTION IF EXISTS take_web_search(text, integer);
