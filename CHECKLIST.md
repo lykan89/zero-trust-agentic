@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-26 (the token service). Done items are ticked and struck out.
+Updated 2026-12-26 (approvers sign with a passkey). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -25,16 +25,18 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: approvals that the database can check: every email signed with the approver's own passkey, on a page of
-  its own (audit finding 11, docs/security-audit-2026-12-24.md). The service that signs tokens is done (ADR 0037). The cloud is ready: the first session
+- **NEXT STEP**: a sign-in that starts in one browser must end in the same one (audit finding 24,
+  docs/security-audit-2026-12-24.md). Approvals are done: the token service (ADR 0037) and the approvers' own signature on
+  every email (ADR 0038). The cloud is ready: the first session
   (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 13 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 12 of the outside audit's 28 findings, some of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
-- Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-160; Docker services up, a new
-  database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1770 tests: 1750 passed, 1
-  expected failure (password spraying per address), 19 skipped (tools and keys that were not there), none failed. Policy
+- Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
+  database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1874 tests: 1853 passed, 1
+  expected failure (password spraying per address), 19 skipped (tools and keys that were not there), 1 failed (a log
+  field that was not documented; fixed, and the tests around approvals and logs run again: all passed). Policy
   unit tests: 79 of 79 passed.
 
 ## Outside review (2026-12-22, F34, ADR 0027)
@@ -84,6 +86,15 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] On the PC after the merge: `python -m services.env_file` (a random `VAULT_SECRET_ID_TOKENS` in `.env`),
       `docker compose up vault-init`, `python -m services.migrate`, then restart the API (seed/025)
 - [ ] On AWS: the token service is a new pod. Send one email with a team lead's approval and ask for one web search
+- [x] ~~Whoever approves an email signs it with a passkey, on a page of its own, and the email server checks it (B-161, ADR
+      0038, 2026-12-26). In the cluster only the email server reaches the mail server (B-162)~~
+- [ ] On the PC after the merge: `pip install -r requirements.txt`; `python -m services.env_file` (two more random
+      secrets in `.env`); `docker compose up vault-init`; `docker compose rm -sf
+      keycloak`, then `docker compose up -d keycloak`; `python -m services.migrate`; restart the API and the chat page; start
+      `python -m services.approval_page` and set up a passkey for each person who approves (seed/026). An email that was
+      already waiting for an approval can't be signed any more: reject it and ask again
+- [ ] On AWS: trust the session's certificate on the approver's computer (infra/README.md, "The approval page"), set up two
+      passkeys and send one email with both signatures. A domain with a real certificate would save that step
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least
@@ -139,8 +150,8 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
 - [x] ~~Topic 7, first half (F35, 2026-12-23): Postgres refuses an approval without its approvers, on saving and on use~~
 - [x] ~~Topic 8 (F36, 2026-12-23): the tickets and kb-search logins read only for the person the API signed for~~
-- [ ] Topic 7, second half: approvers confirm with their own fresh sign-in or passkey, so that a taken-over API can't
-      name one who never saw the request
+- [x] ~~Topic 7, second half: approvers sign each email with their own passkey, so that a taken-over API can't name one who
+      never saw the request (ADR 0038, 2026-12-26)~~
 - [ ] Topics 6 and 9 to 14 of the review (token service, TLS inside the cluster...). Labels before the model: done, ADR 0032
 
 ## Logging review (2026-12-22, F32, ADR 0025, docs/logging-standard.md)

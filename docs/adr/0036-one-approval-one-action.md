@@ -49,7 +49,8 @@ them happen, and found one more bug on the way (B-155 to B-158):
 - The migration gives older approvals a run of their own. An API from before this change can't save approvals in the new
   table, so migrate and restart it together. The new API doesn't start before the migration has run.
 - The team lead sees one sentence that the asker wrote to the assistant. It is the one that asks for this email.
-- Whether a person really pressed the button is still only the API's word (finding 11).
+- Whether a person really pressed the button is still only the API's word (finding 11). For emails that changed with
+  [ADR 0038](0038-approvers-sign-with-a-passkey.md).
 
 ## Where
 

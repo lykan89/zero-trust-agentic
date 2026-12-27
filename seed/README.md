@@ -96,5 +96,9 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
   approvals, which the API's login could do before (016, 017, 020). It reads the kill switches, who has an account and the
   state of a sign-in, and nothing else. ADR 0037.
 
-`python -m services.migrate` runs 003 to 025 and records them in `schema_migrations`, so an older database is
+- 026_approver_passkeys.sql: 2026-12-26. `passkeys`, `emails_to_sign` and `email_signatures`, and `zta_approval_page`, the
+  approval page's login: it adds a passkey or a signature in the signed-in person's name only. The API writes down which
+  email waits; `signing_stage()` says who may sign it, `approval_signatures()` gives the email server what it checks. ADR 0038.
+
+`python -m services.migrate` runs 003 to 026 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

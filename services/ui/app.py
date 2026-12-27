@@ -22,6 +22,7 @@
 
 - Iteration 2, finished: a developer's email also needs a team lead. A team lead sees "Waiting for your
   approval" with the same card; the developer sees that the email waits for them.
+- Whoever approves an email signs it first, with a passkey, on the approval page (services/approval_page/, ADR 0038).
 - Iteration 3: answers arrive already made safe by the API (no images, no raw HTML, links only to the
   organisation's own hosts); the page says when something was removed. The approval card shows the
   taint labels (did you name the recipient, what confidential items the conversation read) and
@@ -522,7 +523,15 @@ def what_it_is(actions: list[dict]) -> str:
     return card_words(actions)[2]
 
 
+def signing_link(actions: list[dict]) -> None:
+    """An email is signed on a page of its own, which neither this page nor the API draws (ADR 0038)."""
+    if config.EMAIL_PASSKEYS and any(a["tool"] == "send_email" for a in actions):
+        st.caption("First read and sign it on the approval page, with your passkey. Then come back here to approve it.")
+        st.link_button("Sign it on the approval page", config.APPROVAL_PAGE_URL, icon=":material/fingerprint:")
+
+
 def decision_buttons(actions: list[dict], choices: dict, key: str, on_answer) -> None:
+    signing_link(actions)
     if len(actions) == 1:
         col1, col2 = st.columns(2)
         if col1.button(card_words(actions)[1], type="primary", icon=":material/check:", width="stretch",
@@ -639,7 +648,7 @@ def answer(conversation_id: str, decisions: dict) -> None:
                     json={"conversation_id": conversation_id, "decisions": decisions})
     asked = {a["call_id"]: a for a in (st.session_state.pending.pop(conversation_id, None) or {}).get("actions", [])}
     st.session_state.history.setdefault(conversation_id, []).append(
-        reply_from(r, conversation_id, note=" and ".join(
+        reply_from(r, conversation_id, note=None if r.status_code == 409 else " and ".join(
             {"approve": "approved", "reject": "rejected"}[v] + " " + what_it_is([asked[call]] if call in asked else [])
             for call, v in decisions.items())))
     st.rerun()

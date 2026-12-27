@@ -309,11 +309,13 @@ def test_the_plan_role_is_denied_the_secrets():
 # ------------------------------------------------------------------ F31. one exact return address
 
 def test_no_redirect_uri_has_a_wildcard():
-    client = next(c for c in json.loads(_read("keycloak/realm-zta.json"))["clients"] if c["clientId"] == "zta-web")
-    assert client["redirectUris"] == ["http://localhost:8501/"]
-    assert client["attributes"]["post.logout.redirect.uris"] == "http://localhost:8501/"
+    clients = {c["clientId"]: c for c in json.loads(_read("keycloak/realm-zta.json"))["clients"]}
+    assert set(clients) == {"zta-web", "zta-approve"}
+    for name, page in (("zta-web", "http://localhost:8501/"), ("zta-approve", "http://localhost:8517/")):
+        assert clients[name]["redirectUris"] == [page]
+        assert clients[name]["attributes"]["post.logout.redirect.uris"] == page
     tf = _read("infra/session/app.tf")
-    assert "${local.public_url}/*" not in tf and 'redirectUris = ["${local.public_url}/"]' in tf
+    assert "}/*" not in tf and 'redirectUris = ["${local.realm_clients[c.clientId].url}/"]' in tf
 
 
 def test_keycloak_refuses_another_path_on_the_same_site(kc):

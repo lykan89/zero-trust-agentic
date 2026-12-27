@@ -16,6 +16,7 @@ boto3==1.45.5                # cloud only (infra/): Bedrock fallback credentials
 pydantic==2.14.4
 pydantic-settings==2.16.4   # settings are checked at startup: a bad value stops the start and is named
 pyjwt[crypto]==2.15.1     # JWTs: checks Keycloak's EdDSA access tokens; signs tool and A2A tokens
+webauthn==3.1.0  # checks the passkey signatures of whoever approves an email (services/passkeys.py)
 logfire[fastapi,httpx,psycopg]==6.2.0   # tracing: spans for HTTP, SQL, LLM calls, graph nodes, tools
 fastembed==0.9.1; python_version < "3.15"   # local embeddings for semantic search (ONNX Runtime, which has no Python 3.15 wheels yet)
 markdown-it-py==4.3.0    # safe output (iteration 3): re-parses every answer to check nothing unsafe is left

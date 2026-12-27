@@ -18,6 +18,9 @@ for _name in ("TOOL_GATEWAY_URL", "MCP_KB_SEARCH_URL", "MCP_TICKETS_URL", "MCP_E
               "A2A_WEB_RESEARCHER_MODEL", "MODEL_GATEWAY_URL", "MODEL_FALLBACK_PROVIDER",
               "TRUSTED_MODEL", "TRUSTED_MODEL_BASE_URL", "OPENAI_CLEARED_FOR"):
     os.environ[_name] = ""
+# Older tests answer approvals without a passkey: they are about what comes before the signature. Those about signing
+# switch it on (tests/attacks/test_approver_passkeys.py, fixture `passkeys_on`).
+os.environ["EMAIL_PASSKEYS"] = "off"
 # No test reaches the real web: research is off, there is no key, and the address is a closed port on this machine.
 # The `web` fixture switches it on against a fake Firecrawl.
 os.environ.update(WEB_RESEARCH="off", FIRECRAWL_API_KEY="", FIRECRAWL_URL="http://127.0.0.1:9")

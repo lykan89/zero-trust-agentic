@@ -4,13 +4,18 @@
 #
 #   https://<alb dns name>/           -> ui pod (Streamlit, 8501)
 #   https://<alb dns name>/auth/...   -> keycloak pod (8080), except the admin console and the master realm (403)
+#   https://<alb dns name>:8443/      -> approval page pod (8517; ADR 0038). A port of its own makes it an origin of its
+#                                        own: no script of the chat page can read it or ask for a passkey in its name
 #
-# The AWS Load Balancer Controller (lbc.tf) only keeps the two target groups pointed at the current pod IPs.
+# A browser offers no passkey on a page whose certificate it warns about, so approvers trust this one on their computer
+# first (infra/README.md, "The approval page"). With a domain and a real certificate that step is gone.
+#
+# The AWS Load Balancer Controller (lbc.tf) only keeps the target groups pointed at the current pod IPs.
 # WAF (managed rule sets, IP reputation, rate limits on sign-in) sits in front when enable_waf is true.
 
 resource "aws_security_group" "alb" {
   name        = "${var.name}-alb"
-  description = "Load balancer: HTTPS in from allowed_cidrs; out only to the ui and keycloak pods"
+  description = "Load balancer: HTTPS in from allowed_cidrs; out only to the ui, keycloak and approval page pods"
   vpc_id      = module.vpc.vpc_id
 }
 
@@ -26,8 +31,20 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
   cidr_ipv4         = each.value
 }
 
+#trivy:ignore:AVD-AWS-0107 As above; the approval page wants a sign-in and a passkey.
+resource "aws_vpc_security_group_ingress_rule" "alb_approval_page" {
+  for_each = toset(var.allowed_cidrs)
+
+  security_group_id = aws_security_group.alb.id
+  description       = "Approval page from ${each.value}"
+  ip_protocol       = "tcp"
+  from_port         = 8443
+  to_port           = 8443
+  cidr_ipv4         = each.value
+}
+
 resource "aws_vpc_security_group_egress_rule" "alb_to_pods" {
-  for_each = { ui = 8501, keycloak = 8080 }
+  for_each = { ui = 8501, keycloak = 8080, approval-page = 8517 }
 
   security_group_id = aws_security_group.alb.id
   description       = "To the ${each.key} pods"
@@ -38,9 +55,9 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_pods" {
 }
 
 # In Cilium ENI mode the pods' network interfaces carry the node's security group, so that group must let the
-# load balancer in on the two pod ports (and nothing else).
+# load balancer in on these pod ports (and nothing else).
 resource "aws_vpc_security_group_ingress_rule" "nodes_from_alb" {
-  for_each = { ui = 8501, keycloak = 8080 }
+  for_each = { ui = 8501, keycloak = 8080, approval-page = 8517 }
 
   security_group_id            = module.eks.node_security_group_id
   description                  = "Load balancer to the ${each.key} pods"
@@ -127,7 +144,21 @@ resource "aws_lb_target_group" "keycloak" {
   }
 }
 
-# --- HTTPS listener and routing ---------------------------------------------------------------------------------
+resource "aws_lb_target_group" "approval_page" {
+  name                 = "${var.name}-approval-page"
+  target_type          = "ip"
+  protocol             = "HTTP"
+  port                 = 8517
+  vpc_id               = module.vpc.vpc_id
+  deregistration_delay = 10
+
+  health_check {
+    path    = "/health"
+    matcher = "200"
+  }
+}
+
+# --- HTTPS listeners and routing --------------------------------------------------------------------------------
 resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.this.arn
   port              = 443
@@ -138,6 +169,19 @@ resource "aws_lb_listener" "https" {
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.ui.arn
+  }
+}
+
+resource "aws_lb_listener" "approval_page" {
+  load_balancer_arn = aws_lb.this.arn
+  port              = 8443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = aws_acm_certificate.alb.arn
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.approval_page.arn
   }
 }
 

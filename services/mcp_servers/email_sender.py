@@ -1,12 +1,14 @@
 """The email MCP server: sends one approved email inside the organisation.
 
 Its secrets come with its own Vault identity (AppRole zta-email): the SMTP login (secret/data/zta/smtp) and a
-database login that may do one thing, spend an approval (zta_approval_consumer: the function consume_approval, no
-table). Before anything is sent:
+database login that may read one approval's signatures and spend it (zta_approval_consumer: the functions
+approval_signatures and consume_approval, no table). Before anything is sent:
 1. the tool token must carry an approval grant and the digest of the approved arguments, and the arguments this
    server received must have exactly that digest (a changed recipient, subject or body is refused);
 2. OPA is asked once more (outside the organisation, header injection, sizes);
-3. the grant is spent in Postgres: it must exist, be this user's, for send_email with these arguments, unused and
+3. every approver in the grant must have signed exactly this email with their passkey, on the approval page
+   (services/passkeys.py, ADR 0038). This server checks the signatures itself, so nobody on the way here is believed;
+4. the grant is spent in Postgres: it must exist, be this user's, for send_email with these arguments, unused and
    unexpired (services/approval_grants.py). A second send with the same approval, with any token, is refused.
 """
 from __future__ import annotations
@@ -18,7 +20,7 @@ import logfire
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
-from services import approval_grants, policy, secrets
+from services import approval_grants, config, passkeys, policy, secrets
 from services.db import Scope
 from services.observability import Standalone, content_attrs
 from services.tool_args import DEFAULT_SUBJECT, Body, EmailAddress, Subject
@@ -62,6 +64,8 @@ def send_email(to: EmailAddress, body: Body, subject: Subject = DEFAULT_SUBJECT)
                              args={"to": to, "subject": subject, "body": body})
     if decision.verdict != "approve":
         raise ToolError(f"Refused by policy ({decision.rule}): {decision.reason}")
+    if config.EMAIL_PASSKEYS and (problem := passkeys.problem(caller, approval_id=caller.approval, args=args)):
+        raise ToolError(f"Refused (approval_unsigned): {problem}.")
     spent = approval_grants.consume(caller, approval_id=caller.approval, tool="send_email", args=args, login="email")
     if spent != "ok":
         raise ToolError(f"Refused (approval_{spent}): {approval_grants.REFUSALS.get(spent, spent)}.")

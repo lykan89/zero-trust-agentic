@@ -23,7 +23,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 8 | A small DOCX unpacks to gigabytes before its size is checked | True: 1 MB used 2 GB of memory | High | High | Ran | Fixed (B-129) |
 | 9 | The Lambda sandbox collects all output before cutting it | True, but it ends only that person's own call; the next one worked | High | Low | Ran, not on AWS | Open |
 | 10 | The approval of a web search is not used up | True, but only the same question can be asked again, within two minutes and the daily limit | High | Low | Read | Fixed (B-155, ADR 0036) |
-| 11 | The database can't tell whether a person really approved | True, known since ADR 0029. Needs a signature from the approver's own passkey | High | High | Read | First half fixed (B-159, ADR 0037): an approval needs somebody who is signed in, and the API can't write one. The signature is still open |
+| 11 | The database can't tell whether a person really approved | True, known since ADR 0029. Needs a signature from the approver's own passkey | High | High | Read | Fixed for emails (B-159, ADR 0037: an approval needs somebody who is signed in; B-161, ADR 0038: each approver signs the exact email). It holds where the email server runs on its own, as on AWS |
 | 12 | A short paste counts as the person's own words | True, known since ADR 0027. The email still needs an approval, but its card may say "in their own words" about pasted text | High | Medium | Ran | Fixed (B-157, ADR 0036) |
 | 13 | A request in the approval queue never ends | True. Belongs to 2 | none | High | Ran | Fixed (B-127) |
 | 14 | The request leaves the queue before the run goes on | True: when the run fails, nobody can answer again and the conversation stays blocked | Medium | Medium | Ran | Fixed (B-128) |
@@ -54,6 +54,7 @@ Found by our own review of the same day.
 | In plan mode an email was dropped when the approval took longer than three minutes | Medium | Fixed (B-131) |
 | Nothing checks the labels before text goes to the model: confidential tickets reach an outside provider | High with real data | Fixed (B-143, ADR 0032) |
 | The migrations and the indexer need a database superuser, which Amazon RDS doesn't give | Medium | Fixed (B-145, ADR 0033) |
+| On AWS the API's pod can reach the mail server directly, past every approval | High | Fixed (B-162) |
 
 ## The order
 
@@ -61,4 +62,4 @@ Found by our own review of the same day.
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
-5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), the token service for 11 (done, B-159), then the passkeys for 11; 3, 4, 20, 24; the rest.
+5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). Next: 3, 4, 20, 24; the rest.

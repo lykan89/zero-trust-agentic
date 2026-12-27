@@ -13,18 +13,20 @@
 #   database/creds/zta-web        member of zta_web_search (count one web search, nothing else)
 #   database/creds/zta-researcher member of zta_researcher (read kill switches, append audit rows)
 #   database/creds/zta-tokens     member of zta_tokens (vouch for people, add approvals)
+#   database/creds/zta-approval-page  member of zta_approval_page (passkeys, emails to sign, signatures)
 #   secret/zta/smtp               SMTP host, port, username, password (key-value v2); host is as the API
 #                                 sees it (localhost, the API runs on your machine, not in compose)
 #   secret/zta/firecrawl          the Firecrawl API key (FIRECRAWL_API_KEY; empty: web research is not set up)
 #   transit key zta-audit         keys the audit chain (AUDIT_KEY=vault); callers get HMACs, never the key
 #   policy zta-api                its runtime login and the audit key's HMAC only (no owner login, no SMTP)
 #   token  zta-api-dev-token      the API's Vault token (dev only: a fixed id so .env can name it)
-#   AppRole zta-<name> for kb-search, tickets, email, ingest, sandbox, gateway, migrate, web, researcher and tokens: one
-#                                 Vault identity each, with a policy for its own paths only (zta-sandbox: none at
-#                                 all). Role ids are zta-<name>. Secret ids: SECRET_ID_<NAME> (KB_SEARCH, TICKETS,
-#                                 EMAIL, INGEST, SANDBOX, GATEWAY, MIGRATE, WEB, RESEARCHER, TOKENS), each its own random
-#                                 value in the cloud; locally the fixed dev value zta-<name>-dev-secret, so .env can
-#                                 name it. Not TOKENS: its value is made up in .env (python -m services.env_file).
+#   AppRole zta-<name> for kb-search, tickets, email, ingest, sandbox, gateway, migrate, web, researcher, tokens and
+#                                 approval-page: one Vault identity each, with a policy for its own paths only
+#                                 (zta-sandbox: none at all). Role ids are zta-<name>. Secret ids: SECRET_ID_<NAME>
+#                                 (KB_SEARCH, TICKETS, EMAIL, INGEST, SANDBOX, GATEWAY, MIGRATE, WEB, RESEARCHER,
+#                                 TOKENS, APPROVAL_PAGE), each its own random value in the cloud; locally the fixed dev
+#                                 value zta-<name>-dev-secret, so .env can name it. Not TOKENS and APPROVAL_PAGE:
+#                                 their values are made up in .env (python -m services.env_file).
 #
 # Dev mode keeps everything in memory: after `docker compose restart vault` run
 # `docker compose up vault-init` again (the API then gets new logins on its next lease).
@@ -48,7 +50,7 @@ connect_as() {
   vault write database/config/zta \
     plugin_name=postgresql-database-plugin \
     connection_url="postgresql://{{username}}:{{password}}@${PG_HOST}:5432/zta?sslmode=disable" \
-    allowed_roles='zta-runtime,zta-migrate,zta-kb-search,zta-tickets,zta-ingest,zta-email,zta-gateway,zta-web,zta-researcher,zta-tokens' \
+    allowed_roles='zta-runtime,zta-migrate,zta-kb-search,zta-tickets,zta-ingest,zta-email,zta-gateway,zta-web,zta-researcher,zta-tokens,zta-approval-page' \
     username="$1" password="$2" \
     password_authentication=scram-sha-256
 }
@@ -76,7 +78,8 @@ vault write database/roles/zta-migrate db_name=zta default_ttl=15m max_ttl=1h \
 # One login role per tool server. Same lifetime and clean-up as zta-runtime, different group.
 for pair in zta-kb-search:zta_kb_reader zta-tickets:zta_ticket_reader zta-ingest:zta_ingest \
             zta-email:zta_approval_consumer zta-gateway:zta_gateway \
-            zta-web:zta_web_search zta-researcher:zta_researcher zta-tokens:zta_tokens; do
+            zta-web:zta_web_search zta-researcher:zta_researcher zta-tokens:zta_tokens \
+            zta-approval-page:zta_approval_page; do
   name="${pair%%:*}"; group="${pair##*:}"
   vault write "database/roles/$name" db_name=zta default_ttl=1h max_ttl=4h \
     creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}' IN ROLE $group;" \
@@ -135,17 +138,20 @@ POLICY
 vault policy write zta-tokens - <<'POLICY'
 path "database/creds/zta-tokens" { capabilities = ["read"] }
 POLICY
+vault policy write zta-approval-page - <<'POLICY'
+path "database/creds/zta-approval-page" { capabilities = ["read"] }
+POLICY
 vault policy write zta-sandbox - <<'POLICY'
 # The code sandbox (iteration 7) needs no secret. Its identity exists so a request from it can be told apart.
 POLICY
-for name in kb-search tickets email ingest sandbox gateway migrate web researcher tokens; do
+for name in kb-search tickets email ingest sandbox gateway migrate web researcher tokens approval-page; do
   # SECRET_ID_KB_SEARCH, SECRET_ID_TICKETS, ...: one independent value per identity (none can be worked out
   # from another); the dev default is fixed so that .env can name it, but for the later ones (B-236): without a value
   # from .env those get one that nobody knows.
   var="SECRET_ID_$(echo "$name" | tr 'a-z-' 'A-Z_')"
   eval "secret_id=\${$var:-}"
   case "$name:$secret_id" in
-    tokens:)
+    tokens: | approval-page:)
       echo "vault-init: VAULT_$var is empty in .env, so nobody can log in as zta-$name: run python -m services.env_file" >&2
       secret_id="$(cat /proc/sys/kernel/random/uuid)" ;;
     *:) secret_id="zta-$name-dev-secret" ;;
@@ -169,4 +175,4 @@ else
   vault token revoke "$API_TOKEN_ID" >/dev/null 2>&1 || true
   vault token create -id="$API_TOKEN_ID" -policy=zta-api -period=24h -orphan >/dev/null
 fi
-echo "vault-init: done (database roles zta-runtime, zta-migrate, zta-kb-search, zta-tickets, zta-ingest, zta-email, zta-gateway, zta-web, zta-researcher, zta-tokens; secret/zta/smtp, secret/zta/firecrawl; transit key zta-audit; token $( [ "$API_TOKEN_ID" = zta-api-dev-token ] && echo zta-api-dev-token || echo '(from the secret)'); AppRoles zta-kb-search, zta-tickets, zta-email, zta-ingest, zta-sandbox, zta-gateway, zta-migrate, zta-web, zta-researcher, zta-tokens)"
+echo "vault-init: done (database roles zta-runtime, zta-migrate, zta-kb-search, zta-tickets, zta-ingest, zta-email, zta-gateway, zta-web, zta-researcher, zta-tokens, zta-approval-page; secret/zta/smtp, secret/zta/firecrawl; transit key zta-audit; token $( [ "$API_TOKEN_ID" = zta-api-dev-token ] && echo zta-api-dev-token || echo '(from the secret)'); AppRoles zta-kb-search, zta-tickets, zta-email, zta-ingest, zta-sandbox, zta-gateway, zta-migrate, zta-web, zta-researcher, zta-tokens, zta-approval-page)"

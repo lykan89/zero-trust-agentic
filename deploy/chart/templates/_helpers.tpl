@@ -46,6 +46,8 @@ securityContext:
   value: https://{{ .Values.publicHost }}/auth
 - name: KEYCLOAK_REDIRECT_URI
   value: https://{{ .Values.publicHost }}/
+- name: APPROVAL_PAGE_URL   # the page's own origin; the email server wants every signature made there (ADR 0038)
+  value: https://{{ .Values.publicHost }}:8443
 - name: AGENT_CLIENT_ID
   value: http://localhost:8500/.well-known/oauth-client/support-assistant.json
 - name: AUDIT_KEY

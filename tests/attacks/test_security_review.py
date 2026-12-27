@@ -115,7 +115,7 @@ def test_each_pod_reads_only_its_own_secret_id():
     expected = {"gateway": {"vault-secret-id-gateway"}, "mcp-kb-search": {"vault-secret-id-kb-search"},
                 "mcp-tickets": {"vault-secret-id-tickets"}, "mcp-email": {"vault-secret-id-email"},
                 "mcp-code-runner": {"vault-secret-id-sandbox"}, "migrate-1": {"vault-secret-id-migrate"},
-                "token-service": {"vault-secret-id-tokens"},
+                "token-service": {"vault-secret-id-tokens"}, "approval-page": {"vault-secret-id-approval-page"},
                 # The API runs the upload pipeline in-process; web-researcher is the pod's second container
                 # (tests/attacks/test_web_researcher_chart.py checks that each sees only its own).
                 "api": {"vault-secret-id-ingest", "vault-secret-id-researcher"}}

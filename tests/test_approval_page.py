@@ -6,6 +6,8 @@ import httpx
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from services import config
+
 EMAIL = {"call_id": "c1", "tool": "send_email", "rule": "email", "reason": "", "approvers": ["requester", "tl"],
          "args": {"to": "tom@foodcart.test", "subject": "Summary", "body": "Hello"}, "context": {}}
 WAITING = {"type": "approval", "stage": "tl", "requested_by": "alice", "requester_name": "Alice Brown",
@@ -55,3 +57,14 @@ def test_a_team_lead_reads_why_a_request_no_longer_counts(page):
                      "/approvals/a1": (409, {"detail": why})})
     next(b for b in at.button if b.label.startswith("Approve")).click().run()
     assert not at.exception and why in at.success[0].value
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("tool", ["send_email", "run_python"])
+def test_the_card_of_an_email_says_where_to_sign_it(page, monkeypatch, on, tool):
+    monkeypatch.setattr(config, "EMAIL_PASSKEYS", on)
+    action = EMAIL | {"tool": tool} | ({} if tool == "send_email" else {"args": {"code": "print(1)"}})
+    waiting = WAITING | {"actions": [action], "approval_id": "a1", "conversation_id": "x"}
+    at = page("tl", {"/approvals": (200, {"approvals": [waiting]})})
+    links = [b.proto.url for b in at.get("link_button")]
+    assert not at.exception and links == ([config.APPROVAL_PAGE_URL] if on and tool == "send_email" else [])

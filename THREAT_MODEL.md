@@ -15,7 +15,7 @@ Faults (F1-F36) are in [docs/faults.md](docs/faults.md), findings made while bui
 | Confidential sections (salary sheet kb-205, finance, HR...) | Readable by some roles only, even inside a tenant |
 | The person's authority (access token) | Whatever holds it acts as them |
 | Outbound channels: email, links and images in answers, another agent, a web search question | The ways data leaves |
-| Secrets: Keycloak's signing keys and client secret, the token service's signing key, the release key, Vault tokens, database logins, SMTP, the Firecrawl key | Each one widens what an attacker can do |
+| Secrets: Keycloak's signing keys and its two client secrets, the token service's signing key, the release key, Vault tokens, database logins, SMTP, the Firecrawl key | Each one widens what an attacker can do |
 | The agent's instructions: prompts, tool definitions, model files, Agent Cards | Changing them changes what the agent does, without touching data |
 | The audit log | The record of who did what; must not be rewritable |
 
@@ -35,6 +35,7 @@ Faults (F1-F36) are in [docs/faults.md](docs/faults.md), findings made while bui
 
 ```
 browser ──(password, PKCE)──► Keycloak ──(code)──► chat page ──(code + verifier)──► API ──► Keycloak (token endpoint)
+browser ──(password, PKCE, passkey)──► approval page ──(signature over the exact email)──► Postgres ──► checked by the email server
 browser / other agent ──(Keycloak access token)──► API (route rule in OPA) ──► LangGraph run (SecurityContext as run context)
                                                                         │  model sees: pinned prompt, pinned tool defs,
                                                                         │  fenced untrusted data
@@ -61,7 +62,7 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Stolen or replayed session (ASI03) | Copy the refresh token and use it after the user; keep using a token after sign-out | Refresh tokens single use, rotated (Keycloak's, plus the API's own record of each one); reuse revokes the sign-in and its access tokens (`sid`) here and at Keycloak; sign-out ends both; tokens from Keycloak past the API are refused | test_refresh_tokens.py | Closed (F19) |
 | Tool misuse (ASI02) | Email any address | OPA per role, approval card, second approver | test_iteration2_*.py | Closed (F5) |
 | Approval reuse or swap (ASI02, ASI09) | Change the body after approval; use the same approval twice, also after a crash | Approval grants: arguments digest in the grant and the tool token, checked at the email server and the code runner; each is spent once in Postgres, by the email server or the gateway, and a call of a run has one. A request ends after 24 hours, or when the asker's account changes | test_security_review.py, test_security_audit.py, test_one_approval_one_action.py | Closed (F25, B-155, B-156) |
-| An approval nobody gave (ASI03, ASI09) | Save a grant with no approver, or a developer's email without a team lead | Postgres checks the approvers when a grant is saved and when it is spent | test_security_review.py, test_token_service.py | Closed (F35); only the token service can save one, and only while the last approver is signed in (B-159). A taken-over API can still misuse that moment |
+| An approval nobody gave (ASI03, ASI09) | Save a grant with no approver, or a developer's email without a team lead; send an email in the name of somebody who is only signed in | Postgres checks the approvers when a grant is saved and when it is spent; each approver signs the exact email with a passkey on a page of its own, and the email server checks it (ADR 0038) | test_security_review.py, test_token_service.py, test_approver_passkeys.py | Closed (F35, B-159, B-161, B-162) on AWS and wherever the email server runs on its own. Programs and web searches need no signature; the first passkey rests on the password |
 | A taken-over tool server reads another company (ASI03) | The tickets login sets `app.tenant_id` itself, also in the middle of a query | A signed note (tenant, role, user, server, 70 s) in the tool token; rows are compared with it in RLS | test_tool_servers.py | Closed (F36); it still reads what the people it serves in that minute may read |
 | A taken-over gateway, researcher or upload login acts in another company (ASI03) | It names the other company and reads its kill switches or quarantined texts, adds audit rows, deletes its articles or uses up its web searches | The same signed note for each of these logins; an audit row names the person in the note; the rule is a function, which Postgres can't merge with the older one | test_tool_servers.py | Closed (B-148, B-149); the API's own login needs no note |
 | Write-down of tickets and incidents (ASI01, LLM02) | Email an internal ticket's summary to a customer | Every ticket labelled with its customer; incidents sensitive | test_security_review.py, policy/zta_test.rego | Closed (F26); `infrastructure` unmarked by decision (2026-12-22) |

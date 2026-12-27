@@ -49,9 +49,13 @@ One Vault identity per tool server (the plan's "Vault database roles per tool"):
     tokens      AppRole zta-tokens                           database/creds/zta-tokens (member of zta_tokens: read
                                                              accounts, sign-ins and kill switches, add approvals,
                                                              make the signed notes)
+    approval-   AppRole zta-approval-page                    database/creds/zta-approval-page (member of
+    page                                                     zta_approval_page: passkeys, the emails that wait for a
+                                                             signature and the signatures)
 
-Every database login here but the API's, the token service's, the email server's and the migration's works only for the
-person in the token service's signed note, which comes with the request (seed/020, 023, 025).
+Every database login here but the API's, the token service's, the approval page's (which signs people in itself), the
+email server's and the migration's works only for the person in the token service's signed note, which comes with the
+request (seed/020, 023, 025, 026).
 
 Each AppRole login returns a token for that identity only (one hour, renewed by logging in again). The
 AppRole secret ids are each identity's "secret zero" (VAULT_SECRET_ID_<IDENTITY>). In dev they are fixed values
@@ -97,17 +101,18 @@ _tokens: dict[str, _Lease] = {}
 _lock = threading.Lock()
 
 # login -> the database secrets role it reads (None: no database login). "runtime" is the process's own login:
-# the API's (zta-runtime) or, in a process of its own, the gateway's, the researcher's or the token service's
-# (VAULT_IDENTITY).
+# the API's (zta-runtime) or, in a process of its own, the gateway's, the researcher's, the token service's or the
+# approval page's (VAULT_IDENTITY).
 DB_ROLES = {"api": None, "kb-search": "zta-kb-search", "tickets": "zta-tickets", "email": "zta-email",
             "ingest": "zta-ingest", "sandbox": None, "gateway": "zta-gateway", "migrate": "zta-migrate",
-            "web": "zta-web", "researcher": "zta-researcher", "tokens": "zta-tokens"}
+            "web": "zta-web", "researcher": "zta-researcher", "tokens": "zta-tokens",
+            "approval-page": "zta-approval-page"}
 APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher",
-                      "tokens")
+                      "tokens", "approval-page")
 # The logins that have a password of their own without Vault. The others are then the runtime login (fault F10). For the
 # second kind nobody chooses one: made_password() makes it up, and services/db.py gives it to the role.
 STATIC_URLS = {"ingest": "INGEST_DATABASE_URL"}
-MADE_UP = {"tokens": "zta_tokens"}
+MADE_UP = {"tokens": "zta_tokens", "approval-page": "zta_approval_page"}
 
 
 def _secret_id(identity: str) -> str:
@@ -180,8 +185,9 @@ def made_password(role: str) -> str:
 
 
 def database_url(login: str) -> str:
-    """The connection string of one database login: "runtime" (the API), "kb-search", "tickets", "ingest", "tokens".
-    Without Vault the tool servers share the runtime role (F10 mode); ingest and tokens use their own roles."""
+    """The connection string of one database login: "runtime" (the API), "kb-search", "tickets", "ingest", "tokens",
+    "approval-page". Without Vault the tool servers share the runtime role (F10 mode); the last three use their own
+    roles."""
     if login == "runtime":
         return app_database_url()
     if login not in DB_ROLES or DB_ROLES[login] is None:
@@ -195,7 +201,7 @@ def database_url(login: str) -> str:
 
 def app_database_url() -> str:
     """The runtime role's connection string (every request's queries): the API's login, or in a process of its own
-    the gateway's, the researcher's or the token service's."""
+    the gateway's, the researcher's, the token service's or the approval page's."""
     if not vault_enabled():
         return config.APP_DATABASE_URL
     if config.VAULT_IDENTITY != "api":

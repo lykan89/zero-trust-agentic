@@ -1,0 +1,25 @@
+:root { color-scheme: light dark; --edge: #c9ced6; --card: #fff; --back: #f4f5f7; --text: #1b1f24; --soft: #57606a;
+  --main: #1a56b0; --on-main: #fff; --warn: #8a3b00; }
+@media (prefers-color-scheme: dark) {
+  :root { --edge: #3a4048; --card: #1f2329; --back: #15181c; --text: #e8eaed; --soft: #a5adb8; --main: #8ab4f8;
+    --on-main: #10131a; --warn: #ffb27a; }
+}
+body { margin: 0; background: var(--back); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 44rem; margin: 0 auto; padding: 2rem 1rem; }
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.125rem; margin: 0 0 .5rem; }
+#who, .asked, .note { color: var(--soft); }
+.card { background: var(--card); border: 1px solid var(--edge); border-radius: .5rem; padding: 1rem 1.25rem; margin: 1rem 0; }
+.card > p { margin: .5rem 0; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: .75rem 0; }
+dt { color: var(--soft); }
+dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border-top: 1px solid var(--edge); margin: 0 0 1rem;
+  padding: .75rem 0 0; }
+.to, .subject, .body { unicode-bidi: plaintext; }
+.hidden-characters, #message.wrong { color: var(--warn); font-weight: 600; }
+button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.25rem; border-radius: .375rem; cursor: pointer;
+  border: 1px solid var(--main); background: var(--main); color: var(--on-main); }
+button.quiet { background: transparent; color: var(--main); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }

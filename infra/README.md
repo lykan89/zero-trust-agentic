@@ -55,7 +55,7 @@ but a new user has no sandbox until the next apply. To get the mode, open a case
 and apply again.
 
 Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
-pod (`/auth`). Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
+pod (`/auth`), or on port 8443 the approval page. Keycloak's admin console and master realm answer 403 on the ALB. Inside the cluster every flow is
 denied unless a NetworkPolicy allows it; internet egress is allowed per pod and per DNS name (Portkey -> the
 model provider and Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research on, mcp-web ->
 Firecrawl and SSM).
@@ -64,6 +64,28 @@ Images: one ECR repository, `zta/app`. Each push to main builds, scans (Trivy), 
 (Cosign keyless) a new image; ECR keeps the 3 newest. Kyverno refuses any `zta/app` image in the `zta` namespace
 that the release workflow on main did not sign, and a built-in admission policy refuses any image not pinned by
 digest. Versions kept: 3 images, 3 previous versions of each state file, 3 old sandbox zips.
+
+## The approval page: trust the certificate first
+
+Whoever approves an email signs it with a passkey on `https://<load balancer>:8443/` (ADR 0038). A browser offers no passkey
+on a page whose certificate it warns about, and ours is self-signed. So each approver's computer has to trust this
+session's certificate. On Windows, in Git Bash started as Administrator, at the root of the repository:
+
+```
+terraform -chdir=infra/session output -raw certificate_pem > zta.pem
+certutil -addstore TrustedPeople zta.pem
+```
+
+Then start Chrome or Edge again. The store "Trusted People" is the narrow choice: it trusts this one certificate for its own
+address and nothing that is signed with it. The certificate ends after 7 days. To take it out again:
+`certutil -delstore TrustedPeople <its serial number>`. Every session has a new load balancer, so a new certificate and new passkeys.
+Not tried yet. With a domain and a certificate from AWS this whole step is gone.
+
+A lost device: end the person's passkey in the database, and they can set up a new one.
+
+```
+kubectl -n zta exec postgres-0 -- psql -U postgres zta -c "UPDATE passkeys SET removed_at = now() WHERE username = 'alice' AND removed_at IS NULL"
+```
 
 ## What Terraform state is
 
@@ -212,11 +234,11 @@ Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer 
 | DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod reads it at start into memory |
 | Firecrawl API key | you, once (step 4), only for web research | SSM Parameter Store; the mcp-web pod reads it at start into memory, no other pod may |
 | The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
-| Demo user passwords, Keycloak client secret and admin password, Postgres, Vault tokens, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
+| Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, Vault tokens, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
 | Release signing | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
 
 The demo passwords in `keycloak/realm-zta.json` are for the local copy only. The cloud realm is made from that file
-with every password and the client secret replaced, and the only redirect is the ALB's https URL.
+with every password and both client secrets replaced, and the only redirect of each client is its own https URL.
 
 ## The safety timer
 

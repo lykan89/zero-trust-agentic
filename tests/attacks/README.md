@@ -93,6 +93,8 @@ on and fail with it off.
   after a crash.
 - test_token_service.py: B-159, ADR 0037. Nobody signed in: no token, no signed note and no approval, whatever the API says.
   A team lead's late answer opens that one action. The same checks run against the service as a process of its own.
+- test_approver_passkeys.py: B-161 and B-162, ADR 0038. No email without the signature of everyone who approved it: another
+  text, person, run, page or passkey doesn't count, neither on the page nor in the table. The device is made in software.
 - test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
   errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
   in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.
