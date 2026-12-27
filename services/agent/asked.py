@@ -26,7 +26,7 @@ OWN_WORDS_MAX = 300  # the same length as web_limits.max_pasted in policy/data.j
 # Each pattern scans the text once, whatever is in it (no nested repeats). A mark that is never closed runs to the end.
 _HANDED_OVER = [re.compile(p, re.S | re.M) for p in (
     r"```.*?(?:```|\Z)",
-    r"^[ \t]*>[^\n]*$",
+    r"^[^\S\n]*>[^\n]*$",
     r'"[^"]*(?:"|\Z)',
     r"[\u201c\u201d][^\u201c\u201d]*(?:[\u201c\u201d]|\Z)",
     r"(?<!\w)['\u2018].*?(?:['\u2019](?!\w)|\Z)",
@@ -49,10 +49,19 @@ _ADDRESS = r"[\w.%+-]+@[\w.-]*\w"
 # What Unicode says to leave out when a font can't draw it, besides the format characters (Cf).
 _UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8"
                      "\U000e0000-\U000e0fff]")
+_WIDE = {wide: wide - 0xfee0 for wide in range(0xff01, 0xff5f)}   # as a Chinese keyboard writes ! to ~
+
+
+def seen(text: str) -> str:
+    """The text as people see it, for the patterns here: without characters that nobody sees, with plain signs for wide
+    ones, and with one kind of line break. Else they could hide a "not" (B-231) or the mark of a quote (B-234)."""
+    text = "".join(c for c in _UNSEEN.sub("", text) if unicodedata.category(c) != "Cf")
+    return "\n".join(text.translate(_WIDE).splitlines())
 
 
 def own_words(message: str) -> str:
     """The part of one message that the person wrote themselves, or "" when that cannot be told."""
+    message = seen(message)
     for pattern in _HANDED_OVER:
         message = pattern.sub(" ", message)
     if colon := _COLON.search(message):
@@ -63,7 +72,7 @@ def own_words(message: str) -> str:
 
 def hands_over_text(message: str) -> bool:
     """True when a message holds text that is not the person's own words."""
-    return own_words(message) != message.strip()
+    return own_words(message) != seen(message).strip()
 
 
 def _any_of(names: Iterable[str]) -> str:
@@ -74,10 +83,8 @@ def _any_of(names: Iterable[str]) -> str:
 
 
 def readable(sentence: str) -> str:
-    """The sentence as people read it: on one line and without characters nobody sees. Some of them turn the text on a
-    card around, and any of them could hide a "not" from the patterns above (B-231)."""
-    kinds = {"Cf": "", "Cc": " ", "Zl": " ", "Zp": " "}
-    return "".join(kinds.get(unicodedata.category(c), c) for c in _UNSEEN.sub("", sentence)).strip()
+    """The sentence as people see it, on one line. Some characters that nobody sees turn the text on a card around."""
+    return "".join(" " if unicodedata.category(c) == "Cc" else c for c in seen(sentence)).strip()
 
 
 def asked_for(names: Iterable[str], people: Iterable[str], own: str) -> str:

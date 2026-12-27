@@ -29,7 +29,7 @@ them happen, and found one more bug on the way (B-155 to B-158):
 - **An answer counts for its run only.** The next message starts without any, in both agent modes.
 - **The card shows the sentence** that the email rests on, as plain text, to the asker and to the team lead: "This
   sentence in the chat asks to email this person. If it was pasted, check who wrote it". Characters that nobody sees
-  don't count, neither on the card nor in the check, so none of them hides a "not" (B-231).
+  don't count, neither on the card nor in the check, so none of them hides a "not" (B-231) or a quote (B-234).
 
 ## Why
 
