@@ -75,7 +75,7 @@ function card(email, hasPasskey) {
     await ask("POST", `/emails/${email.id}/signature`, signed.toJSON());
     one.remove();   // not show(): if that failed, the page would say that nothing was signed
     at("none").hidden = at("emails").childElementCount > 0;
-    say("Signed. Go back to the chat to go on.");
+    say('Signed, but not sent yet. Go back to the chat and press "Approve and send" there.');
   }));
   return one;
 }

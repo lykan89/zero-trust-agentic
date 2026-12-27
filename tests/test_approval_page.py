@@ -39,13 +39,18 @@ def page(monkeypatch):
     return open_as
 
 
-def test_a_request_nobody_answered_makes_room_for_the_next_message(page):
+@pytest.mark.parametrize("click", [True, False])
+def test_a_request_nobody_answered_makes_room_for_the_next_message(page, click):
     conversation = str(uuid.uuid4())
-    at = page("developer", {f"/conversations/{conversation}": (200, {
-        "approval_over": True, "pending_approval": None, "messages": [{"role": "ai", "content": "I will send it."}]})},
-        conversation_id=conversation, pending={conversation: WAITING})
+    url = f"/conversations/{conversation}"
+    api = {url: (200, {"pending_approval": WAITING, "messages": []})}
+    at = page("developer", api, conversation_id=conversation, pending={conversation: WAITING})
     assert at.chat_input[0].disabled
-    next(b for b in at.button if b.label == "Check again").click().run()
+    api[url] = (200, {"approval_over": True, "pending_approval": None,
+                      "messages": [{"role": "ai", "content": "I will send it."}]})
+    if click:
+        next(b for b in at.button if b.label == "Check again").click()
+    at.run()   # without the click: what the page does by itself every few seconds (B-247)
     assert not at.exception and not at.chat_input[0].disabled
     shown = " ".join(m.value for m in at.markdown)
     assert "It was not approved" in shown and "I will send it." not in shown
