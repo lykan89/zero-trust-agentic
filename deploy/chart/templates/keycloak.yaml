@@ -61,7 +61,8 @@ spec:
             - {name: KC_HTTPS_CERTIFICATE_KEY_FILE, value: /var/run/zta/tls/tls.key}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
             - {name: KC_HEALTH_ENABLED, value: "true"}
-            # Failures are always in the log. This adds sign-ins, new passwords and phones, and what an admin changes.
+            # Failures are always in the log. This adds that somebody signed in, changed their password or authenticator app
+            # (never what it is), and what an admin changes.
             - {name: KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL, value: info}
             - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=70"}
           ports:

@@ -68,12 +68,12 @@ def test_only_the_web_tool_server_gets_the_firecrawl_key(on):
     assert readers == {("mcp-web", "mcp-web"), ("mcp-web", "web-key")}
     web = _container(on, "mcp-web", "mcp-web")
     assert "FIRECRAWL_API_KEY" not in _env(web)   # read from memory at start, never in the manifest
-    assert _env(web)["VAULT_SECRET_ID_WEB"] == "vault-secret-id-web" and _env(web)["WEB_RESEARCH"] == "on"
+    assert _env(web)["WEB_RESEARCH"] == "on"
     assert not any("firecrawl" in str(d).lower() for d in on if d["kind"] == "Secret")
 
 
 def test_the_researcher_holds_none_of_the_apis_powers(on):
-    spec, api = _pods(on)["researcher"], _container(on, "api", "api")
+    spec = _pods(on)["researcher"]
     [researcher] = spec["containers"]
     env = _env(researcher)
     assert env["JWT_PUBLIC_KEY_PATH"] == "/var/run/zta/jwt/public.pem" and env["VAULT_IDENTITY"] == "researcher"
@@ -81,9 +81,6 @@ def test_the_researcher_holds_none_of_the_apis_powers(on):
     assert env["TOKEN_SERVICE_URL"] == "http://token-service:8516"
     assert env["API_URL"] == "http://localhost:8500"   # nobody calls it: its client id is made of it
     assert not {"JWT_PRIVATE_KEY_PATH", "VAULT_TOKEN", "KEYCLOAK_CLIENT_SECRET", "SMTP_HOST", "GUARDRAIL_ID"} & set(env)
-    assert {n: v for n, v in env.items() if n.startswith("VAULT_SECRET_ID_")} \
-        == {"VAULT_SECRET_ID_RESEARCHER": "vault-secret-id-researcher"}
-    assert "VAULT_SECRET_ID_RESEARCHER" not in _env(api)
     assert {v["secret"]["secretName"] for v in spec["volumes"] if "secret" in v} == {"zta-jwt-public"}
     assert not any(m["mountPath"].startswith("/data/uploads") for m in researcher["volumeMounts"])
 
@@ -124,19 +121,6 @@ def test_who_reaches_the_token_service(on, off):
     assert {a for a, b in _flows(off) if b == "token-service"} == {"api"}
     assert {b for a, b in _flows(on) if a == "token-service"} == {"postgres", "vault", "opa", "keycloak"}
     assert "token-service" not in _egress_names(on)   # nothing outside the cluster
-
-
-def test_every_vault_identity_has_its_own_secret_id_everywhere():
-    """vault/init.sh, the chart and Terraform name the same identities: a missing one would log in with its dev value."""
-    init = re.search(r"^for name in ([a-z -]+); do$", (ROOT / "vault/init.sh").read_text(encoding="utf-8"), re.M)
-    identities = set(init.group(1).split())
-    assert {"web", "researcher", "tokens"} <= identities
-    job = next(d for d in _rendered_chart() if d["metadata"]["name"].startswith("vault-init-"))
-    env = {e["name"] for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
-    assert {f"SECRET_ID_{i.upper().replace('-', '_')}" for i in identities} <= env
-    app = (ROOT / "infra/session/app.tf").read_text(encoding="utf-8")
-    made = re.search(r'"vault_secret_id" \{\s+for_each = toset\(\[([^\]]+)\]', app).group(1)
-    assert set(re.findall(r'"([a-z-]+)"', made)) == identities
 
 
 def test_terraform_gives_the_key_to_one_identity_only_when_switched_on():

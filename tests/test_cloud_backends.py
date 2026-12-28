@@ -247,7 +247,7 @@ def test_pods_with_an_aws_role_can_reach_the_credentials_agent():
            for d in docs if d["kind"] == "CiliumNetworkPolicy" for rule in d["spec"]["egress"]
            if rule.get("toEntities") == ["host"]
            and rule["toPorts"] == [{"ports": [{"port": "80", "protocol": "TCP"}]}]}
-    assert may == {"api", "mcp-code-runner", "mcp-web", "researcher"}   # the pods with a role in infra/session/app.tf
+    assert may == {"api", "mcp-code-runner", "mcp-web", "researcher", "vault"}   # with a role in infra/session/app.tf
     assert "169.254." not in str([d for d in docs if d["kind"] == "NetworkPolicy"])
 
 
@@ -331,8 +331,8 @@ def test_the_trace_names_the_model_that_answered(monkeypatch, answered, warned):
 
 
 def test_the_vault_setup_keeps_a_token_that_is_right():
-    """B-69: it runs again on every update of a session, and revoking the API's token drops the API's database login."""
-    script = Path("vault/init.sh").read_text(encoding="utf-8")
+    """B-69: it may run again at any time, and revoking the API's token drops the API's database login."""
+    script = Path("vault/init.sh").read_text(encoding="utf-8").split("# --- On the PC")[1]
     keep, replace = script.split('if [ "$policies" = ')[1].split("\nelse\n")
     assert "token renew" in keep and "token revoke" not in keep
     assert script.count("vault token revoke") == 1 and "vault token revoke" in replace

@@ -1,6 +1,6 @@
 """The tickets MCP server: one support ticket with its comments.
 
-Runs as a member of zta_ticket_reader (with Vault: database/creds/zta-tickets, its own AppRole), which may only
+Runs as a member of zta_ticket_reader (with Vault: database/creds/zta-tickets, its own identity), which may only
 SELECT tickets and ticket_comments; row-level security decides which tickets the role and user may see.
 Comments are text a customer wrote, so the agent fences the whole result as untrusted data (ASI06).
 """

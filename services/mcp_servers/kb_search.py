@@ -1,6 +1,6 @@
 """The kb-search MCP server: hybrid (semantic + keyword) search over the tenant's knowledge base.
 
-Runs as a member of zta_kb_reader (with Vault: database/creds/zta-kb-search, its own AppRole), which may only
+Runs as a member of zta_kb_reader (with Vault: database/creds/zta-kb-search, its own identity), which may only
 SELECT kb_articles; row-level security keeps every query inside the tenant and the role's sections.
 
 Spans carry ids, counts and digests; the query and the result text only with TRACE_CONTENT=on (F12).

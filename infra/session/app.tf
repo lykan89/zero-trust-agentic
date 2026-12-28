@@ -24,22 +24,11 @@ resource "kubernetes_namespace_v1" "zta" {
 # --- Random per-session secrets ---------------------------------------------------------------------------------
 resource "random_password" "app" {
   for_each = toset([
-    "postgres", "vault-db", "keycloak-db", "keycloak-admin", "keycloak-client", "approval-client", "vault-root",
-    "vault-api", "log-key",
+    "postgres", "vault-db", "keycloak-db", "keycloak-admin", "keycloak-client", "approval-client", "log-key",
   ])
 
   length  = 32
   special = false # these go into URLs, shell variables and SQL; 32 alphanumerics is ~190 bits
-}
-
-# One independent AppRole secret id per Vault identity (vault/init.sh): knowing one says nothing about another, and
-# each container is given only its own (deploy/chart/templates/app.yaml, migrate.yaml).
-resource "random_password" "vault_secret_id" {
-  for_each = toset(["kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher",
-  "tokens", "approval-page"])
-
-  length  = 32
-  special = false
 }
 
 # A key and a self-signed certificate for each pod that serves TLS (ADR 0043). The load balancer accepts any certificate;
@@ -168,10 +157,20 @@ data "aws_iam_policy_document" "web" {
   }
 }
 
+# Vault opens itself with this key after a restart (ADR 0045).
+data "aws_iam_policy_document" "vault" {
+  statement {
+    sid       = "Unseal"
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:DescribeKey"]
+    resources = [local.persistent.vault_unseal_key_arn]
+  }
+}
+
 locals {
   pod_roles = merge({
     api             = { service_account = "zta-api", policy = data.aws_iam_policy_document.api.json }
     mcp-code-runner = { service_account = "zta-mcp-code-runner", policy = data.aws_iam_policy_document.code_runner.json }
+    vault           = { service_account = "zta-vault", policy = data.aws_iam_policy_document.vault.json }
     }, var.enable_web_research ? {
     mcp-web    = { service_account = "zta-mcp-web", policy = data.aws_iam_policy_document.web.json }
     researcher = { service_account = "zta-researcher", policy = data.aws_iam_policy_document.researcher.json }
@@ -242,6 +241,9 @@ resource "helm_release" "app" {
       lambdaFunction = local.persistent.sandbox_function_name
       isolation      = local.persistent.sandbox_isolation
     }
+    vault = {
+      unsealKey = local.persistent.vault_unseal_key_arn
+    }
     targetGroups = {
       ui           = aws_lb_target_group.ui.arn
       keycloak     = aws_lb_target_group.keycloak.arn
@@ -270,10 +272,7 @@ resource "helm_release" "app" {
       keycloakAdminPassword = random_password.app["keycloak-admin"].result
       keycloakClientSecret  = random_password.app["keycloak-client"].result
       approvalClientSecret  = random_password.app["approval-client"].result
-      vaultRootToken        = random_password.app["vault-root"].result
-      vaultApiToken         = random_password.app["vault-api"].result
       logKey                = random_password.app["log-key"].result
-      vaultSecretIds        = { for k, v in random_password.vault_secret_id : k => v.result }
       jwtPrivateKeyPem      = tls_private_key.jwt.private_key_pem
       jwtPublicKeyPem       = tls_private_key.jwt.public_key_pem
       certificates = { for name, made in tls_self_signed_cert.pod : name => {
@@ -287,7 +286,7 @@ resource "helm_release" "app" {
   depends_on = [
     helm_release.policies, # admission rules first, so no pod is ever admitted without them
     helm_release.lbc,      # the TargetGroupBindings need the controller's webhook
-    aws_eks_addon.ebs_csi, # Postgres' volume
+    aws_eks_addon.ebs_csi, # Postgres' and Vault's volumes
     aws_eks_pod_identity_association.pod,
     aws_iam_role_policy.pod,
   ]

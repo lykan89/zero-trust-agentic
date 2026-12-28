@@ -38,7 +38,7 @@ One node (4 vCPU, 16 GiB). About 27 pods:
 | Namespace | Pods | Image |
 |---|---|---|
 | `zta` (the app) | ui, api, token-service, gateway, mcp-kb-search, mcp-tickets, mcp-email, mcp-code-runner, with web research also researcher and mcp-web | our image `zta/app` in ECR, signed |
-| `zta` (platform) | postgres (pgvector, 10 GB encrypted disk), redis, opa, vault (dev mode, random token), keycloak, portkey, mailpit, vault-init (job) | public images pinned by digest |
+| `zta` (platform) | postgres (pgvector, 10 GB encrypted disk), redis, opa, vault (1 GB encrypted disk, opens itself with a KMS key), keycloak, portkey, mailpit, vault-init (job) | public images pinned by digest |
 | `kube-system` | cilium agent + operator + hubble relay, coredns, ebs-csi (controller + node), pod identity agent, aws-load-balancer-controller | AWS / Cilium |
 | `kyverno` | admission, background, cleanup, reports controllers | Kyverno |
 | `falco` | falco (one per node) | Falco |
@@ -115,7 +115,7 @@ The bootstrap stack cannot keep its state in a bucket that does not exist yet, s
 The session stack reads the persistent stack's outputs (KMS key ARN, account id, ECR URL, sandbox function) straight from its state file
 (`terraform_remote_state`), so the two stacks share values without copying them by hand.
 
-The session state holds the Vault root token, the token signing key and every password. The GitHub role for pull
+The session state holds the token signing key and every password but Vault's. The GitHub role for pull
 requests is refused that file, so plan and apply the session stack on your PC only.
 
 ## Before the first run (once)
@@ -237,6 +237,26 @@ EOF
 If the password may be known to somebody else too, set a new one in the same place, before `rm`:
 `k set-password -r zta --username "$1" --new-password '...'` (15 characters or more).
 
+## Vault does not come up
+
+```bash
+kubectl -n zta logs vault-0 | grep -v '^{' | tail -20        # the lines that start with { are its record of requests
+kubectl -n zta logs -l app.kubernetes.io/name=vault-init --tail=20
+```
+
+* `vault-0` is not ready and says nothing, or names `kms`: it can't use its key. The key is `alias/zta-vault-unseal` in
+  infra/persistent, the pod's right to it is the role `vault` in infra/session/app.tf.
+* `vault-init` says `permission denied` at its login: Vault can't ask Kubernetes, or the first setup was cut off halfway, or
+  somebody else did it.
+* `vault-init` says `password authentication failed` twice: Vault's disk is new, but the database is an old one, and only
+  the old Vault knew the password.
+
+In the last two cases start the app over with empty disks. This deletes the session's data: tickets, uploads, audit log.
+
+```bash
+infra/scripts/up.sh -replace=helm_release.app
+```
+
 ## Switches (session stack variables)
 
 | Variable | Default | What it turns on |
@@ -260,7 +280,8 @@ If the password may be known to somebody else too, set a new one in the same pla
 | DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod, and with web research the researcher's, reads it at start into memory |
 | Firecrawl API key | you, once (step 4), only for web research | SSM Parameter Store; the mcp-web pod reads it at start into memory, no other pod may |
 | The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
-| Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, Vault tokens, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
+| Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
+| Logging in to Vault | nothing to store: a pod shows the ten-minute token that Kubernetes makes for it (ADR 0045) | nowhere; Vault's root token is revoked at its first start |
 | Release signing | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
 
 The demo passwords in `keycloak/realm-zta.json` are for the local copy only. The cloud realm is made from that file
@@ -270,7 +291,7 @@ with every password and both client secrets replaced, and the only redirect of e
 
 If you forget `down.sh`, EventBridge Scheduler deletes the node group, the load balancer, the NAT gateway and the
 Bedrock endpoint 4.5 hours after `up.sh`, and the EKS control plane 20 minutes later. What remains (VPC, subnets,
-one Elastic IP, the 10 GB database disk, WAF) costs a few cents a day; run `down.sh` when you are back and it cleans
+one Elastic IP, the disks of the database and of Vault, WAF) costs a few cents a day; run `down.sh` when you are back and it cleans
 up the rest. The daily $5 budget mails you the same day either way.
 
 ## Known limits
@@ -278,8 +299,6 @@ up the rest. The daily $5 budget mails you the same day either way.
 What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-log.md](../docs/issue-log.md), B-57 to B-79.
 
 * The site uses a self-signed certificate (no domain): the browser warns once per session.
-* Vault runs in dev mode with a random root token (in memory, one session). The KMS unseal key exists for a later
-  production mode.
 * Keycloak and Portkey run with a writable root filesystem (Keycloak builds its server at start; Portkey is
   untested read-only). Everything else is read-only.
 * Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).

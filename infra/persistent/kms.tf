@@ -13,7 +13,7 @@ resource "aws_kms_alias" "eks_secrets" {
   target_key_id = aws_kms_key.eks_secrets.key_id
 }
 
-# Vault auto-unseal (Phase 3): Vault in the cluster unseals itself with this key through Pod Identity.
+# Vault in the cluster opens itself with this key, through Pod Identity (ADR 0045).
 resource "aws_kms_key" "vault_unseal" {
   description             = "zta: Vault auto-unseal"
   enable_key_rotation     = true

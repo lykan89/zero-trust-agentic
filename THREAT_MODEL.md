@@ -76,9 +76,9 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Rogue agent, no record (ASI10) | Cannot stop a run | Kill switch revoking tokens; hash-chained audit log | test_iteration4_supervisor.py | Closed (F9) |
 | Rewritten or missing audit record (ASI10) | The tables' owner edits a row and recomputes the chain; audit write fails silently | HMAC chain with a key outside the database (file or Vault transit), `key_id` per row; a failed write stops the work | test_security_review.py | Closed (F24) |
 | Sensitive data in traces (LLM02) | Salary sheet or an email recipient in a span | Digests only, content opt-in | test_iteration4_supervisor.py, test_security_review.py | Closed (F12, F23) |
-| Over-broad credentials (ASI03) | Static DB password; one login for all tools | Vault dynamic logins, one AppRole and DB group per tool server, tool tokens per call | test_iteration5_gateway.py, test_tool_servers.py | Closed (F10 with Vault on) |
+| Over-broad credentials (ASI03) | Static DB password; one login for all tools | Vault dynamic logins, one Vault identity and DB group per tool server, tool tokens per call | test_iteration5_gateway.py, test_tool_servers.py | Closed (F10 with Vault on) |
 | A database login with too much power (ASI03) | Vault's or a migration's login runs programs on the database server; the API gets the owner's login by mistake | No superuser after the first start; Vault's login owns and reads nothing; the migration and the API stop if a request's login could bypass row-level security | test_database_owner.py | Closed (B-145, B-146); the owner may still drop a policy |
-| One pod's compromise spreads (ASI03) | A tool server mints tokens; one secret id reveals the others; the API logs in as schema owner | Public key only outside the token service; a random secret id per Vault identity; migrations as their own job and identity | test_security_review.py | Closed (F20, F21, F22); the researcher holds the public key and a Vault login of its own since 2026-12-22 (ADR 0026) |
+| One pod's compromise spreads (ASI03) | A tool server mints tokens; one secret id reveals the others; the API logs in as schema owner | Public key only outside the token service; on AWS a pod logs in to Vault as itself, with no secret that another could use (ADR 0045); migrations as their own job and identity | test_security_review.py, test_vault_on_aws.py | Closed (F20, F21, F22, B-201); the researcher holds the public key and a Vault login of its own since 2026-12-22 (ADR 0026) |
 | Hostile web page, then the API (ASI03, ASI05) | A page takes over the researcher, which uses the API's network rules, AWS identity and files | A pod, network rules and an AWS role of its own; no pod holds two of our programs (ADR 0040) | test_web_researcher_chart.py | Closed (B-167), tried on a test cluster, not yet on AWS. On a PC the researcher still runs in the API's process |
 | A taken-over API acts for anybody (ASI03) | Make tool tokens, signed notes or approvals for people who aren't signed in | A token service of its own holds the key and signs only for a person whose Keycloak token it has checked itself; it asks for the account, the sign-in and the kill switch each time (ADR 0037) | test_token_service.py | Closed (B-159) on AWS and wherever the service runs on its own; the API's own database login still reads the company it names, and people who are signed in at that moment can be misused |
 | Policy engine rewritten (ASI02, ASI10) | A pod sends OPA a new `tool_roles` table | OPA answers questions only (`authz.rego`); console decision log | test_architecture_review.py, policy/authz_test.rego | Closed (F27) |
@@ -101,10 +101,9 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 ## Assumptions and what is out of scope (for now)
 
 - **Local only.** Everything talks in clear on one machine, a Vault dev server with fixed dev tokens and AppRole secret ids,
-  Docker socket access for the sandbox, the release private key on the developer's machine. The cloud phase
-  replaces these: Vault with Kubernetes auth, KMS-held release key and CI signing, cosign-signed
-  images, Kubernetes Agent Sandbox (gVisor) or Lambda for code. Listed in CHECKLIST.md under the build guide's
-  weeks 3-4.
+  Docker socket access for the sandbox, the release private key on the developer's machine. On AWS Vault has no fixed
+  secrets any more (ADR 0045), the images are signed and code runs in Lambda. Still to come: the release key in KMS
+  (CHECKLIST.md, the build guide's weeks 3-4).
 - **On AWS** what crosses the network between two machines is encrypted (ADR 0043). Inside one machine it is not: whoever can
   listen there is root on it. The load balancer doesn't check the pods' certificates.
 - **The trust anchor** for the release manifest and Agent Cards is the public key file in the repository:

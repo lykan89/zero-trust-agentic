@@ -26,10 +26,11 @@ PASSWORD = pysecrets.token_urlsafe(18)
 CHAT = "http://localhost:8501/"
 
 
-def on_aws(setting: str) -> str | None:
+def on_aws(setting: str) -> str:
     """What infra/session/app.tf writes over the realm file."""
     found = re.search(rf'^    {setting}\s*= "([^"]+)"', _terraform("app.tf"), flags=re.MULTILINE)
-    return found and found.group(1)
+    assert found, f"infra/session/app.tf no longer sets {setting}"
+    return found.group(1)
 
 
 # ------------------------------------------------------------------ a person with a browser and a phone
@@ -105,7 +106,7 @@ def realm(kc):
         return httpx.request(method, f"{config.KEYCLOAK_URL}/admin/realms{path}", headers=kc.Admin().headers,
                              timeout=60, **more)
 
-    changed = {k: v for k in ("browserFlow", "passwordPolicy") if (v := on_aws(k))}
+    changed = {k: on_aws(k) for k in ("browserFlow", "passwordPolicy")}
     users = [{**u, "credentials": [{"type": "password", "value": PASSWORD, "temporary": False}]}
              for u in REALM_FILE["users"]]
     call("DELETE")
@@ -175,7 +176,7 @@ def test_the_steps_of_the_sign_in_leave_no_way_around_the_code():
 def test_no_other_door_takes_a_password(realm, path, form):
     r = httpx.post(f"{config.KEYCLOAK_URL}/realms/{REALM}/{path}", timeout=20,
                    data={"username": "dana", "password": PASSWORD, "scope": "openid", **form})
-    assert 400 <= r.status_code < 500 and "token" not in r.json(), r.text
+    assert 400 <= r.status_code < 500 and "error" in r.json() and "token\"" not in r.text, r.text
 
 
 def test_a_forgotten_password_page_or_a_new_account_is_no_door(realm):

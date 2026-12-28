@@ -26,9 +26,10 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  Vault login by workload identity (search for "workload identity"). Done: Keycloak for production with a second factor
-  (B-194 to B-198, ADR 0044), the outside audit's smaller findings 9, 22, 23, 25, 27 and 28 (B-183 to B-193, a daily
-  limit for model use: ADR 0042, encryption between the machines: ADR 0043), search measured on new questions, no vector
+  the release key in KMS (search for "Release key in a KMS"). Done: Vault on AWS without fixed secrets (B-199 to B-202, ADR 0045),
+  Keycloak for production with a second factor (B-194 to B-198, ADR 0044), the outside audit's smaller findings 9, 22,
+  23, 25, 27 and 28 (B-183 to B-193, a daily limit for model use: ADR 0042, encryption between the machines: ADR 0043),
+  search measured on new questions, no vector
   index, less memory for long uploads (B-179 to B-182, ADR 0041), the README on one page, the rest in docs/ and compared
   with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
   poisoned web pages (B-171 to B-176, docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web
@@ -293,7 +294,11 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [x] ~~OAuth token exchange (RFC 8693) for one-tool, one-minute tool tokens; `POST /oauth/token`, RFC 8414 metadata~~
 - [x] ~~Vault for database and mail credentials (closes F10): dynamic Postgres logins, SMTP login in KV, least-privilege token~~
 - [x] ~~Pooled runtime database connections; Mailpit image pinned (v1.35.1)~~
-- [ ] Vault login by workload identity instead of a token in .env, and Vault rotating its own Postgres password (cloud)
+- [x] ~~On AWS: Vault keeps its data and opens itself with a KMS key, pods log in as themselves, Vault changes its own
+      Postgres password (B-199 to B-202, ADR 0045)~~
+- [ ] ADR 0045 on AWS (nothing to apply in infra/persistent, the key exists): after `up.sh` the job `vault-init-1` ends with
+      "done"; after `kubectl -n zta delete pod vault-0` the app still answers; no alarm from Falco about Vault's questions
+      to Kubernetes
 
 ## Structure-review gaps (done 2026-12-17)
 

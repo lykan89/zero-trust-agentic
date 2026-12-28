@@ -1,6 +1,6 @@
 # ADR 0010: Vault dynamic credentials, one MCP server and one Vault identity per tool
 
-Status: accepted (2026-12-17, Iteration 5 + plan gap)
+Status: accepted (2026-12-17, Iteration 5 + plan gap). On AWS pods log in without a secret id since 2026-12-26 (ADR 0045)
 
 ## Context
 

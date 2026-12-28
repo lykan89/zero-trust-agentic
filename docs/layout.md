@@ -9,7 +9,7 @@ services/db.py              connections: the owner for migrations, runtime login
 services/migrate.py         brings the database up to date: seed/, checkpoint tables, embeddings (python -m services.migrate)
 services/policy.py          asks OPA: routes per role, tools per role, decide() per tool call, may_approve(), budget(),
                             may_kill(), gateway(), upload rules; fails closed
-services/secrets.py         database and SMTP credentials: Vault (dynamic logins, one AppRole per tool server) or .env
+services/secrets.py         database and SMTP credentials: Vault (dynamic logins, one identity per tool server) or .env
 services/audit.py           hash-chained audit log (python -m services.audit verify | tail)
 services/killswitch.py      kill switches: press, lift, token revocation
 services/approval_grants.py an approval is good for one exact call, once (seed/017, 024)
@@ -89,7 +89,7 @@ services/eval/judge.py      the judge model
 policy/                     the OPA policy: zta.rego, data.json (tables), authz.rego (OPA's own API), unit tests
 manifests/                  release.json + signature, release public key, signed Agent Cards
 keycloak/realm-zta.json     the Keycloak realm: users, roles, clients, token and lockout settings
-vault/init.sh               configures the dev Vault (run by docker compose's vault-init)
+vault/init.sh               configures Vault (run by vault-init, in docker compose and on AWS)
 postgres/                   the database's first start: roles.sql (the owner, Vault's login, extensions), then the seed files
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,

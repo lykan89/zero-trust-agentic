@@ -94,7 +94,7 @@ In the last column: *word* is one of our own fixed words, *id* an identifier we 
 | `error_type` | The exception's class | word |
 | `tool`, `bad_tool`, `tools_offered`, `agent`, `function`, `kind`, `kinds` | Tool, agent or function name; kind of file or of removed item. `bad_tool` was written by the model: a plain identifier or empty | word |
 | `conversation_id`, `approval_id`, `ticket_id`, `doc_id`, `article_ids`, `embedded`, `id`, `kill_id`, `token_id`, `family`, `client_id` | Which record. `family` is the sign-in, `token_id` the token's id (not the token), `client_id` ours or "not one of ours" | id |
-| `method`, `path`, `space` | HTTP method; the route's template, OPA rule or Vault path; the section, if it looks like one | word |
+| `method`, `path`, `space` | HTTP method, or how a program logged in to Vault; the route's template, OPA rule or Vault path; the section, if it looks like one | word |
 | `url`, `host`, `port` | One of our own services, without password and query | word |
 | `count`, `chunks`, `chunked`, `held`, `dropped`, `quarantined`, `comments`, `candidates`, `size`, `seconds`, `ttl`, `used`, `exit_code`, `timed_out`, `too_much_output`, `untrusted`, `rebuild`, `rerank` | How many, how large, how long, yes or no; `used`: calls, tokens and cost of the run | number |
 | `similarity`, `score`, `rerank_score` | How well the articles matched | number |

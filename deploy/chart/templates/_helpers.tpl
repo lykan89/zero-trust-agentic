@@ -31,6 +31,21 @@ securityContext:
     drop: ["ALL"]
 {{- end -}}
 
+{{/* How a pod logs in to Vault: with a token that Kubernetes makes for this pod, good for ten minutes, renewed in place and
+taken by nobody but Vault (ADR 0045). The setting, the mount and the volume go together. */}}
+{{- define "zta.vaultLoginEnv" -}}
+- {name: VAULT_POD_TOKEN_FILE, value: /var/run/zta/vault/token}
+{{- end -}}
+{{- define "zta.vaultLoginMount" -}}
+- {name: vault-login, mountPath: /var/run/zta/vault, readOnly: true}
+{{- end -}}
+{{- define "zta.vaultLoginVolume" -}}
+- name: vault-login
+  projected:
+    sources:
+      - serviceAccountToken: {audience: vault, expirationSeconds: 600, path: token}
+{{- end -}}
+
 {{/* Settings every app container shares (services/config.py). */}}
 {{- define "zta.appEnv" -}}
 - name: AWS_REGION

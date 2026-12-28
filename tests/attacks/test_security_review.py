@@ -111,37 +111,13 @@ def test_only_the_token_service_mounts_the_private_key():
     assert pods["token-service"]["serviceAccountName"] == "zta-token-service"
 
 
-# ------------------------------------------------------------------ 2. one secret id per Vault identity
-
-def test_each_pod_reads_only_its_own_secret_id():
-    pods = _pods(_rendered_chart("--set", "webResearch.enabled=true"))
-    keys = {}
-    for name, spec in pods.items():
-        for c in spec["containers"]:
-            for e in c.get("env", []):
-                if e["name"].startswith("VAULT_SECRET_ID_"):
-                    keys.setdefault(name, set()).add(e["valueFrom"]["secretKeyRef"]["key"])
-    expected = {"gateway": {"vault-secret-id-gateway"}, "mcp-kb-search": {"vault-secret-id-kb-search"},
-                "mcp-tickets": {"vault-secret-id-tickets"}, "mcp-email": {"vault-secret-id-email"},
-                "mcp-code-runner": {"vault-secret-id-sandbox"}, "migrate-1": {"vault-secret-id-migrate"},
-                "token-service": {"vault-secret-id-tokens"}, "approval-page": {"vault-secret-id-approval-page"},
-                "mcp-web": {"vault-secret-id-web"}, "researcher": {"vault-secret-id-researcher"},
-                "api": {"vault-secret-id-ingest"}}   # the API runs the upload pipeline in-process
-    assert keys == expected
-
-
-def test_no_secret_id_is_derived_from_a_shared_value():
-    init = (ROOT / "vault/init.sh").read_text(encoding="utf-8")
-    assert "SECRET_ID_SUFFIX" not in init
-    tf = (ROOT / "infra/session/app.tf").read_text(encoding="utf-8")
-    assert 'resource "random_password" "vault_secret_id"' in tf
-    assert '"vault-secret-id"' not in tf  # the old single shared value
-
+# ------------------------------------------------------------------ 2. one Vault login per identity
+# On AWS there is no secret id any more: tests/attacks/test_vault_on_aws.py.
 
 @vault_only
 def test_one_identitys_secret_id_does_not_log_in_as_another():
-    kb = secrets._secret_id("kb-search")
-    assert kb and len({secrets._secret_id(i) for i in secrets.APPROLE_IDENTITIES}) == len(secrets.APPROLE_IDENTITIES)
+    kb, others = secrets._secret_id("kb-search"), [i for i in secrets.IDENTITIES if i != "api"]
+    assert kb and len({secrets._secret_id(i) for i in others}) == len(others)
     r = httpx.post(f"{config.VAULT_ADDR.rstrip('/')}/v1/auth/approle/login", trust_env=False, timeout=10,
                    json={"role_id": "zta-email", "secret_id": kb})  # role ids are not secret (vault/init.sh)
     assert r.status_code in (400, 403)

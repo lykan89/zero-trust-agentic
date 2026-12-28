@@ -1,6 +1,6 @@
 """The email MCP server: sends one approved email inside the organisation.
 
-Its secrets come with its own Vault identity (AppRole zta-email): the SMTP login (secret/data/zta/smtp) and a
+Its secrets come with its own Vault identity (zta-email): the SMTP login (secret/data/zta/smtp) and a
 database login that may read one approval's signatures and spend it (zta_approval_consumer: the functions
 approval_signatures and consume_approval, no table). Before anything is sent:
 1. the tool token must carry an approval grant and the digest of the approved arguments, and the arguments this
