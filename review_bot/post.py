@@ -100,18 +100,11 @@ def main() -> None:
     try:
         review = load(args.review)
     except (OSError, ValueError, KeyError, TypeError):
-        review = Review("failed", "a job before this one stopped, see the run's log")
+        review = Review("failed", os.environ.get("KEY_PROBLEM") or "a job before this one stopped, see the run's log")
     files = diff.changed(diff.merge_base(args.base, args.head), args.head)
     github = GitHub(os.environ["GITHUB_API_URL"], os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]),
                     os.environ["GITHUB_TOKEN"])
-    try:
-        body = publish(github, review, files, args.head)
-    except urllib.error.HTTPError as error:
-        if error.code != 403:
-            raise
-        # A fork or Dependabot gets a read-only token: the result goes on the run's own page instead.
-        body = summary(review, review.findings, 0, args.head, "")
-        print("::notice title=Review bot::This pull request may not be commented on; see this run's summary page.")
+    body = publish(github, review, files, args.head)
     if page := os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(page).write_text(body, encoding="utf-8")
 

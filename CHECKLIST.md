@@ -26,7 +26,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  sign with the key in AWS KMS (infra/README.md, "The release key"). Done: signing in KMS behind an approval, and only
+  sign with the key in AWS KMS (infra/README.md, "The release key"). Done: the review bot runs from main, and only main can
+  read its key (finding 4, B-208, B-209, ADR 0047), signing in KMS behind an approval, and only
   known images in the cluster (B-203 to B-207, ADR 0046), Vault on AWS without fixed secrets (B-199 to B-202, ADR 0045),
   Keycloak for production with a second factor (B-194 to B-198, ADR 0044), the outside audit's smaller findings 9, 22,
   23, 25, 27 and 28 (B-183 to B-193, a daily limit for model use: ADR 0042, encryption between the machines: ADR 0043),
@@ -38,7 +39,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
   ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 3 of the outside audit's 28 findings, one of them rated High
+- Still open: none of the faults F1 to F36, but one issue of the outside audit (findings 5 and 6), rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
@@ -425,7 +426,10 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
       - [x] ~~Started 2026-12-20 (.github/workflows/ci.yml): actions pinned by SHA, no token permissions beyond
             read, OPA unit tests, gitleaks over the full history, Trivy (packages, secrets, config), pytest against
             the compose services, signed-manifest check; Dependabot for the action pins~~
-      - [x] ~~Review bot (2026-12-23, ADR 0028): an AI review as comments on each pull request~~
+      - [x] ~~Review bot (2026-12-23, ADR 0028): an AI review as comments on each pull request. Since 2026-12-26 it runs
+            from main only (ADR 0047)~~
+      - [ ] On GitHub, once: a new review key in the environment `pr-review` (branch main only), the old secret and the old
+            key deleted (review_bot/README.md, "Set up the model"). Until then no pull request gets an AI review
       - [x] ~~Pre-commit hook (2026-12-23, ADR 0028): secrets, syntax and style of the new lines, before the commit~~
       - [x] ~~Branch protection: main takes pull requests only, and four checks must pass (2026-12-20)~~
       - [x] ~~SonarQube Cloud: checks every pull request since 2026-12-23 (docs/code-scanning.md)~~

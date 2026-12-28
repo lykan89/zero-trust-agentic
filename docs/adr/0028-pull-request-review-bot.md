@@ -1,6 +1,7 @@
 # ADR 0028: Fixed-rule checks before the commit, an AI review on the pull request
 
 Status: accepted (2026-12-23). First the bot ran the fixed-rule tools too; later that day they moved to a pre-commit hook.
+Which trigger starts it and where its key lies: ADR 0047 (2026-12-26).
 
 ## Context
 
@@ -20,7 +21,8 @@ damage is what the job that reads the text can reach.
 - **The AI review on the pull request, in three jobs that never share their rights** (.github/workflows/pr-review.yml).
   `prepare` collects the changed code and may only read. `ai` holds the model's key, gives the model no tools and may
   not write to GitHub. `post` may comment, never sees the key, and checks every finding against the diff again.
-- **Trigger `pull_request`, never `pull_request_target`.** A fork gets no key and a read-only token.
+- **Trigger `pull_request`, never `pull_request_target`.** A fork gets no key and a read-only token. (Replaced by ADR 0047:
+  the bot now runs from main, and a fork starts nothing.)
 - **Added lines only,** in the hook and in the review. The older code has 268 findings under our Ruff rules; a small
   change to an old file must not mean cleaning it up.
 - **The model must quote the line.** A quote that is not among the new lines drops the finding; one that is decides
@@ -52,10 +54,9 @@ access in one place.
 What stays open:
 
 - Text in a change can talk the model out of a finding. The AI review is a second pair of eyes, not a control.
-- With `pull_request`, the workflow, the bot and its settings (`.gitleaks.toml`, `guide.md`) come from the
-  pull request itself, so someone who may push a branch here can change them, hide a finding or reach the key. Reading
-  them from `main` would not close this, because the workflow file could be changed as well. That is why the key should
-  be one of its own, with a spending limit, and why a change to these files deserves a look.
+- ~~With `pull_request`, the workflow, the bot and its settings come from the pull request itself, so someone who may
+  push a branch here can change them, hide a finding or reach the key.~~ Closed by ADR 0047. The key should still be one
+  of its own, with a spending limit.
 - Ruff reports a function that becomes too complex on its `def` line, so the hook sees it only when that line is new.
 
 ## Where

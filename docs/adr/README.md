@@ -51,3 +51,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0044](0044-a-second-factor-on-aws.md) | On AWS everyone signs in with a password and a one-time code, and the internet reaches only Keycloak's sign-in pages | 2026-12-26 |
 | [0045](0045-vault-without-fixed-secrets.md) | On AWS Vault keeps its data, opens itself with a KMS key, and pods log in as themselves, without a stored secret | 2026-12-26 |
 | [0046](0046-the-release-key-in-kms.md) | AWS KMS signs our releases, after a person has approved it, and only the chart's own images may run | 2026-12-26 |
+| [0047](0047-the-review-bot-runs-from-main.md) | The review bot runs from main, and only main can read its key | 2026-12-26 |

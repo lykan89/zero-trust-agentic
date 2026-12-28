@@ -3,15 +3,18 @@
 #   prepare  collects the changed code, without lines that look like a secret; no key, reads only
 #   ai       a model reviews the change; holds the model's key, no tools, may not write to GitHub
 #   post     checks every finding against the diff and writes the comments; never sees the key
-# Trigger: pull_request, never pull_request_target. A pull request from a fork then gets no secret and a read-only
-# token, so its result goes on the run's summary page.
 #
-# It needs, under Settings > Secrets and variables > Actions (review_bot/README.md):
-#   secret REVIEW_MODEL_API_KEY; variables REVIEW_MODEL_BASE_URL, REVIEW_MODEL, optional REVIEW_MODEL_EXTRA_BODY
+# Trigger: pull_request_target, so this file, the bot and its rules always come from main, whatever the pull request
+# changes in them (docs/adr/0047). That trigger is dangerous where a job runs code from the pull request. Here none
+# may: every job checks out main and reads the change through "git diff", as text. A fork starts nothing.
+#
+# It needs (review_bot/README.md):
+#   the environment "pr-review", for the branch main only, with the secret REVIEW_MODEL_API_KEY
+#   the variables REVIEW_MODEL_BASE_URL, REVIEW_MODEL, optional REVIEW_MODEL_EXTRA_BODY
 name: pr-review
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
@@ -28,18 +31,26 @@ env:
 jobs:
   prepare:
     name: Prepare the code
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read   # which commit the AI review covered last
+      actions: read         # the environment's rules
+    outputs:
+      key_problem: ${{ steps.key.outputs.key_problem }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
-          ref: ${{ env.HEAD }}
-          fetch-depth: 0
+          fetch-depth: 0   # main, and every other branch as history: the change is among them
           persist-credentials: false
+      - name: Is the key where only main can read it?
+        id: key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY_HAS_THE_KEY: ${{ secrets.REVIEW_MODEL_API_KEY != '' }}   # true or false; this job has no environment
+        run: python3 -m review_bot.key_place
       - name: Install gitleaks (checksum-verified)
         run: |
           curl -fsSLo "$RUNNER_TEMP/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
@@ -60,14 +71,17 @@ jobs:
   ai:
     name: AI review
     needs: prepare
+    if: ${{ needs.prepare.outputs.key_problem == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    environment:
+      name: pr-review
+      deployment: false   # it only guards the key; without this every push shows as a deployment
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
-          ref: ${{ env.HEAD }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
@@ -89,7 +103,7 @@ jobs:
   post:
     name: Write the comments
     needs: [prepare, ai]
-    if: ${{ !cancelled() && !github.event.pull_request.draft }}   # also when a job before it broke: then it says so
+    if: ${{ !cancelled() && needs.prepare.result != 'skipped' }}   # also when a job before it broke: then it says so
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -98,7 +112,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
-          ref: ${{ env.HEAD }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
@@ -109,4 +122,5 @@ jobs:
       - name: Comment
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          KEY_PROBLEM: ${{ needs.prepare.outputs.key_problem }}
         run: python3 -m review_bot.post --base "$BASE" --head "$HEAD" --review "$RUNNER_TEMP/review.json"

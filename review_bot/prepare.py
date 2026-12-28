@@ -2,8 +2,8 @@
 
     python -m review_bot.prepare --base <sha> --head <sha> --out <file>
 
-Runs on a checkout of the pull request's head. Writes the changed code, with every line that looks like a secret taken
-out. If that can't be done the job fails, and no code goes to the model."""
+Runs on a checkout of main and only reads the change, as text (docs/adr/0047). Writes the changed code, with every line
+that looks like a secret taken out. If that can't be done the job fails, and no code goes to the model."""
 from __future__ import annotations
 
 import argparse
