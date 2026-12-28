@@ -100,8 +100,8 @@ def test_a_renamed_setting_is_named_not_ignored():
 def test_empty_means_default_and_values_are_normalised():
     s = config.load(AGENT_MODE=" PLAN ", KB_MIN_SIMILARITY="", SMTP_PORT="", EMBEDDING_PROVIDER="local",
                     EMBEDDING_MODEL="", KEYCLOAK_PUBLIC_URL="", KEYCLOAK_URL="http://kc:8180/")
-    assert s.AGENT_MODE == "plan" and s.SMTP_PORT == 1025 and s.EMBEDDING_MODEL == "BAAI/bge-small-en-v1.5"
-    assert s.KB_MIN_SIMILARITY == config.KB_MIN_SIMILARITY_LOCAL
+    assert s.AGENT_MODE == "plan" and s.SMTP_PORT == 1025 and s.EMBEDDING_MODEL == config.DEFAULT_LOCAL_MODEL
+    assert config.LOCAL_MODELS[config.DEFAULT_LOCAL_MODEL].floor == s.KB_MIN_SIMILARITY
     assert s.KEYCLOAK_URL == s.KEYCLOAK_PUBLIC_URL == "http://kc:8180"
     # the one exception: an empty temperature means "do not send one" (some reasoning models reject it)
     assert config.load(OPENAI_TEMPERATURE="").OPENAI_TEMPERATURE == ""

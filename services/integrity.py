@@ -66,9 +66,9 @@ PROMPTS: dict[str, tuple[str, str]] = {
 MODE_PROMPTS = {"react": ("react.system",), "plan": ("plan.planner", "plan.quarantine"),
                 "researcher": ("a2a.researcher",)}
 
-# The local embedding model and where fastembed gets it: BAAI/bge-small-en-v1.5 is served as the quantised
-# ONNX export Qdrant/bge-small-en-v1.5-onnx-Q.
-MODEL_SOURCES = {"BAAI/bge-small-en-v1.5": "Qdrant/bge-small-en-v1.5-onnx-Q"}
+# Where fastembed gets a local embedding model: BAAI/bge-small-en-v1.5 is served as the quantised ONNX export
+# Qdrant/bge-small-en-v1.5-onnx-Q.
+MODEL_SOURCES = {name: model.source for name, model in config.LOCAL_MODELS.items()}
 
 
 class IntegrityError(RuntimeError):
@@ -265,7 +265,8 @@ def _local_model_folder(model: str | None = None, path: str | None = None) -> Pa
     snapshots = Path(config.EMBEDDING_CACHE_DIR) / f"models--{source.replace('/', '--')}" / "snapshots"
     found = sorted(snapshots.iterdir()) if snapshots.is_dir() else []
     if len(found) != 1:
-        raise SystemExit(f"expected one downloaded revision under {snapshots}, found {len(found)}")
+        raise SystemExit(f"expected one downloaded revision under {snapshots}, found {len(found)}. To fetch a model: "
+                         "python -m services.kb.embeddings download (or services.kb.rerank, services.ingest.detector)")
     return found[0]
 
 

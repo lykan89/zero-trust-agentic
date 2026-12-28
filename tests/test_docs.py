@@ -58,7 +58,7 @@ def test_every_link_leads_somewhere(page):
     assert not broken
 
 
-def test_the_layout_names_every_module():
+def test_the_layout_names_every_module_of_services():
     """A name counts on a line that starts with its folder, so a file isn't covered by a namesake elsewhere."""
     lines = re.sub(r"\n {6,}", " ", _text(ROOT / "docs" / "layout.md")).splitlines()
     missing = []
@@ -67,8 +67,8 @@ def test_the_layout_names_every_module():
         if file.name.startswith("__"):
             continue
         folder = f"{file.parent.relative_to(ROOT).as_posix()}/"
-        if not any(line.startswith(name) or (line.startswith(f"{folder} ") and re.search(rf"\b{file.name}\b", line))
-                   for line in lines):
+        named = re.compile(rf"\b{re.escape(file.name)}\b")
+        if not any(line.startswith(name) or (line.startswith(f"{folder} ") and named.search(line)) for line in lines):
             missing.append(name)
     assert not missing
 

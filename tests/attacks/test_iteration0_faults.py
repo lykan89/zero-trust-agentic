@@ -66,15 +66,12 @@ def test_f8_looping_model_stops_at_a_budget(run, mail):
 
 
 def _local_model_folder() -> Path:
-    """The embedding model's files: EMBEDDING_MODEL_PATH, or fastembed's downloaded copy."""
+    """The files of the embedding model in use: EMBEDDING_MODEL_PATH, or fastembed's downloaded copy."""
     if config.EMBEDDING_PROVIDER != "local":
         pytest.skip("F13 is about the local embedding model (EMBEDDING_PROVIDER=local)")
-    if config.EMBEDDING_MODEL_PATH:
-        return Path(config.EMBEDDING_MODEL_PATH)
-    found = sorted(Path(config.EMBEDDING_CACHE_DIR).rglob("tokenizer.json"))
-    if not found:
-        pytest.skip("no downloaded embedding model in EMBEDDING_CACHE_DIR yet")
-    return found[0].parent
+    folder = embeddings._verified_model_folder()   # not just any folder there: another model may lie beside it
+    assert folder is not None
+    return folder
 
 
 def test_f13_tampered_embedding_model_is_refused(tmp_path, monkeypatch):

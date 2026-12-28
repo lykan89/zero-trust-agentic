@@ -44,6 +44,7 @@ services/agent/model_choice.py  which model may be sent a text: OPA sees its lab
 services/agent/model_gateway.py  routing for the model gateway (Portkey, cloud only)
 services/agent/tools.py     kb_search, ticket_read, send_email, run_python, research as the model sees them
 services/agent/tool_errors.py  recovery when the model calls a tool it does not have
+services/agent/contacts.py  the managers' addresses that the system prompt names
 services/agent/labels.py    taint labels, the untrusted-data fence, the answer rules
 services/agent/asked.py     whom the person asked to email, from their own words (ADR 0027)
 services/agent/approvals.py approval stages (requester, then a team lead)
@@ -64,7 +65,7 @@ services/ingest/            uploads (python -m services.ingest): the steps in or
                             reading in a process of its own (reader.py), hidden text out (cleaning.py, hidden_html.py),
                             chunks (chunking.py), masking and score (screening.py), the detection model (detector.py)
 
-services/kb/embeddings.py   embedding providers: local model or OpenAI-compatible API
+services/kb/embeddings.py   embedding providers: local model or OpenAI-compatible API (python -m services.kb.embeddings download)
 services/kb/index.py        embeds articles into pgvector (python -m services.kb.index)
 services/kb/chunks.py       splits a long article into chunks that fit the model (ADR 0019)
 services/kb/rerank.py       optional cross-encoder reranking (python -m services.kb.rerank compare; ADR 0021)

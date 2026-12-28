@@ -48,8 +48,8 @@ from services.auth.models import SecurityContext
 from services.log_privacy import safe_error
 from services.observability import digest
 
-from . import approvals, labels, render, supervisor
-from .graph import CONTACTS, action_for_card, finish_answer
+from . import approvals, contacts, labels, render, supervisor
+from .graph import action_for_card, finish_answer
 from .model import PLAN_MARKER, QUARANTINE_MARKER
 from .model_choice import Models
 from .tools import ToolCallFailed, deliver_email, read_ticket, search_kb
@@ -161,7 +161,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         ctx = runtime.context
         tools = [t for t in policy.tools_for(ctx.role)]
         prompt = PLANNER_PROMPT.format(tenant=ctx.tenant, name=ctx.display_name, user=ctx.user, role=ctx.role,
-                                       tools=", ".join(tools) or "none", contacts=CONTACTS.get(ctx.tenant, "none"),
+                                       tools=", ".join(tools) or "none", contacts=contacts.known(ctx.tenant),
                                        marker=PLAN_MARKER)
         # Only the person's own messages: no tool result, no earlier answer, ever reaches the planner.
         asked = [m for m in state["messages"] if isinstance(m, HumanMessage)][-1:]
