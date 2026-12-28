@@ -177,7 +177,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         with observability.chat_span(ctx, "plan planner", chosen.name) as span:
             reply = chosen.model.invoke([SystemMessage(prompt), *asked])
             u = supervisor.usage([SystemMessage(prompt), *asked], reply)
-            for k, v in supervisor.charge_model_call(u)["used"].items():
+            for k, v in supervisor.charge_model_call(ctx, u)["used"].items():
                 charged[k] += v
             try:
                 plan = parse_plan(str(reply.content))
@@ -186,7 +186,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                 retry = [SystemMessage(prompt), *asked, AIMessage(str(reply.content)),
                          HumanMessage(f"That plan was not valid ({str(exc)[:300]}). Return only the corrected JSON plan.")]
                 reply = chosen.model.invoke(retry)
-                for k, v in supervisor.charge_model_call(supervisor.usage(retry, reply))["used"].items():
+                for k, v in supervisor.charge_model_call(ctx, supervisor.usage(retry, reply))["used"].items():
                     charged[k] += v
                 try:
                     plan = parse_plan(str(reply.content))
@@ -264,7 +264,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
                 reply = chosen.model.invoke(q_in)
                 u = supervisor.usage(q_in, reply)
                 observability.record_chat(span, q_in, reply, u, chosen.name)
-            charge = supervisor.charge_model_call(u)
+            charge = supervisor.charge_model_call(ctx, u)
             # Its text is cleaned like an answer before it can go anywhere (an email body, the answer).
             text, removed = render.safe_markdown(str(reply.content), policy.link_hosts(ctx.tenant))
             artifact = {"removed": removed} if removed else None
@@ -323,7 +323,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         return supervisor.close_run(runtime.context, state.get("run") or {}, answer)
 
     def after_open(state: PlanState):
-        return "close_run" if (state.get("run") or {}).get("status") in ("killed", "integrity") else "planner"
+        return "close_run" if (state.get("run") or {}).get("status") in supervisor.STOPPED else "planner"
 
     def route(state: PlanState):
         if (state.get("run") or {}).get("status") in supervisor.STOPPED:

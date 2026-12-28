@@ -37,6 +37,7 @@ from services.web import sources
 from . import cards
 
 MAX_ANSWER = 4000
+MAX_TOKENS = 100_000   # in one model call of the other agent; more is not believed
 SECONDS = 90.0   # the web search may take 30, then the researcher's model writes
 
 # What the model is told when the other agent gives a reason instead of an answer: by its reason code.
@@ -123,8 +124,17 @@ def _refusal(reply: dict) -> str:
     return reason if isinstance(reason, str) and reason in REFUSED else "failed"
 
 
-def _read_task(reply: Any) -> tuple[str, list[dict], int, str]:
-    """(text, sources, pages left out, task id) of a completed Task. Raises ValueError for anything else."""
+def _usage(said: Any) -> dict[str, int]:
+    """The tokens of the other agent's own model call, for this run's bill (ADR 0042). It is the other agent's word: a
+    number that can't be true counts as none."""
+    said = said if isinstance(said, dict) else {}
+    return {key: n if type(n := said.get(key)) is int and 0 <= n <= MAX_TOKENS else 0
+            for key in ("input_tokens", "output_tokens")}
+
+
+def _read_task(reply: Any) -> dict[str, Any]:
+    """{"text", "sources", "dropped" (pages left out), "task" (its id), "usage"} of a completed Task. Raises ValueError
+    for anything else."""
     try:
         task = reply["result"]["task"]
         if task["status"]["state"] != "TASK_STATE_COMPLETED":
@@ -134,16 +144,17 @@ def _read_task(reply: Any) -> tuple[str, list[dict], int, str]:
         metadata = artifact["metadata"]
         dropped = metadata["dropped"]
         listed = sources.checked(metadata["sources"])
-        task_id = str(task["id"])[:64]
+        found = {"task": str(task["id"])[:64], "usage": _usage(metadata.get("usage"))}
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("not a Task as A2A 1.0 describes it") from exc
     if type(dropped) is not int or not 0 <= dropped <= sources.MAX_SOURCES:
         dropped = 0
-    return sources.cite_only(text[:MAX_ANSWER], {s["n"] for s in listed}), listed, dropped, task_id
+    return found | {"text": sources.cite_only(text[:MAX_ANSWER], {s["n"] for s in listed}), "sources": listed,
+                    "dropped": dropped}
 
 
 def delegate(ctx, agent: str, skill: str, text: str, approval: str = "") -> dict[str, Any]:
-    """Hands one question to `agent`; returns {"text", "sources", "dropped", "task"}. Raises ToolCallFailed.
+    """Hands one question to `agent`; returns {"text", "sources", "dropped", "task", "usage"}. Raises ToolCallFailed.
     approval: the approval grant's id, when the person had to say yes to this question."""
     url = cards.researcher_url() if agent == "web-researcher" else ""
     detail: dict[str, Any] = {"agent": agent, "skill": skill}
@@ -169,12 +180,12 @@ def delegate(ctx, agent: str, skill: str, text: str, approval: str = "") -> dict
             reason = _refusal(reply)
             audit.record(ctx, "a2a.refused", detail | {"reason": reason, "status": r.status_code}, required=False)
             raise ToolCallFailed(REFUSED.get(reason, FAILED))
-        answer, listed, dropped, task_id = _read_task(reply)
+        answer = _read_task(reply)
     except (httpx.HTTPError, ValueError) as exc:
         logfire.warn("a2a: no answer from {agent}: {error}", agent=agent, error=type(exc).__name__, user=ctx.user)
         audit.record(ctx, "a2a.refused", detail | {"reason": f"no usable answer ({type(exc).__name__})"}, required=False)
         raise ToolCallFailed(FAILED) from exc
-    audit.record(ctx, "a2a.delegated", detail | {"task": task_id, "token": token_id, "approval": approval,
-                                                 "hosts": [s["address"].split("/")[0] for s in listed],
-                                                 "dropped": dropped})
-    return {"text": answer, "sources": listed, "dropped": dropped, "task": task_id}
+    audit.record(ctx, "a2a.delegated", detail | {"task": answer["task"], "token": token_id, "approval": approval,
+                                                 "hosts": [s["address"].split("/")[0] for s in answer["sources"]],
+                                                 "dropped": answer["dropped"]})
+    return answer

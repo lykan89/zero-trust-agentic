@@ -52,6 +52,10 @@
       },
       "customer": {"model_calls": 8, "tool_calls": 8, "tokens": 40000}
     },
+    "daily_budgets": {
+      "person": {"default": {"tokens": 1000000, "cost_usd": 3}, "customer": {"tokens": 300000, "cost_usd": 1}},
+      "company": {"default": {"tokens": 10000000, "cost_usd": 30}, "customer": {"tokens": 5000000, "cost_usd": 15}}
+    },
     "kill_roles": {
       "conversation": ["manager", "admin"],
       "user": ["manager", "admin"],

@@ -232,7 +232,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
                                          additional_kwargs={"no_cache": True})
             used = supervisor.usage(messages_in, response)
             observability.record_chat(span, messages_in, response, used, chosen.name)
-        return {"messages": [response], "run": supervisor.charge_model_call(used)}
+        return {"messages": [response], "run": supervisor.charge_model_call(ctx, used)}
 
     def after_planner(state: State):
         if (state.get("run") or {}).get("status") in supervisor.STOPPED:
@@ -359,6 +359,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         last_ai = max(i for i, m in enumerate(messages) if isinstance(m, AIMessage))
         calls = {c["id"]: c for c in messages[last_ai].tool_calls}
         fenced, sources = [], []
+        update = supervisor.charge_other_agents(runtime.context, messages[last_ai + 1:])
         for m in messages[last_ai + 1:]:
             if not (isinstance(m, ToolMessage) and m.status != "error" and m.name in labels.DATA_TOOLS):
                 continue
@@ -371,13 +372,13 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
             fenced.append(m.model_copy(update={"content": labels.spotlight(m.name, source, text)}))
             sources += [i["id"] for i in labels.items_from_result(m.name, call["args"], text, m.artifact)]
         if not fenced:
-            return {}
+            return update
         before = state.get("taint") or {}
         if not before.get("untrusted"):
             audit.record(runtime.context, "taint.raised", {"sources": sorted(set(sources))[:50]},
                          thread_id=supervisor.thread_id())
         step = (state.get("run") or {}).get("used", {}).get("model_calls", 0)
-        return {"messages": fenced, "taint": {"untrusted": True, "sources": sources, "raised_at": step}}
+        return update | {"messages": fenced, "taint": {"untrusted": True, "sources": sources, "raised_at": step}}
 
     # ------------------------------------------------------------------ 9. screen_output
     def screen_output(state: State, runtime: Runtime[SecurityContext]):

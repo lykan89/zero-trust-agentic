@@ -327,6 +327,13 @@ test_budget_default_and_role_override if {
 	c.seconds == 180 # not overridden: the default stays
 }
 
+test_daily_budget_of_a_person_and_the_company if {
+	staff := zta.daily_budget with input as {"role": "developer"}
+	staff == {"person": {"tokens": 1000000, "cost_usd": 3}, "company": {"tokens": 10000000, "cost_usd": 30}}
+	customer := zta.daily_budget with input as {"role": "customer"}
+	customer == {"person": {"tokens": 300000, "cost_usd": 1}, "company": {"tokens": 5000000, "cost_usd": 15}}
+}
+
 kill(actor_user, actor_role, actor_tenant, scope, owner) := {
 	"actor": {"user": actor_user, "role": actor_role, "tenant": actor_tenant},
 	"target": {"scope": scope, "tenant": "foodcart", "owner": owner},
@@ -573,8 +580,10 @@ test_a_question_that_carries_something_else_is_refused if {
 }
 
 test_our_own_ids_never_leave if {
-	every q in ["ticket FC-4521", "ticket fc 4521", "QC-1001?", "Is FC4521 paid?", "kb-205", "KB 889", "see KB#12",
-		"_FC-4521_", "FC_4521", "工单FC-4521", "请看kb-205"] {
+	every q in [
+		"ticket FC-4521", "ticket fc 4521", "QC-1001?", "Is FC4521 paid?", "kb-205", "KB 889", "see KB#12",
+		"_FC-4521_", "FC_4521", "工单FC-4521", "请看kb-205",
+	] {
 		ask_web(q, {"web": clean_facts}).rule == "web_question_ids"
 	}
 }

@@ -282,6 +282,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", help="also write the JSON report to this file")
     parser.add_argument("--fail-under", type=float, help="exit 1 if any metric's mean is below this")
     args = parser.parse_args(argv)
+    config.MODEL_DAILY_LIMITS = False   # a whole evaluation is more than one person's day (ADR 0042)
 
     metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
     unknown = [m for m in metrics if m not in METRICS]

@@ -43,7 +43,7 @@ MIGRATIONS = ["004_users.sql", "005_row_level_security.sql", "006_role_rules.sql
               "019_web_research.sql", "020_scope_proof.sql", "021_upload_again.sql",
               "022_owner_without_superuser.sql", "023_every_login_one_company.sql",
               "024_one_approval_per_call.sql", "025_token_service.sql",
-              "026_approver_passkeys.sql"]
+              "026_approver_passkeys.sql", "027_daily_model_use.sql"]
 # Roles that log in themselves without Vault. With Vault on they may not log in at all: only Vault's short-lived members
 # of them can (closes the gap where the static zta_app password still worked with Vault on; break-it log B-09).
 STATIC_LOGINS = ("zta_app", "zta_ingest", "zta_tokens", "zta_approval_page")   # 003 runs with the indexer

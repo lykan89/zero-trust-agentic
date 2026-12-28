@@ -265,7 +265,7 @@ def test_10_a_redirect_to_an_internal_address_drops_the_page(web, writer, final_
 def test_11_a_page_with_a_firecrawl_warning_is_dropped(web, writer):
     web.pages = [page(markdown="CANARY", warning="The prompt injection check could not scan the whole page.")]
     text, metadata = _brief(_ask_researcher(QUESTION))
-    assert writer.seen == [] and metadata == {"sources": [], "dropped": 1}
+    assert writer.seen == [] and metadata["sources"] == [] and metadata["dropped"] == 1
     assert "No page passed the safety checks" in text and "CANARY" not in text
 
 
@@ -275,7 +275,7 @@ def test_11_a_page_is_dropped_when_presidio_fails(web, writer, monkeypatch):
     token = agent_tokens.mint(ALICE, "web-researcher", "web_research", args_sha256=_digest(QUESTION))[0]
     monkeypatch.setattr(evidence, "_analyzer", broken)
     text, metadata = _brief(_ask_researcher(QUESTION, token))
-    assert writer.seen == [] and metadata == {"sources": [], "dropped": 1}
+    assert writer.seen == [] and metadata["sources"] == [] and metadata["dropped"] == 1
 
 
 # ------------------------------------------------------------------ what the answer claims

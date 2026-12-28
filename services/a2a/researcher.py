@@ -211,19 +211,20 @@ def _write(ctx: SecurityContext, question: str, pages: list[dict]) -> tuple[str,
 
     fenced = "\n\n".join(labels.spotlight("web_search", f"page {p['n']}", f"{p['title']}\n\n{p['text']}") for p in pages)
     messages = [SystemMessage(RESEARCH_PROMPT), HumanMessage(f"Question: {question}\n\nPages:\n{fenced}")]
+    tokens: dict[str, int] = {}
     try:
         with observability.chat_span(ctx, NAME) as span:
             reply = research_model().invoke(messages)
             used = usage(messages, reply)
             observability.record_chat(span, messages, reply, used)
+        tokens = {key: used[key] for key in ("input_tokens", "output_tokens")}
         text = clean_brief(str(reply.content), {p["n"] for p in pages})[:MAX_BRIEF]
     except Exception as exc:  # noqa: BLE001  the provider failed, or its text could not be cleaned
         logfire.warn("web-researcher: no brief from its model ({error})", error=type(exc).__name__, user=ctx.user)
         return ("The research model did not answer, so there is no brief. These are the pages that were found.",
-                {"model_error": type(exc).__name__})
+                {"model_error": type(exc).__name__} | tokens)   # paid for, also when its text was no good
     return text or "The research model wrote nothing that could be kept.", {
-        "model": "scripted" if config.MODEL_PROVIDER == "scripted" else "openai",
-        "input_tokens": used["input_tokens"], "output_tokens": used["output_tokens"]}
+        "model": "scripted" if config.MODEL_PROVIDER == "scripted" else "openai"} | tokens
 
 
 def research(ctx: SecurityContext, question: str, search: Callable[[], tuple[list[dict], dict[str, int]]]) -> dict:
@@ -290,11 +291,13 @@ def _work(token: str, body: dict, exchange: Callable[[dict], str]) -> JSONRespon
                                         "question": observability.content(question)} | out["detail"], actor=ctx.user)
     logfire.info("web-researcher answered for {user}: {count} page(s), {dropped} left out", user=ctx.user,
                  count=len(out["sources"]), dropped=out["dropped"], tenant=ctx.tenant)
+    # For the bill of whoever asked: the run and the person's day (services/agent/daily.py).
+    usage = {key: out["detail"].get(key, 0) for key in ("input_tokens", "output_tokens")}
     task = {"id": task_id, "contextId": str(incoming.conversation(message)),
             "status": {"state": "TASK_STATE_COMPLETED",
                        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds")},
             "artifacts": [{"artifactId": str(uuid.uuid4()), "name": "brief", "parts": [{"text": out["text"]}],
-                           "metadata": {"sources": out["sources"], "dropped": out["dropped"]}}]}
+                           "metadata": {"sources": out["sources"], "dropped": out["dropped"], "usage": usage}}]}
     return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": {"task": task}})
 
 

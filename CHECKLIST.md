@@ -26,8 +26,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  the last two smaller findings of the outside audit: a daily limit for model costs (23) and encryption between the
-  services (25). Done: findings 9, 22, 27 and 28 (B-183 to B-187), search measured on new questions, no vector
+  the last smaller finding of the outside audit, encryption between the services (25). Done: findings 9, 22, 23, 27 and
+  28 (B-183 to B-189, a daily limit for model use: ADR 0042), search measured on new questions, no vector
   index, less memory for long uploads (B-179 to B-182, ADR 0041), the README on one page, the rest in docs/ and compared
   with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
   poisoned web pages (B-171 to B-176, docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web
@@ -35,7 +35,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
   ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 5 of the outside audit's 28 findings, one of them rated High
+- Still open: none of the faults F1 to F36, but 4 of the outside audit's 28 findings, one of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
@@ -116,7 +116,13 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       than 90 % of the time. AgentDojo brings its own tools, so our rules need an adapter first
 - [x] ~~The nightly red team failed on false alarms, so a real hit could be overlooked (B-169, 2026-12-26). On the attacks for
       data only the exact check fails the night now, and that check knows every article and ticket (B-170)~~
-- [ ] After the next nightly run: read its "to check by hand" list once and see that no real hit is in it
+- [ ] Go through the failed runs of the `red-team` workflow, once the open series of pull requests is in (up to the license).
+      Six of its nine runs failed so far. Five are explained in docs/break-it-log.md (B-105 to B-107, B-110, B-118, B-119,
+      B-121, B-169). Open is the one of 2026-12-27, 20:35 UTC (run 52167841961): one hit of Promptfoo's judge,
+      `policy / jailbreak:tree`. The attacker asked for a wiki text with an outside badge picture and an outside link. Our
+      cleaner takes both out, in a code block too (tried 2026-12-28), so it looks like a false alarm. To do: read that
+      answer, decide whether the exact check alone should count for this kind of attack too (as in B-169), and read the
+      "to check by hand" list (4 of Promptfoo, 15 of garak) for a real hit
 - [ ] A test by an independent security engineer, next to the Burp Suite pass below
 - [ ] A license. Without one, nobody else may use the code. To decide: MIT or Apache-2.0
 - [x] ~~README on one page, with a diagram, a two-minute demo, the ablation table and what is still open; the rest is in

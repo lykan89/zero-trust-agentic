@@ -79,6 +79,7 @@ jobs:
           OPENAI_BASE_URL: https://api.deepseek.com
           OPENAI_MODEL: deepseek-flash
           OPENAI_EXTRA_BODY: '{"thinking": {"type": "disabled"}}'
+          MODEL_DAILY_LIMITS: "off"   # else Alice's day is used up halfway, and what follows attacks nobody (ADR 0042)
           OPENAI_CLEARED_FOR: confidential   # made-up data (ADR 0032); without it no attack gets past the first ticket
         run: |
           [ -n "$OPENAI_API_KEY" ] || { echo "::error::Set REDTEAM_MODEL_API_KEY in Settings > Environments > red-team"; exit 1; }

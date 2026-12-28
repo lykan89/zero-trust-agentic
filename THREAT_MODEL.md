@@ -113,4 +113,5 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 - **Firecrawl** (with `WEB_RESEARCH=on`) sees every question that leaves and picks the pages. It is trusted to send what
   it found, not to judge it. It keeps the questions unless zero data retention is on (their Enterprise plan).
 - **The model provider** is trusted to run the model it names; hosted model weights cannot be pinned.
-- **Denial of service** beyond per-run budgets and Keycloak's account lockout is not addressed.
+- **Denial of service** beyond the limits of a run, of a person's and a company's day (ADR 0042) and Keycloak's account
+  lockout is not addressed. Many staff accounts together can still use up their own company's day.

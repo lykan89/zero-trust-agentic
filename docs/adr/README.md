@@ -46,3 +46,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0039](0039-each-pod-has-its-own-names.md) | Each pod may ask the name server only for the names it needs, so a question is no way out of the cluster | 2026-12-26 |
 | [0040](0040-one-program-per-pod.md) | The web researcher has a pod, network rules and an AWS identity of its own, and no pod holds two of our programs | 2026-12-26 |
 | [0041](0041-search-compares-every-vector.md) | No vector index, because it would hide a small company's articles; a larger local embedding model, each model with its own similarity floor | 2026-12-26 |
+| [0042](0042-a-daily-limit-for-model-use.md) | What a person and a company may use of the language model in a day | 2026-12-26 |

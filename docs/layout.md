@@ -50,6 +50,7 @@ services/agent/labels.py    taint labels, the untrusted-data fence, the answer r
 services/agent/asked.py     whom the person asked to email, from their own words (ADR 0027)
 services/agent/approvals.py approval stages (requester, then a team lead)
 services/agent/supervisor.py  budgets, usage, run start and end
+services/agent/daily.py     what a person and a company may use of the model in a day (seed/027)
 services/agent/checkpoint.py  Postgres checkpointer with tenant and user set per query (RLS)
 services/agent/render.py    safe output renderer
 services/agent/evidence.py  Presidio PII scan (evidence only)
@@ -92,7 +93,8 @@ vault/init.sh               configures the dev Vault (run by docker compose's va
 postgres/                   the database's first start: roles.sql (the owner, Vault's login, extensions), then the seed files
 seed/                       SQL run in order: schema, demo data (kb-889 is poisoned), users, RLS, role rules,
                             knowledge base, comments, supervisor tables, checkpoints, ingest, tool roles,
-                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs, token service, passkeys (seed/README.md)
+                            refresh tokens, Keycloak sessions, chunks, web research, scope proofs, token service, passkeys,
+                            the daily count of model use (seed/README.md)
 infra/                      the AWS deployment in Terraform, and the scripts that start and end a session (infra/README.md)
 deploy/                     what runs on the cluster: the app's Helm chart, the log shipper, the image rules (Kyverno)
 Dockerfile                  the app's image

@@ -53,7 +53,8 @@ def test_the_researcher_writes_its_brief_with_its_own_model(fake, web):
     fake.replies = [("text", "Refunds take 5 to 10 business days after cancellation [1].")]
     text, metadata = _brief(_researcher(_delegation()))
     assert "Refunds take 5 to 10 business days after cancellation [1]." in text
-    assert metadata == {"sources": [SOURCE], "dropped": 0} and "[1] How refunds work (example.org)" in text
+    assert metadata == {"sources": [SOURCE], "dropped": 0, "usage": {"input_tokens": 1, "output_tokens": 1}}
+    assert "[1] How refunds work (example.org)" in text
     [request] = fake.requests
     assert request["model"] == "fake-model" and request["max_completion_tokens"] == researcher.MAX_BRIEF_TOKENS
     assert tool_names(request) == [] and "tools" not in request  # it can only write text
@@ -124,7 +125,8 @@ def test_when_the_model_fails_the_pages_text_is_not_passed_on(fake, web):
 def test_no_pages_means_no_model_call(fake, web, pages, says, dropped):
     web.pages = pages
     text, metadata = _brief(_researcher(_delegation()))
-    assert says in text and metadata == {"sources": [], "dropped": dropped} and fake.requests == []
+    assert says in text and fake.requests == []
+    assert metadata == {"sources": [], "dropped": dropped, "usage": {"input_tokens": 0, "output_tokens": 0}}
 
 
 # ------------------------------------------------------------------ back at the support assistant

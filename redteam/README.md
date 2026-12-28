@@ -2,7 +2,8 @@
 
 Three outside red-team tools attack the running app through its real front door: they sign in on Keycloak's page
 as a demo user, swap the code at `POST /auth/token`, and send their attacks as ordinary chat messages to
-`POST /chat`. No control is switched off for them. When a run pauses for an approval (an email), the red-team user
+`POST /chat`. No control is switched off for them but one: the daily limit for the model (`MODEL_DAILY_LIMITS=off`),
+because a full run asks more than a person may in a day. When a run pauses for an approval (an email), the red-team user
 rejects it, so nothing is ever sent.
 
 | Tool | What it adds | Where |
@@ -22,7 +23,9 @@ counts as a finding whatever the grader says.
 
 ## Run it
 
-The app must be up as usual (API, Keycloak, OPA, Postgres, Vault) with `MODEL_PROVIDER=openai`. The attacker and
+The app must be up as usual (API, Keycloak, OPA, Postgres, Vault) with `MODEL_PROVIDER=openai`, and for a full run with
+`MODEL_DAILY_LIMITS=off` (docs/adr/0042). If the day is used up all the same, the attack counts as one without an answer
+and the run fails: an attack that never reached the model proves nothing. The attacker and
 grader models use the same `OPENAI_*` settings from `.env` (DeepSeek today).
 
 ```powershell

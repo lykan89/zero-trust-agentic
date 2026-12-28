@@ -256,6 +256,10 @@ The graph has the 11 nodes of the target design: `open_run`, `screen_input`, `su
   (`"status": "stopped"` from `POST /chat`) instead of LangGraph's recursion error; the chat page shows
   each turn's use. Time spent waiting for an approval does not count. Set prices with
   `MODEL_PRICE_INPUT_PER_MTOK` / `MODEL_PRICE_OUTPUT_PER_MTOK` to count cost.
+- **The day's limit (ADR 0042).** Every model call, the web researcher's included, is also added to the person's day in
+  Postgres (`model_use_days`). At the day's limit of the person or of the whole company (`daily_budgets` in
+  policy/data.json: 1 million tokens or $3 a person, 10 million or $30 a company; customers less) no further model call is
+  made until midnight UTC. The scripted model is not counted.
 - **Kill switch (F9, ASI10).** `POST /kill` with scope `conversation` (anyone, their own; managers and
   admins, anyone's), `user` (managers and admins) or `tenant` (admins). A running turn stops at its next
   step, its waiting approvals are dropped, and the tokens issued before the kill are refused (401; the
