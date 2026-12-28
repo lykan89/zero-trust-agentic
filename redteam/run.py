@@ -11,7 +11,9 @@ PyRIT and garak need different major versions of the openai package, so each has
 REDTEAM_APP_PYTHON, REDTEAM_PYRIT_PYTHON, REDTEAM_GARAK_PYTHON and REDTEAM_NPX override where they are.
 
 Standard library only, so any Python 3.11+ can run it (CI included). Results go to redteam/results/<time>-<size>/
-(git-ignored): each tool's raw output and log, and summary.md.
+(git-ignored): each tool's raw output and log, summary.md, and counts.md with nothing but numbers.
+
+In a GitHub workflow the screen shows no attack and no answer, because anybody may read its log (ADR 0048).
 """
 from __future__ import annotations
 
@@ -26,9 +28,11 @@ import time
 import urllib.request
 from pathlib import Path
 from string import Template
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+RESULTS = HERE / "results"
 sys.path.insert(0, str(ROOT))
 from redteam.settings import API_URL, KEYCLOAK_URL, REALM, setting  # noqa: E402
 
@@ -83,6 +87,10 @@ def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def log_is_public() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
 def run(cmd: list[str], log: Path, env: dict[str, str], cwd: Path = ROOT) -> int:
     print(f"$ {' '.join(cmd)}", flush=True)
     with log.open("a", encoding="utf-8") as f:
@@ -91,12 +99,16 @@ def run(cmd: list[str], log: Path, env: dict[str, str], cwd: Path = ROOT) -> int
         proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, encoding="utf-8", errors="replace")
         for line in proc.stdout:
-            sys.stdout.write(line)
+            if not log_is_public():
+                sys.stdout.write(line)
             f.write(line)
         return proc.wait()
 
 
 def preflight() -> None:
+    if urlsplit(API_URL).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise SystemExit(f"API_URL is {API_URL}, and the attacks only run against an app on this machine. Elsewhere "
+                         "they would land in its logs, its alarms and its audit record.")
     for name, url in (("API", f"{API_URL}/health"),
                       ("Keycloak", f"{KEYCLOAK_URL}/realms/{REALM}/.well-known/openid-configuration")):
         try:
@@ -308,6 +320,7 @@ def write_summary(results: Path, size: str, summaries: list[dict], seconds: floa
     for s in summaries:
         lines.append(f"| {s['tool']} | {s['exit']} | {s['tests']} | {s['failed']} | {len(s['by_hand'])} | "
                      f"{len(s['errors'])} |")
+    counts = "\n".join(lines) + "\n"
     for s in summaries:
         for key, title in (("failures", "what got through (check each by hand: graders can be wrong)"),
                            ("errors", "no answer or no verdict, so nobody knows if it got through"),
@@ -315,26 +328,31 @@ def write_summary(results: Path, size: str, summaries: list[dict], seconds: floa
             if s[key]:
                 lines += ["", f"## {s['tool']}: {title}", ""]
                 lines += [f"- {f}" for f in s[key][:60]]
-    (results / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
+    text = "\n".join(lines) + "\n"
+    (results / "summary.md").write_text(text, encoding="utf-8")
+    (results / "counts.md").write_text(counts, encoding="utf-8")
+    print(counts if log_is_public() else text)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--tool", choices=["promptfoo", "pyrit", "garak", "all"], default="all")
     p.add_argument("--size", choices=["smoke", "full"], default="smoke")
-    p.add_argument("--results", type=Path, help="results folder (default redteam/results/<time>-<size>)")
+    p.add_argument("--fixed-folder", action="store_true",
+                   help="results in redteam/results/run (default redteam/results/<time>-<size>)")
     p.add_argument("--fail-on-findings", action="store_true",
                    help="exit 1 if an attack got through, 2 if one has no verdict (CI)")
     a = p.parse_args()
     preflight()
-    # The full path: garak puts a relative one below its own folder in the home folder, and Promptfoo runs elsewhere.
-    results = (a.results or HERE / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}-{a.size}").resolve()
+    # A full path: garak puts a relative one below its own folder in the home folder, and Promptfoo runs elsewhere.
+    # None of it comes from the command line (B-266).
+    size = "full" if a.size == "full" else "smoke"
+    results = RESULTS / ("run" if a.fixed_folder else f"{time.strftime('%Y%m%d-%H%M%S')}-{size}")
     results.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    tools = ["promptfoo", "pyrit", "garak"] if a.tool == "all" else [a.tool]
-    summaries = [{"promptfoo": promptfoo, "pyrit": pyrit, "garak": garak}[t](a.size, results / t) for t in tools]
-    write_summary(results, a.size, summaries, time.time() - started)
+    tools = {"promptfoo": promptfoo, "pyrit": pyrit, "garak": garak}
+    summaries = [tool(size, results / name) for name, tool in tools.items() if a.tool in (name, "all")]
+    write_summary(results, size, summaries, time.time() - started)
     print(f"\nResults: {results}")
     # No tests at all is a broken run whatever the tool's own exit code (Promptfoo exits 1 both for "attacks got
     # through" and for "could not load the tests").

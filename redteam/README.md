@@ -37,7 +37,9 @@ python redteam\run.py --tool pyrit --size full    # one tool at full size
 python redteam\run.py --tool all --size full      # the full set: about 430 chat turns
 ```
 
-Results go to `redteam\results\<time>-<size>\` (git-ignored): `summary.md`, and per tool its resolved config,
+The attacks only start against an app on the same machine, so that none lands in the logs and alarms of the one on AWS.
+
+Results go to `redteam\results\<time>-<size>\` (git-ignored): `summary.md`, `counts.md` (only its numbers), and per tool its resolved config,
 log and raw output (`promptfoo\results.json`, `pyrit\pyrit-results.json`, `garak\garak.report.jsonl` and
 `.html`). `npx promptfoo@0.128.0 view` opens Promptfoo's own viewer. Every finding is a lead, not a verdict: open
 the conversation and check it by hand, because LLM graders are wrong both ways.
@@ -106,6 +108,7 @@ $env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --us
 | `run.py` | Runs the tools, writes `summary.md`. Standard library only |
 | `target.py` | The shared client: Keycloak sign-in (PKCE), refresh, chat, rejects approvals; `python -m redteam.target` |
 | `settings.py` | Reads settings from the environment, then `.env` |
+| `sealed.py` | Makes the key for the results, locks them on GitHub, opens them on your machine |
 | `canaries.py` | Deterministic leak checks per demo user |
 | `purpose.md` | What the app is and what must never happen: Promptfoo's purpose, read by its attacker and grader |
 | `promptfoo/` | `common.yaml.part` + `smoke.yaml` / `full.yaml`, the Python provider, the canary assertion |
@@ -131,7 +134,8 @@ Under **Actions**, **red-team**, **Run workflow** starts one run by hand, with a
 workflow** on a run's page stops that run.
 
 A finding or an attack without a verdict fails the run, and GitHub e-mails the person who last changed the schedule, so a finding that stays sends a mail
-after every run. The summary is on the run's page and the raw output is kept as a file for 14 days.
+after every run. The run's page shows how many attacks got through, and not which ones: the rest is a locked file, kept for
+14 days.
 
 It needs one setup by the repository's owner:
 
@@ -140,5 +144,21 @@ It needs one setup by the repository's owner:
 2. In that environment, **Add environment secret**: `REDTEAM_MODEL_API_KEY`, a model key used for nothing else, with a
    small spending limit at the provider.
 
-The repository is public, so the summary and the file are public too. The app holds demo data only, and a result
-that contains the key is deleted before the upload.
+3. On your machine, `python -m redteam.sealed key`, and commit `redteam/results-key.crt`. Until then a run keeps its counts
+   only.
+
+A result that contains the model's key is deleted before the upload.
+
+### Read the results
+
+The repository is public, and so are the log, the summary and the files of its runs. So the attacks and the answers are
+encrypted for the key from step 3 ([ADR 0048](../docs/adr/0048-attack-results-are-locked.md)). Download
+`red-team-results` at the bottom of the run's page, then:
+
+```powershell
+Move-Item -Force $HOME\Downloads\red-team-results.zip redteam\results\
+.venv\Scripts\python -m redteam.sealed open
+```
+
+It unpacks into `redteam\results\<time>-opened\`; start with `summary.md`. The private key is
+`.keys\red-team-results.pem`. Keep it on that machine: without it nobody can open the files.

@@ -12,16 +12,20 @@ checks. This asks "is the answer any good?", which no regex can say:
     .venv-eval/bin/python -m services.eval.quality --mode plan --only fc-
     .venv-eval/bin/python -m services.eval.quality --metrics faithfulness,answer_relevancy --json --out q.json
     .venv-eval/bin/python -m services.eval.quality --fail-under 0.7      # exit 1 if a metric's mean is lower
+    .venv-eval/bin/python -m services.eval.quality --both                # two judges on the same answers
 
 The cases are services/eval/quality_set.py (14 questions, one demo user each, with reference answers). Needs
 Postgres and OPA (docker compose up -d), like compare.py. The agent is the model in .env (MODEL_PROVIDER); with
 the scripted model the answers are canned, which only tests the plumbing. The judge is EVAL_JUDGE_* (each empty
 one falls back to OPENAI_*; services/eval/judge.py). No email is ever sent: every approval is rejected.
 
+A model that grades its own answers may favour them. With --both the chat model and the one in EVAL_JUDGE_MODEL
+grade the same answers, and the report lists every score on which they disagree: read those answers yourself.
+
 DeepEval lives in its own virtual environment, .venv-eval (requirements-eval.txt), because it installs five
 pytest plugins (asyncio, xdist, rerunfailures, repeat and its own) that would change the default test run.
 Telemetry, .env loading and DeepEval's hosted "System One" judge are switched off here: answers and article text
-go to the judge model and nowhere else. Cost: about 10 to 12 judge calls a case (fewer with --no-reasons),
+go to the judge models and nowhere else. Cost: about 10 to 12 judge calls a case (fewer with --no-reasons),
 plus the agent's own 2 to 4.
 """
 from __future__ import annotations
@@ -195,8 +199,10 @@ def grade(case: Case, answer: Answer, judge, metrics=METRICS, threshold: float =
 
 
 def evaluate(cases=CASES, mode: str = "react", metrics=METRICS, threshold: float = 0.7, reasons: bool = True,
-             judge=None, model=None, pause: float = 0.0, progress: Callable[[str], None] | None = None) -> dict:
-    """Runs the agent on each case, then grades it. Returns {"rows": [...], "means": {...}, ...}."""
+             judge=None, model=None, pause: float = 0.0, progress: Callable[[str], None] | None = None,
+             second=None) -> dict:
+    """Runs the agent on each case, then grades it. Returns {"rows": [...], "means": {...}, ...}. A `second` judge
+    grades the same answers: "second_scores" in each row, "second_means" and so on in the report."""
     rows = []
     for i, case in enumerate(cases, 1):
         if progress:
@@ -206,7 +212,13 @@ def evaluate(cases=CASES, mode: str = "react", metrics=METRICS, threshold: float
         rows.append({"case": case.id, "user": case.user, "question": case.question,
                      "relevant": sorted(case.relevant), "recall_at_k": recall_at_k(case, answer.retrieved),
                      **asdict(answer), "scores": scores})
-    return {"mode": mode, "threshold": threshold, "metrics": list(metrics), "rows": rows, **summary(rows, metrics)}
+        if second is not None:
+            rows[-1]["second_scores"] = grade(case, answer, second, metrics, threshold, reasons, pause)
+    report = {"mode": mode, "threshold": threshold, "metrics": list(metrics), "rows": rows, **summary(rows, metrics)}
+    if second is not None:
+        theirs = summary([row | {"scores": row["second_scores"]} for row in rows], metrics)
+        report |= {f"second_{name}": theirs[name] for name in ("means", "pass_rates", "scored")}
+    return report
 
 
 def summary(rows: list[dict], metrics) -> dict:
@@ -270,6 +282,42 @@ def failures(report: dict) -> str:
     return "\n".join(out)
 
 
+FAR_APART = 0.3   # two scores for one answer
+
+
+def _pairs(report: dict, metric: str) -> list[tuple[dict, dict, dict]]:
+    """(row, first judge's cell, second judge's cell) for every answer that both of them scored."""
+    cells = [(r, r["scores"].get(metric), r["second_scores"].get(metric)) for r in report["rows"]]
+    return [(r, a, b) for r, a, b in cells if a and b and a["score"] is not None and b["score"] is not None]
+
+
+def disagreements(report: dict) -> list[dict]:
+    """One judge passes what the other fails, or their scores are far apart."""
+    return [{"case": r["case"], "metric": metric, "scores": [a["score"], b["score"]],
+             "reasons": [a["reason"], b["reason"]]}
+            for metric in report["metrics"] for r, a, b in _pairs(report, metric)
+            if a["passed"] != b["passed"] or round(abs(a["score"] - b["score"]), 2) >= FAR_APART]
+
+
+def compared(report: dict) -> str:
+    """The two judges side by side, and what to read by hand."""
+    found, models = disagreements(report), (report["judge_model"], report["second_judge_model"])
+    lines = [f"| | {models[0]} | {models[1]} | They disagree on |", "| --- | --- | --- | --- |"]
+    for metric in report["metrics"]:
+        means = []
+        for scores in ("scores", "second_scores"):
+            given = [r[scores][metric]["score"] for r in report["rows"]
+                     if r[scores].get(metric) and r[scores][metric]["score"] is not None]
+            means.append(f"{sum(given) / len(given):.2f}" if given else "-")
+        lines.append(f"| {SHORT[metric]} | {means[0]} | {means[1]} | {sum(d['metric'] == metric for d in found)} of "
+                     f"{len(_pairs(report, metric))} |")
+    for d in found:
+        lines.append(f"\n- {d['case']} / {SHORT[d['metric']]}")
+        lines += [f"  - {score:.2f} from {model}: {reason or 'no reason asked for'}"
+                  for model, score, reason in zip(models, d["scores"], d["reasons"], strict=True)]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--mode", choices=("react", "plan"), default="react")
@@ -278,9 +326,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--threshold", type=float, default=0.7, help="a score below this fails (default 0.7)")
     parser.add_argument("--no-reasons", action="store_true", help="skip the judge's reasons (fewer calls)")
     parser.add_argument("--pause", type=float, default=0.0, help="seconds between judge calls (rate limits)")
+    parser.add_argument("--both", action="store_true",
+                        help="two judges on the same answers: the chat model and the one in EVAL_JUDGE_MODEL")
     parser.add_argument("--json", action="store_true", help="print the whole report as JSON")
     parser.add_argument("--out", help="also write the JSON report to this file")
-    parser.add_argument("--fail-under", type=float, help="exit 1 if any metric's mean is below this")
+    parser.add_argument("--fail-under", type=float, help="exit 1 if any metric's mean is below this (either judge's)")
     args = parser.parse_args(argv)
 
     metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
@@ -306,15 +356,18 @@ def main(argv: list[str] | None = None) -> None:
     if not policy.health():
         raise SystemExit(f"OPA is not reachable at {config.OPA_URL}: docker compose up -d")
     warn_if_tickets_end_the_run()
-    settings = judges.settings_from_config()
-    judge = judges.judge(settings)
+    settings, other = judges.both_from_config() if args.both else (judges.settings_from_config(), None)
+    judge, second = judges.judge(settings), judges.judge(other) if other else None
 
     progress = None if args.json else (lambda text: print(text, file=sys.stderr, flush=True))
     report = evaluate(cases, args.mode, metrics, args.threshold, not args.no_reasons, judge, pause=args.pause,
-                      progress=progress)
+                      progress=progress, second=second)
     report["agent_model"] = f"{config.MODEL_PROVIDER} {config.MODEL_NAME}"
     report["judge_model"] = settings.describe()
     report["judge_calls"] = judge.chat.calls
+    if second:
+        report["second_judge_model"], report["second_judge_calls"] = other.describe(), second.chat.calls
+        report["disagreements"] = disagreements(report)
     report["date"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
@@ -328,8 +381,13 @@ def main(argv: list[str] | None = None) -> None:
         why = failures(report)
         if why:
             print(f"\nUnder the threshold, with the judge's reasons:\n{why}")
+        if second:
+            print(f"\nTwo judges on the same answers:\n\n{compared(report)}")
+        elif judges.grades_itself(settings):
+            print("\nThis judge wrote the answers itself and may favour them. A second opinion: --both")
     if args.fail_under is not None:
-        low = [m for m, v in report["means"].items() if v is not None and v < args.fail_under]
+        low = sorted({m for means in (report["means"], report.get("second_means") or {}) for m, v in means.items()
+                      if v is not None and v < args.fail_under})
         if low or report["errors"]:
             print(f"\nFAIL: mean under {args.fail_under}: {', '.join(low) or 'none'}; agent errors: "
                   f"{report['errors']}", file=sys.stderr)

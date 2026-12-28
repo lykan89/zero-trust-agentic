@@ -158,8 +158,8 @@ answer written from them. `fc-refund-customer` keeps the planted kb-889 on purpo
 judge's reason is printed. Faithfulness is "n/a" when the agent retrieved nothing.
 
 Judge: `EVAL_JUDGE_*`, each empty one falling back to `OPENAI_*` (so DeepSeek grades DeepSeek by default, which may
-flatter it; set `EVAL_JUDGE_MODEL` to compare with a second judge). About 11 judge calls a case, roughly 150 to 200
-for a full run. Plumbing checked offline on 2026-12-20 against a fake OpenAI-compatible agent and judge (5 cases,
+flatter it). With `EVAL_JUDGE_MODEL` set, `--both` lets the two grade the same answers and lists where they disagree. About 11
+judge calls a case and judge, roughly 150 to 200 for a full run with one. Plumbing checked offline on 2026-12-20 against a fake OpenAI-compatible agent and judge (5 cases,
 55 judge calls, JSON mode and `OPENAI_EXTRA_BODY` sent, no DeepEval files or telemetry written).
 
 ### First run, 2026-12-20 on DeepSeek (`deepseek-chat` answers, `deepseek-chat` judges)

@@ -1,6 +1,6 @@
 # ADR 0020: DeepEval grades answer quality, with the project's own model as the judge, in its own environment
 
-Status: accepted (2026-12-20)
+Status: accepted (2026-12-20). Two judges at once: added 2026-12-26, see the end
 
 ## Context
 
@@ -64,3 +64,17 @@ tuning (docs/kb-similarity-tuning.md), which stops at "was the article found".
 
 services/eval/quality.py, services/eval/judge.py, services/eval/quality_set.py, services/config.py (EVAL_JUDGE_*),
 requirements-eval.txt, pytest.ini, .env.example; tests/test_eval_quality.py; results in docs/eval-results.md.
+
+## Two judges (added 2026-12-26)
+
+The model that writes the answers also graded them, and a model tends to like its own work. With `--both` the chat model and
+the one in `EVAL_JUDGE_MODEL` grade the same answers; the agent runs once. The report shows both means and lists each score
+where one judge passes what the other fails, or where they are 0.3 or more apart, with both reasons. We don't average them
+and don't let a third model decide: the list is short enough to read, and a person's look is worth more than a mean of two
+opinions. `--fail-under` fails when either judge is below the limit. A run with one judge that wrote the answers itself says so.
+
+- It costs a second set of judge calls. The question, the answer and the article text then go to a second provider: fine for
+  the demo data that this eval uses.
+- Key and address belong together. A key set for one provider and an address left empty, or the other way round, stops the
+  eval, because the key would go to the wrong company (B-211).
+- With stand-in judges and DeepEval itself the whole command is tested. No second real model has graded anything yet.

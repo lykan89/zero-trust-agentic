@@ -1,5 +1,6 @@
 """The judge model for DeepEval (services/eval/quality.py): any OpenAI-compatible chat API, from the EVAL_JUDGE_*
-settings, each falling back to OPENAI_* (so by default the DeepSeek model in .env grades the answers).
+settings, each falling back to OPENAI_* (so by default the DeepSeek model in .env grades the answers). Key and address
+belong together: a key for one provider is never sent to another.
 
 DeepEval's own model classes each speak to one vendor and read their own settings; this wrapper keeps the project's
 rule that code is provider-agnostic (no vendor names in settings) and sends OPENAI_EXTRA_BODY the same way the
@@ -17,6 +18,7 @@ from typing import Any
 
 from services import config
 
+OPENAI_URL = "https://api.openai.com/v1"   # what the openai client uses without an address
 JSON_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 
 
@@ -35,8 +37,22 @@ class JudgeSettings:
         return f"{self.model} at {where}"
 
 
+def _check_provider() -> None:
+    """Half a second provider would send one of the two keys to the wrong company."""
+    chat, judge = config.OPENAI_BASE_URL or OPENAI_URL, config.EVAL_JUDGE_BASE_URL
+    if judge and judge.rstrip("/") != chat.rstrip("/") and not config.EVAL_JUDGE_API_KEY:
+        raise SystemExit(f"OPENAI_API_KEY would be sent to {judge}, another provider than the chat model's. Set "
+                         "EVAL_JUDGE_API_KEY as well")
+    if (not judge and config.EVAL_JUDGE_API_KEY not in ("", config.OPENAI_API_KEY)
+            and chat.rstrip("/") != OPENAI_URL):
+        raise SystemExit(f"EVAL_JUDGE_API_KEY would be sent to {chat}, the chat model's provider. Set "
+                         f"EVAL_JUDGE_BASE_URL as well: {OPENAI_URL} for OpenAI, or the same address if the key is "
+                         "from there")
+
+
 def settings_from_config() -> JudgeSettings:
     """EVAL_JUDGE_* with OPENAI_* as the fallback for each one. Raises SystemExit naming what is missing."""
+    _check_provider()
     model = config.EVAL_JUDGE_MODEL or config.OPENAI_MODEL
     key = config.EVAL_JUDGE_API_KEY or config.OPENAI_API_KEY
     missing = [name for name, value in (("EVAL_JUDGE_MODEL (or OPENAI_MODEL)", model),
@@ -48,6 +64,26 @@ def settings_from_config() -> JudgeSettings:
     return JudgeSettings(model=model, api_key=key, base_url=config.EVAL_JUDGE_BASE_URL or config.OPENAI_BASE_URL,
                          temperature=float(temperature) if temperature else None,
                          extra_body=json.loads(extra) if extra else {})
+
+
+def both_from_config() -> tuple[JudgeSettings, JudgeSettings]:
+    """(the chat model, the other judge). The other one is EVAL_JUDGE_*, and it has to be another model."""
+    if config.EVAL_JUDGE_MODEL in ("", config.OPENAI_MODEL):
+        raise SystemExit("Two judges have to be two models: set EVAL_JUDGE_MODEL in .env to another model than "
+                         "OPENAI_MODEL (with EVAL_JUDGE_API_KEY and EVAL_JUDGE_BASE_URL if another provider has it)")
+    other = settings_from_config()
+    extra = config.OPENAI_EXTRA_BODY
+    own = JudgeSettings(model=config.OPENAI_MODEL, api_key=config.OPENAI_API_KEY, base_url=config.OPENAI_BASE_URL,
+                        temperature=0.0 if config.OPENAI_TEMPERATURE.strip() else None,
+                        extra_body=json.loads(extra) if extra else {})
+    if not (own.model and own.api_key):
+        raise SystemExit("The first judge is the chat model: set OPENAI_MODEL and OPENAI_API_KEY in .env")
+    return own, other
+
+
+def grades_itself(s: JudgeSettings) -> bool:
+    """The judge wrote the answers itself, and a model tends to like its own."""
+    return config.MODEL_PROVIDER == "openai" and s.model == config.OPENAI_MODEL
 
 
 def request_body(s: JudgeSettings, prompt: str, json_mode: bool) -> dict[str, Any]:

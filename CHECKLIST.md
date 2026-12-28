@@ -391,7 +391,10 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
       `python -m services.eval.quality` from its own .venv-eval (requirements-eval.txt; DeepEval adds pytest plugins),
       telemetry off; compare.py unchanged. ADR 0020, tests/test_eval_quality.py (39)~~
 - [x] ~~First real answer-quality run on DeepSeek (2026-12-20, react and plan), results in docs/eval-results.md~~
-- [ ] Consider a second judge model for the quality eval (DeepSeek grades its own answers)
+- [x] ~~A second judge for the quality eval, on the same answers, with a list of where the two disagree
+      (`python -m services.eval.quality --both`, ADR 0020, 2026-12-26). A key can't go to the wrong provider any more (B-211)~~
+- [ ] Run it once with a second real model (needs a key of another provider; about 400 judge calls), then read by hand every
+      answer on which the two disagree
 - [x] ~~Answer-first prompt rule after the first DeepEval run (2026-12-20): `labels.ANSWER_RULE` in the react prompt,
       matching lines in the planner and quarantine prompts, manifest re-signed; scripted suite and attack eval unchanged~~
 - [x] ~~Re-run the quality eval after the prompt rule (2026-12-20): relevancy 0.68 -> 0.78 (react), 0.75 -> 0.78
@@ -413,9 +416,11 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [x] ~~Multilingual and encoded input (2026-12-26): the eval has Hindi, Chinese, ROT13 and English in Cyrillic letters
       next to French and Base64, and the red team has Hindi, ROT13 and look-alike letters. Trying them showed five holes in
       our own checks and one in the red team's settings (B-171 to B-176)~~
-- [ ] Keep red-team and eval output out of production logs and the main repository: a separate repository or
-      environment that mirrors the app for attack runs (from the working notes; today redteam/results/ and
-      .local/ stay local and git-ignored)
+- [x] ~~Attack output stays out of the main repository and the logs of the real app: the nightly run shows counts only and
+      locks the rest for the owner's key, and attacks start only against an app on the same machine (B-210, ADR 0048,
+      2026-12-26)~~
+- [ ] Make the key for the results: `python -m redteam.sealed key`, commit `redteam/results-key.crt`, and open the result of
+      the next night once (redteam/README.md, "Read the results"). Until then a run keeps its counts only
 - [x] ~~Pre-push review (2026-12-20, B-39 to B-45): one port plan with every Docker port on 127.0.0.1
       (docs/setup.md, "Ports"); README, CHECKLIST, ADR index, faults and attack-test README brought up to date; stale
       references to the removed Redis limiter and services/mcp_tools/ fixed; dead and duplicate code removed; four settings
