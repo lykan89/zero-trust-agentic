@@ -79,6 +79,7 @@ spec:
 {{- $fqdn := dict
   "api"             (list (printf "ssm.%s.amazonaws.com" .Values.region) (printf "bedrock-runtime.%s.amazonaws.com" .Values.region) (printf "sts.%s.amazonaws.com" .Values.region))
   "mcp-code-runner" (list (printf "lambda.%s.amazonaws.com" .Values.region))
+  "vault"           (list (printf "kms.%s.amazonaws.com" .Values.region))
   "portkey"         (list (regexReplaceAll "^https?://([^/:]+).*$" .Values.model.baseUrl "${1}") (printf "bedrock-runtime.%s.amazonaws.com" .Values.region))
 }}
 {{- if $web }}
@@ -144,3 +145,17 @@ spec:
         - ports:
             - {port: "443", protocol: TCP}
 {{- end }}
+---
+# Vault asks the Kubernetes API whose token a pod shows it (ADR 0045). No other pod of ours may talk to that API.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vault-asks-kubernetes
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: vault}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}

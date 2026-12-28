@@ -27,7 +27,7 @@ parent's, never the arguments. It fails closed: a call whose decision cannot be 
 never reaches a tool. The MCP server checks the token again (defence in depth).
 
 Run on its own (the cloud), it verifies tool tokens with the public key alone (JWT_PUBLIC_KEY_PATH: it cannot sign
-one) and uses its own Vault identity (VAULT_IDENTITY=gateway, AppRole zta-gateway) to read the kill switches and
+one) and uses its own Vault identity (VAULT_IDENTITY=gateway) to read the kill switches and
 append audit rows, only for the person of the request (Postgres wants the note in the token's claim gateway_proof,
 seed/023), and to use up an approval whose id it was given (seed/024). Nothing else.
 

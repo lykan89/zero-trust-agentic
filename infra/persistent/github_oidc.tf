@@ -43,7 +43,7 @@ data "aws_iam_policy_document" "github_trust" {
 # --- zta-github-plan: `terraform plan` on pull requests. Read-only, plus the lock file in the state bucket. ---
 # Any workflow on a pull request from this repository's own branches can take this role, so it must not reach a secret.
 # AWS's ReadOnlyAccess allows s3:Get* and ssm:Get*; the deny below wins over it. The session stack's state holds the
-# Vault root token, the token signing key and every password, so its plan runs on the PC only, never in CI.
+# token signing key and nearly every password, so its plan runs on the PC only, never in CI.
 resource "aws_iam_role" "github_plan" {
   name                 = "zta-github-plan"
   assume_role_policy   = data.aws_iam_policy_document.github_trust["pull_request"].json

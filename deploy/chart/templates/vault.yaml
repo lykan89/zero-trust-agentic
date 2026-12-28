@@ -1,7 +1,61 @@
-# Vault: dynamic Postgres logins per identity (vault/init.sh, the same script as docker-compose). It runs in dev
-# mode (in memory, unsealed) because the whole session stack is rebuilt every session anyway; unlike local dev,
-# the root token is random and only the init job sees it. A persistent, KMS-unsealed Vault is the next step
-# (the key exists: alias/zta-vault-unseal).
+# Vault: dynamic Postgres logins per identity (vault/init.sh, the same script as docker-compose; ADR 0045). A real server,
+# not the test mode of the PC: its data lives on an encrypted disk, and it opens itself with a KMS key that only this pod
+# may use, so a restart loses nothing and needs nobody. No root token exists after the first start, and pods log in as
+# themselves: Vault asks Kubernetes whether the token they show is real and whose it is.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zta-vault
+automountServiceAccountToken: false
+---
+# The one right Vault has in Kubernetes: to ask "whose token is this?". (The built-in role for it, system:auth-delegator,
+# also answers "what may this person do?".)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: zta-vault-token-review
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: zta-vault-token-review
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: zta-vault-token-review
+subjects:
+  - {kind: ServiceAccount, name: zta-vault, namespace: {{ .Release.Namespace }}}
+---
+# Plain HTTP between pods: WireGuard encrypts it (ADR 0043). No mlock: a container without rights cannot, and the nodes have
+# no swap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault
+data:
+  vault.hcl: |
+    ui            = false
+    disable_mlock = true
+    api_addr      = "http://vault:8200"
+    cluster_addr  = "http://127.0.0.1:8201"
+    listener "tcp" {
+      address         = "0.0.0.0:8200"
+      cluster_address = "127.0.0.1:8201"
+      tls_disable     = true
+    }
+    storage "raft" {
+      path    = "/vault/data"
+      node_id = "vault-0"
+    }
+    seal "awskms" {
+      region     = "{{ .Values.region }}"
+      kms_key_id = "{{ .Values.vault.unsealKey }}"
+    }
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -13,45 +67,77 @@ spec:
     - {name: http, port: 8200}
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: vault
   labels: {{- include "zta.labels" "vault" | nindent 4 }}
 spec:
+  serviceName: vault
   replicas: 1
+  # The disk goes with the StatefulSet, like Postgres': a Vault and the database it makes logins for belong together.
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Delete
   selector:
     matchLabels: {{- include "zta.labels" "vault" | nindent 6 }}
   template:
     metadata:
       labels: {{- include "zta.labels" "vault" | nindent 8 }}
+      annotations:   # Vault reads its settings only when it starts
+        checksum/settings: {{ printf "%s %s" .Values.region .Values.vault.unsealKey | sha256sum }}
     spec:
+      serviceAccountName: zta-vault
       {{- include "zta.podSecurity" . | nindent 6 }}
         runAsUser: 100
         runAsGroup: 1000
+        fsGroup: 1000
       containers:
         - name: vault
           image: {{ .Values.images.vault }}
-          args: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200", "-dev-no-store-token"]
+          args: ["server", "-config=/vault-settings/vault.hcl"]
           {{- include "zta.containerSecurity" . | nindent 10 }}
           env:
             - {name: SKIP_SETCAP, value: "true"}
-            - {name: VAULT_DISABLE_MLOCK, value: "true"}
-            - name: VAULT_DEV_ROOT_TOKEN_ID
-              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-root-token}}
           ports:
             - containerPort: 8200
-          readinessProbe:
-            httpGet: {path: /v1/sys/health, port: 8200}
+          readinessProbe:   # a new Vault is ready too: vault-init has to reach it. A locked one is not.
+            httpGet: {path: "/v1/sys/health?uninitcode=200", port: 8200}
             periodSeconds: 5
           resources:
-            requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 32Mi}
-            limits: {memory: 256Mi, ephemeral-storage: 512Mi}
+            requests: {cpu: 50m, memory: 256Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 512Mi, ephemeral-storage: 512Mi}
           volumeMounts:
+            - {name: data, mountPath: /vault/data}
+            - {name: settings, mountPath: /vault-settings, readOnly: true}
+            - {name: kubernetes, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
             - {name: home, mountPath: /home/vault}
             - {name: tmp, mountPath: /tmp}
       volumes:
+        - name: settings
+          configMap: {name: vault}
+        # Its own token for the Kubernetes API and the certificate to know that API by, where Vault looks for them.
+        - name: kubernetes
+          projected:
+            sources:
+              - serviceAccountToken: {expirationSeconds: 3600, path: token}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
         - {name: home, emptyDir: {}}
         - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: gp3-encrypted
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zta-vault-init
+automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -60,7 +146,7 @@ metadata:
 data:
   init.sh: {{ .Values.files.vaultInit | quote }}
 ---
-# Re-run on every upgrade (a dev Vault forgets everything when it restarts); the script is idempotent.
+# Sets a new Vault up, and re-runs on every upgrade; the script is idempotent.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -73,6 +159,7 @@ spec:
     metadata:
       labels: {{- include "zta.labels" "vault-init" | nindent 8 }}
     spec:
+      serviceAccountName: zta-vault-init
       restartPolicy: OnFailure
       {{- include "zta.podSecurity" . | nindent 6 }}
         runAsUser: 100
@@ -87,23 +174,19 @@ spec:
             - {name: PG_HOST, value: postgres}
             - {name: SMTP_HOST_FOR_APP, value: mailpit}
             - {name: HOME, value: /tmp}
-            - name: VAULT_TOKEN
-              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-root-token}}
+            - {name: POD_NAMESPACE, value: {{ .Release.Namespace }}}   # which pods may log in; also: "this is AWS"
             - name: PG_VAULT_PASSWORD
               valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-db-password}}
-            - name: API_TOKEN_ID
-              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-api-token}}
-            {{- range $name := list "kb-search" "tickets" "email" "ingest" "sandbox" "gateway" "migrate" "web" "researcher" "tokens" "approval-page" }}
-            - name: SECRET_ID_{{ $name | upper | replace "-" "_" }}
-              valueFrom: {secretKeyRef: {name: zta-secrets, key: vault-secret-id-{{ $name }}}}
-            {{- end }}
+            {{- include "zta.vaultLoginEnv" . | nindent 12 }}
           resources:
             requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 32Mi}
             limits: {memory: 256Mi, ephemeral-storage: 256Mi}
           volumeMounts:
+            {{- include "zta.vaultLoginMount" . | nindent 12 }}
             - {name: script, mountPath: /vault-init, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
+        {{- include "zta.vaultLoginVolume" . | nindent 8 }}
         - name: script
           configMap: {name: vault-init}
         - {name: tmp, emptyDir: {}}

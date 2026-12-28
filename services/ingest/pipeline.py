@@ -18,7 +18,7 @@
          ingest_quarantine for a manager to review instead of the knowledge base. Chunks that a detector could
          not check are counted like the removals.
       8. the rest are embedded and written as rows of kb_articles, with doc_id, trust_tier and source_sha256,
-         by the ingest writer login (zta_ingest: insert and delete chunks only; with Vault its own AppRole and
+         by the ingest writer login (zta_ingest: insert and delete chunks only; with Vault its own identity and
          a one-hour login). Postgres refuses a row for any tenant but the one the token service signed for (seed/023).
       9. one audit row, document.ingested, with the file's SHA-256 and the counts (never the text).
 

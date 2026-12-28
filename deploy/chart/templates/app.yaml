@@ -1,8 +1,9 @@
 # The app: all from the one signed image, one pod per component (services/) and never two in one pod: they would share
 # network rules, AWS identity and /tmp (B-167, ADR 0040).
 # Keys: only the token service mounts the token-signing private key ("jwt", ADR 0037); every other pod mounts the public
-# key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token. Each container gets only its own Vault secret id.
-# The API's Vault token cannot read the owner login: migrations run in their own Job (migrate.yaml).
+# key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token.
+# "vault": may log in to Vault, as the identities that vault/init.sh gives this pod's service account (ADR 0045). The API's
+# cannot read the owner login: migrations run in their own Job (migrate.yaml).
 # The token service never calls API_URL: the agents' client ids start with it, so it is the same text as the API's.
 # approval-page (ADR 0038) has a listener of its own at the load balancer and no key at all: the API can't reach it, and
 # it can't reach the API.
@@ -17,10 +18,10 @@
         "mem" "512Mi" "lim" "1Gi" "cpu" "50m" "jwtPublic" true "modelKey" true
         "env" (dict "API_URL" "http://localhost:8500" "TOOL_GATEWAY_URL" "http://gateway:8510/mcp"
                     "TOKEN_SERVICE_URL" "http://token-service:8516" "VAULT_IDENTITY" "researcher")
-        "secretEnv" (dict "VAULT_SECRET_ID_RESEARCHER" "vault-secret-id-researcher") }}
+        "vault" true "secretEnv" (dict) }}
 {{- $web := dict "name" "mcp-web" "port" 8515 "sa" "zta-mcp-web" "cmd" "uvicorn services.mcp_servers.web_search:app --host 0.0.0.0 --port 8515"
         "mem" "384Mi" "lim" "768Mi" "cpu" "100m" "jwtPublic" true "webKey" true "env" (dict "WEB_RESEARCH" "on")
-        "secretEnv" (dict "VAULT_SECRET_ID_WEB" "vault-secret-id-web") }}
+        "vault" true "secretEnv" (dict) }}
 {{- $comps := list
   (dict "name" "api" "port" 8500 "sa" "zta-api" "cmd" "uvicorn services.api.main:app --host 0.0.0.0 --port 8500"
         "mem" "2304Mi" "lim" "4Gi" "cpu" "300m" "jwtPublic" true "modelKey" true "uploads" true "guardrail" true
@@ -29,8 +30,7 @@
                     "A2A_WEB_RESEARCHER_URL" "http://researcher:8520/a2a" "WEB_RESEARCH" (ternary "on" "off" $webOn)
                     "UPLOAD_DIR" "/data/uploads" "INJECTION_MODEL" "on"
                     "CHECKPOINTER" "postgres" "AGENT_MODE" "react")
-        "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
-                          "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))
+        "vault" true "secretEnv" (dict "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))
   (dict "name" "ui" "port" 8501 "sa" "zta-ui"
         "cmd" "streamlit run services/ui/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false --server.sslCertFile /var/run/zta/tls/tls.crt --server.sslKeyFile /var/run/zta/tls/tls.key"
         "mem" "256Mi" "lim" "768Mi" "cpu" "100m" "tls" true
@@ -40,34 +40,33 @@
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwt" true
         "env" (dict "API_URL" "http://localhost:8500" "JWT_PRIVATE_KEY_PATH" "/var/run/zta/jwt/private.pem"
                     "VAULT_IDENTITY" "tokens")
-        "secretEnv" (dict "VAULT_SECRET_ID_TOKENS" "vault-secret-id-tokens"))
+        "vault" true "secretEnv" (dict))
   (dict "name" "approval-page" "port" 8517 "sa" "zta-approval-page"
         "cmd" "uvicorn services.approval_page.main:app --host 0.0.0.0 --port 8517 --no-access-log --ssl-certfile /var/run/zta/tls/tls.crt --ssl-keyfile /var/run/zta/tls/tls.key"
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "tls" true "env" (dict "VAULT_IDENTITY" "approval-page")
-        "secretEnv" (dict "VAULT_SECRET_ID_APPROVAL_PAGE" "vault-secret-id-approval-page"
-                          "APPROVAL_CLIENT_SECRET" "approval-client-secret"))
+        "vault" true "secretEnv" (dict "APPROVAL_CLIENT_SECRET" "approval-client-secret"))
   (dict "name" "gateway" "port" 8510 "sa" "zta-gateway" "cmd" "uvicorn services.gateway.main:app --host 0.0.0.0 --port 8510"
         "mem" "256Mi" "lim" "512Mi" "cpu" "100m" "jwtPublic" true
         "env" (dict "MCP_KB_SEARCH_URL" "http://mcp-kb-search:8511/mcp" "MCP_TICKETS_URL" "http://mcp-tickets:8512/mcp"
                     "MCP_EMAIL_URL" "http://mcp-email:8513/mcp" "MCP_CODE_RUNNER_URL" "http://mcp-code-runner:8514/mcp"
                     "MCP_WEB_URL" "http://mcp-web:8515/mcp"
                     "VAULT_IDENTITY" "gateway")
-        "secretEnv" (dict "VAULT_SECRET_ID_GATEWAY" "vault-secret-id-gateway"))
+        "vault" true "secretEnv" (dict))
   (dict "name" "mcp-kb-search" "port" 8511 "sa" "zta-mcp-kb-search" "cmd" "uvicorn services.mcp_servers.kb_search:app --host 0.0.0.0 --port 8511"
         "mem" "768Mi" "lim" "1536Mi" "cpu" "100m" "jwtPublic" true "env" (dict)
-        "secretEnv" (dict "VAULT_SECRET_ID_KB_SEARCH" "vault-secret-id-kb-search"))
+        "vault" true "secretEnv" (dict))
   (dict "name" "mcp-tickets" "port" 8512 "sa" "zta-mcp-tickets" "cmd" "uvicorn services.mcp_servers.tickets:app --host 0.0.0.0 --port 8512"
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "env" (dict)
-        "secretEnv" (dict "VAULT_SECRET_ID_TICKETS" "vault-secret-id-tickets"))
+        "vault" true "secretEnv" (dict))
   (dict "name" "mcp-email" "port" 8513 "sa" "zta-mcp-email" "cmd" "uvicorn services.mcp_servers.email_sender:app --host 0.0.0.0 --port 8513"
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "mailCa" true
         "env" (dict "SMTP_HOST" "mailpit" "SMTP_CA_FILE" "/var/run/zta/mail/tls.crt")
-        "secretEnv" (dict "VAULT_SECRET_ID_EMAIL" "vault-secret-id-email"))
+        "vault" true "secretEnv" (dict))
   (dict "name" "mcp-code-runner" "port" 8514 "sa" "zta-mcp-code-runner" "cmd" "uvicorn services.mcp_servers.code_runner:app --host 0.0.0.0 --port 8514"
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "aws" true
         "env" (dict "SANDBOX_BACKEND" "lambda" "SANDBOX_LAMBDA_FUNCTION" .Values.sandbox.lambdaFunction
                     "SANDBOX_LAMBDA_ISOLATION" .Values.sandbox.isolation)
-        "secretEnv" (dict "VAULT_SECRET_ID_SANDBOX" "vault-secret-id-sandbox"))
+        "vault" true "secretEnv" (dict))
 }}
 {{- if $webOn }}{{ $comps = concat $comps (list $web $researcher) }}{{ end }}
 {{- $modelEnv := dict "MODEL_PROVIDER" .Values.model.provider "OPENAI_BASE_URL" .Values.model.baseUrl "OPENAI_MODEL" .Values.model.name
@@ -153,6 +152,9 @@ spec:
             {{- if $c.jwtPublic }}
             - {name: JWT_PUBLIC_KEY_PATH, value: /var/run/zta/jwt/public.pem}
             {{- end }}
+            {{- if $c.vault }}
+            {{- include "zta.vaultLoginEnv" $ | nindent 12 }}
+            {{- end }}
             {{- if $c.modelKey }}
             {{- range $n, $v := $modelEnv }}
             - {name: {{ $n }}, value: {{ $v | quote }}}
@@ -186,6 +188,9 @@ spec:
             limits: {memory: {{ $c.lim }}, ephemeral-storage: {{ if $c.uploads }}2Gi{{ else }}512Mi{{ end }}}   # logs and /tmp
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            {{- if $c.vault }}
+            {{- include "zta.vaultLoginMount" $ | nindent 12 }}
+            {{- end }}
             {{- if $c.jwt }}
             - {name: jwt, mountPath: /var/run/zta/jwt, readOnly: true}
             {{- else if $c.jwtPublic }}
@@ -205,6 +210,9 @@ spec:
             {{- end }}
       volumes:
         - {name: tmp, emptyDir: {}}
+        {{- if $c.vault }}
+        {{- include "zta.vaultLoginVolume" $ | nindent 8 }}
+        {{- end }}
         {{- if $c.jwt }}
         - name: jwt
           secret: {secretName: zta-jwt, defaultMode: 0440}

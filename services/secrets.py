@@ -4,15 +4,15 @@ Without Vault (VAULT_ADDR empty): the static settings from .env, as before. DATA
 "app", migrations and the indexer), APP_DATABASE_URL (the runtime role zta_app, a fixed password) and
 SMTP_HOST/SMTP_PORT. That is fault F10: one shared password per role, valid forever, in a file.
 
-With Vault (VAULT_ADDR and VAULT_TOKEN set; `docker compose up -d` starts a dev Vault and vault-init
-configures it, see vault/init.sh):
+With Vault (VAULT_ADDR set; `docker compose up -d` starts a dev Vault and vault-init configures it, see
+vault/init.sh; on AWS the chart does both, docs/adr/0045):
 - Runtime queries use DYNAMIC Postgres credentials from Vault's database secrets engine
   (database/creds/zta-runtime): a new login role per API process, a member of zta_app (so the same grants
   and row-level security apply), valid for one hour (VALID UNTIL), dropped by Vault when its lease ends.
   The static zta_app password is not used, and zta_app itself cannot log in (NOLOGIN) once Vault is set up.
 - Migrations and the indexer use dynamic credentials too (database/creds/zta-migrate, 15 minutes), a
   member of the owner role "app"; services/db.py runs SET ROLE app so that what they create stays owned
-  by "app", not by a login that will be dropped. Only the migrate identity (AppRole zta-migrate, used by
+  by "app", not by a login that will be dropped. Only the migrate identity (used by
   `python -m services.migrate`, a Kubernetes Job in the cloud) may read that path: the API's own Vault
   token cannot, so a compromised API cannot become the database owner and switch off row-level security
   or the audit trigger.
@@ -20,54 +20,54 @@ configures it, see vault/init.sh):
 - The API holds a Vault token with the zta-api policy only (its runtime login and the audit key, nothing else).
 
 Leases are cached per process and replaced when a third of their time is left; new database connections
-pick up the new login, and pooled connections are retired before their login expires.
+pick up the new login, and pooled connections are retired before their login expires. Vault drops a login when the
+Vault token that asked for it runs out, so each one is asked for with a new token (B-199).
 
-Still static in dev on purpose, and written down here so it is not forgotten: Vault's own token in .env
-(the "secret zero"; in the cloud the API authenticates to Vault with its workload identity instead), the
-dev Vault's root token, and the password of "zta_vault", with which Vault itself logs in to create logins (no
-superuser, owns nothing: postgres/roles.sql; in production Vault rotates it with database/rotate-root/zta, after
-which no person knows it; a dev Vault keeps everything in memory and would lose it on restart, so vault/init.sh
-does not rotate it).
+One Vault identity per tool server (the plan's "Vault database roles per tool"), each with a policy of its own:
 
-One Vault identity per tool server (the plan's "Vault database roles per tool"):
-
-    identity    how it logs in to Vault                      what its Vault policy may read
-    api         VAULT_TOKEN (zta-api-dev-token)              database/creds/zta-runtime, the audit key (HMAC only)
-    gateway     AppRole zta-gateway                          database/creds/zta-gateway (member of zta_gateway:
-                                                             read kill switches, append audit rows), the audit key
-    migrate     AppRole zta-migrate                          database/creds/zta-migrate (member of the owner "app")
-    kb-search   AppRole zta-kb-search                        database/creds/zta-kb-search (member of zta_kb_reader)
-    tickets     AppRole zta-tickets                          database/creds/zta-tickets (member of zta_ticket_reader)
-    email       AppRole zta-email                            secret/data/zta/smtp, database/creds/zta-email (member
-                                                             of zta_approval_consumer: spend an approval, nothing else)
-    ingest      AppRole zta-ingest                           database/creds/zta-ingest (member of zta_ingest)
-    sandbox     AppRole zta-sandbox                          nothing (the code runner needs no secret; iteration 7)
-    web         AppRole zta-web                              secret/data/zta/firecrawl, database/creds/zta-web (member of
-                                                             zta_web_search: count one search, nothing else)
-    researcher  AppRole zta-researcher                       database/creds/zta-researcher (member of zta_researcher:
-                                                             read kill switches, append audit rows), the audit key
-    tokens      AppRole zta-tokens                           database/creds/zta-tokens (member of zta_tokens: read
-                                                             accounts, sign-ins and kill switches, add approvals,
-                                                             make the signed notes)
-    approval-   AppRole zta-approval-page                    database/creds/zta-approval-page (member of
-    page                                                     zta_approval_page: passkeys, the emails that wait for a
-                                                             signature and the signatures)
+    identity       what its Vault policy may read
+    api            database/creds/zta-runtime, the audit key (HMAC only)
+    gateway        database/creds/zta-gateway (member of zta_gateway: read kill switches, append audit rows), the audit
+                   key
+    migrate        database/creds/zta-migrate (member of the owner "app")
+    kb-search      database/creds/zta-kb-search (member of zta_kb_reader)
+    tickets        database/creds/zta-tickets (member of zta_ticket_reader)
+    email          secret/data/zta/smtp, database/creds/zta-email (member of zta_approval_consumer: spend an approval,
+                   nothing else)
+    ingest         database/creds/zta-ingest (member of zta_ingest)
+    sandbox        nothing (the code runner needs no secret; iteration 7)
+    web            secret/data/zta/firecrawl, database/creds/zta-web (member of zta_web_search: count one search,
+                   nothing else)
+    researcher     database/creds/zta-researcher (member of zta_researcher: read kill switches, append audit rows), the
+                   audit key
+    tokens         database/creds/zta-tokens (member of zta_tokens: read accounts, sign-ins and kill switches, add
+                   approvals, make the signed notes)
+    approval-page  database/creds/zta-approval-page (member of zta_approval_page: passkeys, the emails that wait for a
+                   signature and the signatures)
 
 Every database login here but the API's, the token service's, the approval page's (which signs people in itself), the
 email server's and the migration's works only for the person in the token service's signed note, which comes with the
 request (seed/020, 023, 025, 026).
 
-Each AppRole login returns a token for that identity only (one hour, renewed by logging in again). The
-AppRole secret ids are each identity's "secret zero" (VAULT_SECRET_ID_<IDENTITY>). In dev they are fixed values
-from vault/init.sh, all in one .env that every local process reads anyway. In the cloud each one is its own random
-value (Terraform), and each pod is given only its own: knowing one tells nothing about another. A kb-search login
-cannot read a ticket (Postgres says permission denied) and its Vault token cannot read the SMTP secret (403).
+How an identity logs in, which gives a Vault token for that identity only (one hour; then it logs in again):
+
+- On AWS with the token that Kubernetes makes for its pod (VAULT_POD_TOKEN_FILE): ten minutes long, for Vault only, and
+  Vault asks Kubernetes whose it is. There is no secret to keep, copy or lose (docs/adr/0045).
+- On the PC with fixed values from vault/init.sh, all in one .env that every local process reads anyway: the API with
+  VAULT_TOKEN, the others with their AppRole's secret id (VAULT_SECRET_ID_<IDENTITY>). The dev Vault's root token and
+  the password of "zta_vault", with which Vault itself logs in to make logins (no superuser, owns nothing:
+  postgres/roles.sql), are fixed there too: a dev Vault keeps everything in memory and would lose a changed one. On AWS
+  the root token is revoked at the first start and Vault changes that password, so nobody else knows it.
+
+A kb-search login cannot read a ticket (Postgres says permission denied) and its Vault token cannot read the SMTP secret
+(403).
 """
 from __future__ import annotations
 
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 import logfire
@@ -107,8 +107,7 @@ DB_ROLES = {"api": None, "kb-search": "zta-kb-search", "tickets": "zta-tickets",
             "ingest": "zta-ingest", "sandbox": None, "gateway": "zta-gateway", "migrate": "zta-migrate",
             "web": "zta-web", "researcher": "zta-researcher", "tokens": "zta-tokens",
             "approval-page": "zta-approval-page"}
-APPROLE_IDENTITIES = ("kb-search", "tickets", "email", "ingest", "sandbox", "gateway", "migrate", "web", "researcher",
-                      "tokens", "approval-page")
+IDENTITIES = tuple(DB_ROLES)
 # The logins that have a password of their own without Vault. The others are then the runtime login (fault F10). For the
 # second kind nobody chooses one: made_password() makes it up, and services/db.py gives it to the role.
 STATIC_URLS = {"ingest": "INGEST_DATABASE_URL"}
@@ -119,34 +118,54 @@ def _secret_id(identity: str) -> str:
     return config.env(f"VAULT_SECRET_ID_{identity.upper().replace('-', '_')}")
 
 
-def _token(identity: str) -> str:
-    """The Vault token of one identity: the API's configured token, or a fresh AppRole login."""
-    if identity == "api":
-        return config.VAULT_TOKEN
-    if identity not in APPROLE_IDENTITIES:
-        raise SecretsUnavailable(f"Unknown Vault identity {identity!r}")
-    with _lock:
-        cached = _tokens.get(identity)
-        if cached is not None and cached.fresh():
-            return cached.value["token"]
+def _proof(identity: str) -> tuple[str, dict]:
+    """What one identity shows Vault to log in: (login method, body)."""
+    if config.VAULT_POD_TOKEN_FILE:
+        try:   # read again at every login: Kubernetes puts a new token there every few minutes
+            pod_token = Path(config.VAULT_POD_TOKEN_FILE).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise SecretsUnavailable(f"No pod token for Vault ({type(exc).__name__})") from exc
+        return "kubernetes", {"role": f"zta-{identity}", "jwt": pod_token}
     secret_id = _secret_id(identity)
     if not secret_id:
         raise SecretsUnavailable(f"No AppRole secret id for {identity} (VAULT_SECRET_ID_"
                                  f"{identity.upper().replace('-', '_')} in .env)")
+    return "approle", {"role_id": f"zta-{identity}", "secret_id": secret_id}
+
+
+def _login(identity: str) -> _Lease:
+    """A new Vault token for one identity."""
+    if identity not in IDENTITIES:
+        raise SecretsUnavailable(f"Unknown Vault identity {identity!r}")
+    method, proof = _proof(identity)
+    asked = time.monotonic()
     try:
-        r = httpx.post(f"{config.VAULT_ADDR.rstrip('/')}/v1/auth/approle/login",
-                       json={"role_id": f"zta-{identity}", "secret_id": secret_id}, timeout=5, trust_env=False)
+        r = httpx.post(f"{config.VAULT_ADDR.rstrip('/')}/v1/auth/{method}/login", json=proof, timeout=5,
+                       trust_env=False)
     except httpx.HTTPError as exc:
         raise SecretsUnavailable(f"Vault is unreachable at {config.VAULT_ADDR} ({type(exc).__name__})") from exc
     if r.status_code != 200:
         raise SecretsUnavailable(f"Vault refused the {identity} login: HTTP {r.status_code}")
     auth = r.json()["auth"]
-    lease = _Lease({"token": auth["client_token"]}, "", float(auth.get("lease_duration") or 3600), time.monotonic())
+    lease = _Lease({"token": auth["client_token"]}, "", float(auth.get("lease_duration") or 3600), asked)
     with _lock:
         _tokens[identity] = lease
-    logfire.info("vault: {identity} logged in (AppRole), token for {ttl} s", identity=identity, ttl=lease.ttl,
-                 policies=auth.get("policies"))
-    return lease.value["token"]
+    logfire.info("vault: {identity} logged in ({method}), token for {ttl} s", identity=identity, method=method,
+                 ttl=lease.ttl, policies=auth.get("policies"))
+    return lease
+
+
+def _fixed_token(identity: str) -> bool:
+    return identity == "api" and not config.VAULT_POD_TOKEN_FILE
+
+
+def _token(identity: str) -> str:
+    """The Vault token of one identity: on the PC the API's fixed one, else that of its last login while it is fresh."""
+    if _fixed_token(identity):
+        return config.VAULT_TOKEN
+    with _lock:
+        cached = _tokens.get(identity)
+    return (cached if cached is not None and cached.fresh() else _login(identity)).value["token"]
 
 
 def _vault_get(path: str, identity: str = "api") -> dict:
@@ -165,8 +184,12 @@ def _lease(path: str, identity: str = "api") -> dict:
     with _lock:
         lease = _leases.get((identity, path))
     if lease is None or not lease.fresh():
+        # Vault drops this login when the token that asks for it runs out, whatever it says about the login itself. So
+        # ask with a new token, and count on no more time than that one has.
+        longest = None if _fixed_token(identity) else _login(identity).ttl
         body = _vault_get(path, identity)
         ttl = float(body.get("lease_duration") or 300)
+        ttl = ttl if longest is None else min(ttl, longest)
         lease = _Lease(body["data"], body.get("lease_id", ""), ttl, time.monotonic())
         with _lock:
             _leases[(identity, path)] = lease

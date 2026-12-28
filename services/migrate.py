@@ -2,12 +2,12 @@
 
     python -m services.migrate
 
-The only code that runs as the database owner. With Vault on it logs in as its own Vault identity (AppRole
-zta-migrate, VAULT_SECRET_ID_MIGRATE), whose policy reads database/creds/zta-migrate and nothing else; the API's
+The only code that runs as the database owner. With Vault on it logs in as its own Vault identity (zta-migrate; on the
+PC with VAULT_SECRET_ID_MIGRATE), whose policy reads database/creds/zta-migrate and nothing else; the API's
 Vault token cannot read that path, so the API (and anything that takes it over) can never become the owner and
 switch off row-level security or the audit trigger. Locally run it once after `docker compose up -d` and after
 pulling new migrations; in the cloud it is a Kubernetes Job of its own (deploy/chart/templates/migrate.yaml) with
-its own service account and secret id. The API waits at startup until the migrations it was built with are in
+its own service account. The API waits at startup until the migrations it was built with are in
 (services/db.py: wait_for_schema).
 
 Without Vault (fault F10 mode) the API still migrates at startup, with the static owner password in .env.

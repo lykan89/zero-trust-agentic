@@ -3,11 +3,11 @@
 Each tool runs in its own FastMCP server with its own token audience, database login and Vault identity:
 
     server        tools        token audience           database login (Vault)            Vault identity
-    kb-search     kb_search    zta-tools/kb-search      member of zta_kb_reader           AppRole zta-kb-search
-    tickets       ticket_read  zta-tools/tickets        member of zta_ticket_reader       AppRole zta-tickets
-    email         send_email   zta-tools/email          none                              AppRole zta-email (SMTP only)
-    code-runner   run_python   zta-tools/code-runner    none                              AppRole zta-sandbox (nothing)
-    web           web_search   zta-tools/web            member of zta_web_search          AppRole zta-web (Firecrawl key)
+    kb-search     kb_search    zta-tools/kb-search      member of zta_kb_reader           zta-kb-search
+    tickets       ticket_read  zta-tools/tickets        member of zta_ticket_reader       zta-tickets
+    email         send_email   zta-tools/email          none                              zta-email (SMTP only)
+    code-runner   run_python   zta-tools/code-runner    none                              zta-sandbox (nothing)
+    web           web_search   zta-tools/web            member of zta_web_search          zta-web (Firecrawl key)
 
 web_search is for the web-researcher agent only (services/a2a/); no person's role has it.
 

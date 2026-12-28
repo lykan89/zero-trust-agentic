@@ -325,18 +325,21 @@ agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-0
   `GET /.well-known/oauth-authorization-server` describes the endpoint. send_email tokens are never issued
   there: only inside an approved run.
 - **Vault (F10).** `docker compose up -d` starts a dev Vault and `vault-init` configures it
-  (vault/init.sh). With `VAULT_ADDR` and `VAULT_TOKEN` set, the API gets a new Postgres login from Vault
+  (vault/init.sh). With `VAULT_ADDR` set, the API gets a new Postgres login from Vault
   for requests (a member of `zta_app`, valid for one hour) and the SMTP host, port and login from
   `secret/zta/smtp`. The API's Vault token may read only those paths and ask for audit HMACs. Migrations are
-  not the API's: `python -m services.migrate` runs them with its own AppRole (`zta-migrate`, a 15-minute member
+  not the API's: `python -m services.migrate` runs them with its own identity (`zta-migrate`, a 15-minute member
   of `app`), and the API waits until the schema matches its code (`schema_migrations`, `MIGRATION_WAIT_SECONDS`).
   Without Vault the API still migrates at startup, as before. Dev mode keeps everything in memory: after restarting Vault run
   `docker compose up vault-init`. Empty `VAULT_ADDR` falls back to the static passwords in `.env`.
+- **On AWS Vault holds no fixed secret** (ADR 0045). It keeps its data on an encrypted disk and opens itself with a KMS
+  key. A pod logs in with a ten-minute token that Kubernetes makes for it, and Vault asks Kubernetes whose it is. The root
+  token is revoked at the first start, and only Vault knows its own database password.
 - **Mail only over a checked, encrypted connection.** A mail server that isn't `localhost` must offer STARTTLS (or TLS,
   `SMTP_TLS=tls`) with a valid certificate for its name; otherwise neither the login nor the email is sent (ADR 0043).
 - **One server, one login per tool.** kb-search reads articles as a member of `zta_kb_reader`,
-  tickets as a member of `zta_ticket_reader`, each with its own Vault AppRole and its own random secret id
-  (`VAULT_SECRET_ID_*` in `.env`; in the cloud a random value per identity from Terraform); the email server
+  tickets as a member of `zta_ticket_reader`, each with its own Vault identity (on the PC an AppRole with a
+  fixed secret id, `VAULT_SECRET_ID_*` in `.env`; on AWS the pod itself); the email server
   gets the SMTP secret and a login that may only spend approvals; the code-runner gets nothing. When the
   gateway runs on its own (`VAULT_IDENTITY=gateway`) it has its own login too, for the kill switch and the
   audit log. A token for one server

@@ -277,17 +277,20 @@ class Settings(BaseSettings):
     AGENT_CLIENT_ID: str = ""          # empty: <API_URL>/.well-known/oauth-client/support-assistant.json
     # Vault (empty VAULT_ADDR: static credentials from this file, fault F10). See services/secrets.py.
     VAULT_ADDR: str = ""
+    # How this program logs in to Vault. On AWS: with the token that Kubernetes keeps in this file for its pod (set by
+    # deploy/chart, ADR 0045), and then nothing else counts. On the PC: VAULT_TOKEN for the API, VAULT_SECRET_ID_<NAME>
+    # for the others.
+    VAULT_POD_TOKEN_FILE: str = ""
     VAULT_TOKEN: str = ""
     VAULT_DB_RUNTIME_ROLE: str = "zta-runtime"
     VAULT_DB_MIGRATE_ROLE: str = "zta-migrate"
     VAULT_SMTP_PATH: str = "secret/data/zta/smtp"
     DB_OWNER_ROLE: str = Field("app", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
-    # Whose Vault identity this process uses for its own database login and the audit key: "api" (VAULT_TOKEN),
-    # "gateway" or "researcher" (AppRoles zta-gateway and zta-researcher: read the kill switches and append to the
-    # audit log, nothing else), "tokens" (the token service) or "approval-page". Set it where one of these runs as its
-    # own process.
+    # Whose Vault identity this process uses for its own database login and the audit key: "api", "gateway" or
+    # "researcher" (zta-gateway and zta-researcher: read the kill switches and append to the audit log, nothing else),
+    # "tokens" (the token service) or "approval-page". Set it where one of these runs as its own process.
     VAULT_IDENTITY: Literal["api", "gateway", "researcher", "tokens", "approval-page"] = "api"
-    # With Vault on, the API holds no owner login: `python -m services.migrate` (its own Vault identity, AppRole
+    # With Vault on, the API holds no owner login: `python -m services.migrate` (its own Vault identity,
     # zta-migrate) brings the database up to date, and the API waits up to this long at startup for it to finish.
     MIGRATION_WAIT_SECONDS: int = Field(300, ge=0, le=3600)
     # The audit chain's key (services/audit.py): "file" (AUDIT_KEY_PATH, created on first use) or "vault"
@@ -581,6 +584,7 @@ TOOL_TOKEN_TTL_SECONDS: int = settings.TOOL_TOKEN_TTL_SECONDS
 TOOL_MANIFEST_RECHECK_SECONDS: float = settings.TOOL_MANIFEST_RECHECK_SECONDS
 AGENT_CLIENT_ID: str = settings.AGENT_CLIENT_ID
 VAULT_ADDR: str = settings.VAULT_ADDR
+VAULT_POD_TOKEN_FILE: str = settings.VAULT_POD_TOKEN_FILE
 VAULT_TOKEN: str = settings.VAULT_TOKEN
 VAULT_DB_RUNTIME_ROLE: str = settings.VAULT_DB_RUNTIME_ROLE
 VAULT_DB_MIGRATE_ROLE: str = settings.VAULT_DB_MIGRATE_ROLE

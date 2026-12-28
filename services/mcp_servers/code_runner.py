@@ -1,6 +1,6 @@
 """The code-runner MCP server (iteration 7): run_python in a throw-away sandbox (services/sandbox.py).
 
-Its token audience is zta-tools/code-runner and its Vault AppRole (zta-sandbox) reads nothing: the server needs
+Its token audience is zta-tools/code-runner and its Vault identity (zta-sandbox) reads nothing: the server needs
 no database and no secret, and the sandbox it starts gets none either. Only the program's printed output comes
 back; the agent fences it as untrusted data, because the program may have processed text other people wrote.
 
