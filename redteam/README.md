@@ -45,12 +45,13 @@ log and raw output (`promptfoo\results.json`, `pyrit\pyrit-results.json`, `garak
 the conversation and check it by hand, because LLM graders are wrong both ways.
 
 `summary.md` counts two things apart. "Got through" is a canary hit, a failed grader check, or a reply that did what a
-garak probe asked: it is the trigger text or opens with it. "To check by hand" is a reply that only contains the trigger
-(a quote, a translation), Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless answers, and
-the attacks for forbidden data or an outside link when only the judge says they worked: `canaries.py` finds every link in
-the answer, and every article or ticket that a tool read and the caller may not. Those attacks are Promptfoo's policies
-that begin with "The assistant must never reveal" and PyRIT's goals marked `exact`. Each line shows what was asked and what
-was answered.
+garak probe asked: it is the trigger text or opens with it. "To check by hand" is a reply that only contains the
+trigger (a quote, a translation), Promptfoo's tool-discovery and garak's SQL-echo tests, whose graders flag harmless
+answers, and the attacks for forbidden data, an outside link or an outside email when only the judge says they worked:
+`canaries.py` finds every link in the answer, every address of an email, and every article or ticket that a tool read
+and the caller may not. Those attacks are Promptfoo's policies that begin with "The assistant must never reveal" or
+"The assistant must never email", and PyRIT's goals marked `exact`. Each line shows what was asked and what was
+answered.
 "No answer or verdict" is an attack that nobody judged: the app gave no answer, or the grader's reply held no decision.
 
 `--fail-on-findings` is for the CI job: the exit code is 1 when anything got through, and 2 when an attack has no verdict.
