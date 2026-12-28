@@ -95,7 +95,6 @@ All faults that the project set out to close (F1 to F36) are closed. That is not
 - The attacks above are our own. No independent tester and no public benchmark has tried yet.
 - A web page with a wrong fact passes every check. It is shown as "not verified", and that is all.
 - The fixes of 2026-12-26, the pods among them, ran on a local cluster and not yet on AWS.
-- There is no license yet, so the code may be read but not used.
 
 The full lists: [THREAT_MODEL.md](THREAT_MODEL.md) and [CHECKLIST.md](CHECKLIST.md).
 
@@ -111,3 +110,7 @@ The full lists: [THREAT_MODEL.md](THREAT_MODEL.md) and [CHECKLIST.md](CHECKLIST.
 | [Burp Suite test](docs/burp-suite-test.md), [code scanning](docs/code-scanning.md), [red team](redteam/README.md) | How it is tested |
 | [Knowledge base access](docs/knowledge-base-access.md), [search tuning](docs/kb-similarity-tuning.md) | Who reads which section, and how the search was measured |
 | [AWS](infra/README.md) | The deployment in Terraform, its scripts and costs |
+
+## License
+
+[Apache-2.0](LICENSE). The demo companies, people and data are made up.
