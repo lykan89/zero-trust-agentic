@@ -1,6 +1,7 @@
 # ADR 0028: Fixed-rule checks before the commit, an AI review on the pull request
 
 Status: accepted (2026-12-23). First the bot ran the fixed-rule tools too; later that day they moved to a pre-commit hook.
+Since 2026-12-28 the review bot runs from a repository of its own ([ADR 0047](0047-the-review-bot-has-its-own-repository.md)).
 
 ## Context
 
@@ -52,7 +53,7 @@ access in one place.
 What stays open:
 
 - Text in a change can talk the model out of a finding. The AI review is a second pair of eyes, not a control.
-- With `pull_request`, the workflow, the bot and its settings (`.gitleaks.toml`, `guide.md`) come from the
+- Closed by ADR 0047: with `pull_request`, the workflow, the bot and its settings (`.gitleaks.toml`, `guide.md`) come from the
   pull request itself, so someone who may push a branch here can change them, hide a finding or reach the key. Reading
   them from `main` would not close this, because the workflow file could be changed as well. That is why the key should
   be one of its own, with a spending limit, and why a change to these files deserves a look.
@@ -60,4 +61,4 @@ What stays open:
 
 ## Where
 
-.pre-commit-config.yaml, hooks/, ruff.toml; review_bot/, .github/workflows/pr-review.yml. Tests: tests/test_review_bot.py.
+.pre-commit-config.yaml, hooks/, ruff.toml. Tests: tests/test_hooks.py. The review bot: lykan89/vanguard.

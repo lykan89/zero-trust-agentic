@@ -114,7 +114,8 @@ scripted model and a fake Firecrawl, so the suite never calls a paid API. The po
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
 `main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
-A review bot also has an AI review each pull request and comments on it: [review_bot/README.md](../review_bot/README.md).
+[Vanguard](https://github.com/lykan89/vanguard), a bot with a repository of its own, also has an AI review each pull request
+and comments on it (docs/adr/0047).
 
 ### Before each commit
 

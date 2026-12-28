@@ -12,7 +12,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from review_bot import diff
+from hooks import diff
 
 
 def run(*command: str) -> list | dict:
@@ -38,7 +38,7 @@ def shell(paths: list[str], added: dict[str, dict[int, str]]) -> Iterator[str]:
 
 
 def main(paths: list[str]) -> int:
-    added = {path: file.added for path, file in diff.staged().items()}
+    added = diff.staged()
     found = []
     for check, ending in ((python, ".py"), (shell, ".sh")):
         if chosen := [path for path in paths if path.endswith(ending)]:
