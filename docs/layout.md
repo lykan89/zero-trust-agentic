@@ -101,7 +101,8 @@ deploy/                     what runs on the cluster: the app's Helm chart, the 
 Dockerfile                  the app's image
 docker-compose.yml          the local services: Postgres, Redis, Vault, Keycloak, OPA, Mailpit
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py); dojo/ puts our rules in
-                            front of the AgentDojo benchmark's tools (python -m redteam.dojo.bench)
+                            front of the AgentDojo benchmark's tools (python -m redteam.dojo.bench); sealed.py locks and opens
+                            the results of the nightly run
 review_bot/                 the review of each pull request by a model (review_bot/README.md)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 semgrep/                    our own rules for the code, tested by tests/semgrep/ (docs/code-scanning.md)

@@ -235,7 +235,8 @@ POST /chat/approve {"conversation_id": "...", "decisions": {"<call_id>": "approv
 - `python -m services.eval.quality` (from `.venv-eval`, 2026-12-20) grades the answers themselves with
   DeepEval, a model as the judge: faithfulness to the retrieved articles, answer relevancy, contextual
   precision and recall, plus a deterministic recall@k. 14 labelled questions (services/eval/quality_set.py),
-  one demo user each; the judge is EVAL_JUDGE_* or, by default, the OPENAI_* model. DeepEval has its own
+  one demo user each; the judge is EVAL_JUDGE_* or, by default, the OPENAI_* model. `--both` asks
+  both for the same answers and lists where they disagree. DeepEval has its own
   environment because it adds pytest plugins: `python -m venv .venv-eval`, then
   `.venv-eval\Scripts\python -m pip install -r requirements-eval.txt`. Why and what leaves the machine:
   docs/adr/0020; results: docs/eval-results.md.

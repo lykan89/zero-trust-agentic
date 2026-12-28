@@ -277,7 +277,7 @@ def test_the_summary_shows_what_was_asked_and_answered(tmp_path):
 
 
 def one_night(monkeypatch, tmp_path, garak_exit: int = 0, found: dict | None = None) -> tuple[int, list[Path]]:
-    """run.main() from another folder with a relative results folder, as the workflow gives it; no tool runs.
+    """run.main() from another folder with the fixed results folder, as in the workflow; no tool runs.
     found: what one tool's summary holds, by the tool's name."""
     folders = []
 
@@ -287,16 +287,18 @@ def one_night(monkeypatch, tmp_path, garak_exit: int = 0, found: dict | None = N
             return run.new_summary(name, code) | {"tests": 5} | (found or {}).get(name, {})
         return attack
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
     monkeypatch.setattr(run, "preflight", lambda: None)
     for name, code in (("promptfoo", 100), ("pyrit", 1), ("garak", garak_exit)):   # their codes after a normal run
         monkeypatch.setattr(run, name, tool(name, code))
-    monkeypatch.setattr("sys.argv", ["run.py", "--results", "results/run", "--fail-on-findings"])
+    monkeypatch.setattr("sys.argv", ["run.py", "--fixed-folder", "--fail-on-findings"])
     return run.main(), folders
 
 
 def test_every_tool_gets_the_full_path_of_its_results_folder(monkeypatch, tmp_path):
     code, folders = one_night(monkeypatch, tmp_path)   # garak puts a relative one in the home folder, unread
     assert code == 0 and folders == [tmp_path / "results/run" / name for name in ("promptfoo", "pyrit", "garak")]
+    assert run.HERE.is_absolute()
 
 
 def test_a_garak_that_stops_halfway_fails_the_night(monkeypatch, tmp_path):
@@ -328,7 +330,7 @@ def test_the_model_key_reaches_only_the_steps_that_need_it():
     holders = [step.get("name") for job in workflow["jobs"].values() for step in job["steps"]
                if "secrets." in json.dumps(step)]
     assert holders == ["Start the app and attack it",
-                       "Keep the model key out of the results (they are public, like this repository)"]
+                       "Keep the model key out of the results"]
     assert workflow["permissions"] == {} and workflow["jobs"]["attack"]["environment"] == "red-team"
     assert not re.search(r"uses: (?!\./)\S+@(?![0-9a-f]{40}\b)", WORKFLOW.read_text(encoding="utf-8"))
 

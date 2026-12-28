@@ -254,6 +254,128 @@ def test_agent_errors_are_failures_without_a_judge_call():
     assert set(out) == set(quality.METRICS) and all(v["passed"] is False for v in out.values())
 
 
+# ------------------------------------------------------------------ two judges
+
+
+def test_both_judges_are_the_chat_model_and_the_other_one(fake, monkeypatch):
+    monkeypatch.setattr(config, "OPENAI_EXTRA_BODY", '{"thinking": {"type": "disabled"}}')
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", "other-model")
+    monkeypatch.setattr(config, "EVAL_JUDGE_API_KEY", "other-key")
+    monkeypatch.setattr(config, "EVAL_JUDGE_BASE_URL", "http://other.test/v1")
+    own, other = judges.both_from_config()
+    assert (own.model, own.api_key, own.base_url) == ("fake-model", "test-key", fake.base_url)
+    assert own.extra_body == {"thinking": {"type": "disabled"}}
+    assert (other.model, other.api_key, other.base_url) == ("other-model", "other-key", "http://other.test/v1")
+
+
+@pytest.mark.parametrize("model", ["", "fake-model"])
+def test_two_judges_must_be_two_models(fake, monkeypatch, model):
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", model)
+    with pytest.raises(SystemExit, match="EVAL_JUDGE_MODEL"):
+        judges.both_from_config()
+
+
+@pytest.mark.parametrize(("judge", "provider", "same"), [
+    ("fake-model", "openai", True), ("other", "openai", False), ("fake-model", "scripted", False)])
+def test_a_judge_of_its_own_answers_is_named(fake, monkeypatch, judge, provider, same):
+    monkeypatch.setattr(config, "MODEL_PROVIDER", provider)
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", judge)
+    assert judges.grades_itself(judges.settings_from_config()) == same
+
+
+@pytest.mark.parametrize(("chat_url", "judge_url", "judge_key", "told"), [
+    ("https://chat.test/v1", "https://other.test/v1", "", "OPENAI_API_KEY would be sent to https://other.test/v1"),
+    ("https://chat.test/v1", "", "other-key", "EVAL_JUDGE_API_KEY would be sent to https://chat.test/v1"),
+    ("", "https://other.test/v1", "", "OPENAI_API_KEY would be sent to https://other.test/v1"),
+    ("https://chat.test/v1", "https://other.test/v1", "other-key", ""), ("https://chat.test/v1", "", "", ""),
+    ("https://chat.test/v1", "https://chat.test/v1/", "", ""), ("", "", "other-key", ""),
+    ("https://chat.test/v1", "", "test-key", ""), ("", "https://api.openai.com/v1", "", "")])
+def test_a_key_never_goes_to_the_other_provider(fake, monkeypatch, chat_url, judge_url, judge_key, told):
+    """Each empty setting used to mean the chat model's one. So half a second provider sent one of the keys to the
+    wrong company, for example an OpenAI key to DeepSeek, because OpenAI needs no address (B-211)."""
+    for name, value in (("OPENAI_BASE_URL", chat_url), ("EVAL_JUDGE_BASE_URL", judge_url),
+                        ("EVAL_JUDGE_API_KEY", judge_key), ("EVAL_JUDGE_MODEL", "other-model")):
+        monkeypatch.setattr(config, name, value)
+    if told:
+        with pytest.raises(SystemExit, match=told):
+            judges.settings_from_config()
+    else:
+        judges.settings_from_config()
+
+
+def test_the_chat_model_as_judge_keeps_its_own_temperature_setting(fake, monkeypatch):
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", "other-model")
+    monkeypatch.setattr(config, "OPENAI_TEMPERATURE", "")   # some models refuse one
+    own, other = judges.both_from_config()
+    assert own.temperature is None and other.temperature == 0
+
+
+def _cell(score, passed, reason="why"):
+    return {"score": score, "passed": passed, "reason": reason}
+
+
+def test_where_two_judges_disagree():
+    """One passes what the other fails, or they are far apart. An answer that one of them didn't judge is no opinion."""
+    first = {"faithfulness": _cell(0.9, True, "all backed"), "answer_relevancy": _cell(0.75, True),
+             "contextual_recall": _cell(None, False, "judge error"), "contextual_precision": _cell(1.0, True)}
+    second = {"faithfulness": _cell(0.4, False, "the 45 minutes are made up"), "answer_relevancy": _cell(0.8, True),
+              "contextual_recall": _cell(0.2, False), "contextual_precision": _cell(0.7, True)}
+    report = {"metrics": list(quality.METRICS), "threshold": 0.7, "judge_model": "own", "second_judge_model": "other",
+              "rows": [_row("a", first) | {"second_scores": second}],
+              **quality.summary([_row("a", first)], quality.METRICS),
+              "second_means": quality.summary([_row("a", second)], quality.METRICS)["means"]}
+    told = quality.disagreements(report)
+    assert [(d["case"], d["metric"]) for d in told] == [("a", "faithfulness"), ("a", "contextual_precision")]
+    assert (told[0]["scores"], told[0]["reasons"]) == ([0.9, 0.4], ["all backed", "the 45 minutes are made up"])
+    text = quality.compared(report)
+    assert "| faithful | 0.90 | 0.40 | 1 of 1 |" in text
+    assert "| ctx recall | - | 0.20 | 0 of 0 |" in text      # one of them gave no score, so there is nothing to compare
+    assert "the 45 minutes are made up" in text and "all backed" in text
+
+
+def test_both_judges_grade_the_same_answer(fake, monkeypatch):
+    """The agent runs once. A second run would answer in other words, and the difference would say nothing."""
+    runs, graded = [], []
+
+    def run_agent(case, mode, model):
+        runs.append(case.id)
+        return quality.Answer(case.id, f"answer {len(runs)}", ["text"], ["kb-130"])
+
+    def grade(case, answer, judge, *_args):
+        graded.append((judge, answer.answer))
+        return {"faithfulness": _cell(1.0 if judge == "own" else 0.0, judge == "own")}
+    monkeypatch.setattr(quality, "run_agent", run_agent)
+    monkeypatch.setattr(quality, "grade", grade)
+    report = quality.evaluate(CASES[:2], metrics=("faithfulness",), judge="own", second="other")
+    assert graded == [("own", "answer 1"), ("other", "answer 1"), ("own", "answer 2"), ("other", "answer 2")]
+    assert report["means"] == {"faithfulness": 1.0} and report["second_means"] == {"faithfulness": 0.0}
+    assert len(quality.disagreements(report)) == 2
+    assert "second_means" not in quality.evaluate(CASES[:1], metrics=("faithfulness",), judge="own")
+
+
+def test_the_command_with_two_judges(fake, monkeypatch, tmp_path, capsys):
+    """The whole way with DeepEval and two judges, one of which calls every answer beside the point."""
+    pytest.importorskip("deepeval")   # only in .venv-eval
+    monkeypatch.setattr(config, "EVAL_JUDGE_MODEL", "strict-judge")
+    monkeypatch.setattr(quality, "run_agent", lambda case, *_: quality.Answer(case.id, "An answer.", ["t"], ["kb-1"]))
+    says = [("text", '{"statements": ["An answer."]}'), ("text", '{"verdicts": [{"verdict": "%s"}]}')]
+    fake.replies += [(kind, text % "yes" if "%s" in text else text) for kind, text in says]
+    fake.replies += [(kind, text % "no" if "%s" in text else text) for kind, text in says]
+    out = tmp_path / "q.json"
+    quality.main(["--both", "--only", CASES[0].id, "--metrics", "answer_relevancy", "--no-reasons", "--out", str(out)])
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["model"] for r in fake.requests] == ["fake-model"] * 2 + ["strict-judge"] * 2
+    assert (report["means"], report["second_means"]) == ({"answer_relevancy": 1.0}, {"answer_relevancy": 0.0})
+    shown = capsys.readouterr().out
+    assert "strict-judge" in shown and "1 of 1" in shown
+    fake.replies += [(kind, text % verdict if "%s" in text else text)
+                     for verdict in ("yes", "no") for kind, text in says]
+    with pytest.raises(SystemExit) as failed:   # one of the two is enough
+        quality.main(["--both", "--only", CASES[0].id, "--metrics", "answer_relevancy", "--no-reasons",
+                      "--fail-under", "0.7"])
+    assert failed.value.code == 1
+
+
 # ------------------------------------------------------------------ the command
 
 
