@@ -85,11 +85,12 @@ def test_the_end_of_a_long_article_is_found_by_meaning(long_article):
     assert article_id in found and found[article_id]["similarity"] is not None    # the meaning half found it
     assert found[article_id]["similarity"] >= config.KB_MIN_SIMILARITY
     # The article's similarity is its best chunk's, the last one; chunk 0 (all the old index had: the model cut
-    # the text after it) is about forklifts and docks and matches clearly worse (measured: 0.59 against 0.68).
+    # the text after it) is about forklifts and docks and matches clearly worse (measured: 0.59 against 0.68
+    # with bge-small, 0.55 against 0.59 with bge-base, whose numbers lie closer together).
     with psycopg.connect(config.DATABASE_URL) as conn:
         first = conn.execute("SELECT 1 - (embedding <=> %s::vector) FROM kb_articles WHERE id = %s",
                              (embeddings.to_pgvector(embeddings.embed_query(question)), article_id)).fetchone()[0]
-    assert found[article_id]["similarity"] >= first + 0.05
+    assert found[article_id]["similarity"] >= first + 0.03
 
 
 def test_chunks_follow_the_articles_row_level_security(long_article):

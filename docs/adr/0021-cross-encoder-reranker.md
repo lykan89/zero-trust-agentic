@@ -1,6 +1,7 @@
 # ADR 0021: A small local cross-encoder reranks knowledge base search results
 
-Status: accepted, off by default after the first measurement (2026-12-20); a stronger model is to be compared
+Status: accepted, off by default after the first measurement (2026-12-20); a stronger model was compared on 2026-12-26
+and stays off too (below)
 
 ## Context
 
@@ -69,6 +70,23 @@ reranked rank) lands in between and still loses kb-130 there. So `KB_RERANK` is 
 the manifest. Next: compare a stronger cross-encoder that fits the same files (`download --model
 Xenova/ms-marco-MiniLM-L-12-v2` or `jinaai/jina-reranker-v1-turbo-en`, about 120 to 150 MB); bge-reranker-base
 (1 GB) cannot be copied into the cloud workspace and would be measured on the PC.
+
+## A stronger model, 2026-12-26
+
+`Xenova/ms-marco-MiniLM-L-12-v2` (12 layers) against the same candidates, and 78 new questions that nothing was tuned on
+(services/kb/tuning_set.py, `CHECK`). Right article first / in the top 5:
+
+| Order | 55 tuning questions | 13 answer-quality questions | 78 new questions |
+| --- | --- | --- | --- |
+| hybrid | 37 / 50 | 10 / 13 | 42 / 66 |
+| MiniLM-L-6 | 42 / 51 | 9 / 12 | 52 / 66 |
+| MiniLM-L-12 | 45 / 52 | 10 / 13 | 51 / 69 |
+| hybrid with the larger embedding model, no reranker | 41 / 54 | 11 / 13 | 55 / 71 |
+
+MiniLM-L-12 loses nothing on the answer-quality questions, but it reads the question with 20 articles, about 48 ms
+each on this machine, so a second per search. A larger embedding model finds more and costs less (ADR 0041), and with
+it MiniLM-L-6 adds nothing. So the reranker stays off. Jina's models could not be downloaded here and are not
+compared.
 
 ## Where
 

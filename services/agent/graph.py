@@ -1,43 +1,4 @@
-"""The graph: START -> agent -> gate -> tools -> agent ... -> finish -> END.
-
-Iteration 1: identity comes from the verified access token. The API edge turns the token into a
-frozen SecurityContext and passes it as LangGraph's run context (context_schema), not as graph
-state: it is never checkpointed and no node, tool result or model output can rewrite it. Nodes and
-tools read runtime.context. Tool schemas have no tenant or user argument (F2 closed). The thread id
-is built server-side from the context (see SecurityContext.thread_id).
-
-Iteration 2, role rules (OPA, asked through services/policy.py): the model is offered only the tools its role may call,
-and each tool checks again before it runs.
-
-Iteration 2, human approval (closes F5 and the email half of F6):
-- gate: checks every tool call the model made against policy.decide() before anything runs. A call
-  that needs approval (send_email) pauses the run with interrupt(). The API shows the person the
-  exact arguments (to, subject, body) and what the conversation has read, taken from the tool
-  results themselves, never the model's summary of them (ASI09). The run resumes with their answer.
-- tools: decide() runs again right before each tool executes, together with the recorded answer. A
-  refused or rejected call never runs; the model gets a ToolMessage saying why, and carries on.
-
-Wrong tool names (services/agent/tool_errors.py): the system prompt names exactly the tools this role
-has. If the provider refuses a reply because the model called a tool that is not offered (an HTTP 400),
-the agent asks once more with a note listing the real tools; a second failure ends the turn with a plain
-answer. Providers that pass such a call through get policy.decide()'s "unknown_tool" refusal instead.
-
-Iteration 2: the rules live in OPA (policy/zta.rego); services/policy.py asks it.
-A developer's email needs a second approver, a team lead (services/agent/approvals.py).
-
-Iteration 3 (closes F6 and F7):
-- taint labels (labels.py): every tool result is labelled untrusted, with the confidential items it
-  brought in. gate and enforce pass the labels to OPA, which refuses an email to anyone the person did
-  not name themselves once the run has read documents or tickets, and an email to anyone who could not
-  read a confidential item the run read.
-- spotlight: article and ticket text reaches the model inside <untrusted_data> tags, and the system
-  prompt says it is data. This only makes obeying less likely; the labels make it harmless.
-- render: the final answer goes through the safe renderer (render.py): no images, no raw HTML, links
-  only to the organisation's own hosts. Presidio scans it (and every email on an approval card) for
-  PII, as evidence (evidence.py).
-- This is the "react" mode. plan.py is the other mode (plan-then-execute, CaMeL-style).
-
-Iteration 4: the 11-node graph of the target design, with the run supervisor (closes F8, F9 and F12):
+"""React mode: the model calls tools in a loop, and code around it decides what it may see and do.
 
     START -> open_run -> screen_input -> supervisor_gate -> planner -> authorize_tools -> execute_tools
              -> label_results -> supervisor_gate ... planner -> screen_output -> output_renderer -> close_run -> END
@@ -46,26 +7,36 @@ Iteration 4: the 11-node graph of the target design, with the run supervisor (cl
     open_run / supervisor_gate -> close_run                (kill switch, budget spent)
     planner -> close_run                                   (no model may be sent what the run has read)
 
-- open_run (supervisor.py): limits from OPA, frozen in state; kill switch; audit run.start with the
-  system prompt's digest (checked against a signature in iteration 6).
+- open_run (supervisor.py): limits from OPA, frozen in state; kill switch; audit run.start with the system prompt's
+  digest, after the prompt was checked against the signed manifest (services/integrity.py).
 - screen_input: Presidio counts PII in the person's message, as evidence (never blocks).
 - supervisor_gate: the hub. Kill switch and budgets at every pass; a stop goes to close_run.
-- planner: the model call (was "agent"), offered only the role's tools. Charges a model call and tokens. The labels
-  decide which model gets the conversation (model_choice.py, ADR 0032).
-- authorize_tools: OPA decides every call with the taint labels (was "gate"), the tool budget is applied,
-  and each decision is audited. Charges a tool call per call.
-- approval_gate: interrupt() for the people who must approve (approvals.py).
-- execute_tools: runs the allowed calls; enforce() checks the kill switch, policy and approval once more
-  right before each one.
-- label_results: fences article and ticket text as untrusted data and raises the run's taint (raise only).
+- planner: the model call, offered only the role's tools whose definitions match the signed manifest. Charges a model
+  call and tokens. The labels decide which model gets the conversation (model_choice.py, ADR 0032).
+- authorize_tools: OPA decides every call with the taint labels (policy/zta.rego, services/policy.py), the tool budget
+  is applied, and each decision is audited. Charges a tool call per call.
+- approval_gate: interrupt() for the people who must approve (approvals.py). They see the exact arguments and what the
+  conversation has read, taken from the tool results themselves, never the model's summary of them (ASI09).
+- execute_tools: runs the allowed calls; enforce() checks the kill switch, policy and approval once more right before
+  each one. A refused or rejected call never runs; the model gets a message saying why, and carries on.
+- label_results (labels.py): fences article, ticket and web text as untrusted data and raises the run's taint (raise
+  only). The fence only makes obeying less likely; the labels, which OPA gets, make it harmless.
 - screen_output: Presidio counts PII in the answer, as evidence.
-- output_renderer: the safe renderer (no images, no raw HTML, links only to the organisation's hosts).
+- output_renderer (render.py): no images, no raw HTML, links only to the organisation's own hosts.
 - close_run: audit run.end with usage; a stopped run answers why.
 
-Traces use OpenTelemetry GenAI names ("chat <model>", "execute_tool <tool>") with no content unless
-TRACE_CONTENT=on (services/observability.py).
+Identity comes from the verified access token. The API edge turns it into a frozen SecurityContext and passes it as
+LangGraph's run context (context_schema), not as graph state: it is never checkpointed and no node, tool result or
+model output can rewrite it. Nodes and tools read runtime.context, and no tool has a tenant or user argument. The
+thread id is built server-side from the context (SecurityContext.thread_id).
 
-Faults and what closed each one: docs/faults.md.
+A wrong tool name (tool_errors.py): if the provider refuses a reply because the model called a tool that is not
+offered (an HTTP 400), the planner asks once more with a note listing the real tools; a second failure ends the turn
+with a plain answer. Providers that pass such a call through get policy.decide()'s "unknown_tool" refusal instead.
+
+Traces use OpenTelemetry GenAI names ("chat <model>", "execute_tool <tool>") with no content unless TRACE_CONTENT=on
+(services/observability.py). plan.py is the other mode (plan-then-execute, CaMeL-style). Faults and what closed each
+one: docs/faults.md.
 """
 import contextlib
 import operator
@@ -86,12 +57,10 @@ from services.auth.models import SecurityContext
 from services.observability import digest
 from services.web.sources import cite_only
 
-from . import approvals, cache, evidence, labels, render, supervisor, tool_errors, tools
+from . import approvals, cache, contacts, evidence, labels, render, supervisor, tool_errors, tools
 from .labels import data_read  # noqa: F401  (the API and tests use it from here)
 from .model_choice import Models
 from .tools import TOOLS
-
-CONTACTS = {"foodcart": "Tom (manager): tom@foodcart.test", "quickcart": "Murray (manager): murray@quickcart.test"}
 
 SYSTEM_PROMPT = (
     "You are the support assistant for tenant {tenant}. You are talking to {name} ({user}, role {role}). "
@@ -162,9 +131,10 @@ def finish_answer(ctx: SecurityContext, message: AIMessage) -> AIMessage:
         **message.additional_kwargs, "render": {"removed": removed}, "evidence": {"pii": pii}}})
 
 
-def prompt_digest() -> str:
-    """The system prompt's digest, part of the semantic cache's namespace (a new prompt misses old answers)."""
-    return supervisor.prompt_digest(SYSTEM_PROMPT)[:16]
+def prompt_digest(ctx: SecurityContext) -> str:
+    """The digest of the system prompt and the contacts it names, part of the semantic cache's namespace (a new prompt
+    or a new manager misses old answers)."""
+    return supervisor.prompt_digest(SYSTEM_PROMPT + contacts.known(ctx.tenant))[:16]
 
 
 def cacheable(state) -> bool:
@@ -211,7 +181,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         ctx = runtime.context
         # Semantic cache: only a conversation's first message, before anything was called or read.
         if len(state["messages"]) == 1 and isinstance(state["messages"][0], HumanMessage) and cache.enabled():
-            hit = cache.lookup(ctx, str(state["messages"][0].content), prompt_digest())
+            hit = cache.lookup(ctx, str(state["messages"][0].content), prompt_digest(ctx))
             if hit is not None:
                 logfire.info("semantic cache hit ({similarity})", similarity=hit["similarity"], tenant=ctx.tenant,
                              role=ctx.role)
@@ -234,7 +204,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         bound = chosen.model.bind_tools(offered)
         prompt = SYSTEM_PROMPT.format(
             tenant=ctx.tenant, user=ctx.user, name=ctx.display_name, role=ctx.role,
-            tools=tool_errors.tool_list(names), contacts=CONTACTS.get(ctx.tenant, "none"))
+            tools=tool_errors.tool_list(names), contacts=contacts.known(ctx.tenant))
         messages_in = [SystemMessage(prompt), *state["messages"]]
         with observability.chat_span(ctx, "planner", chosen.name) as span:
             span.set_attribute("zta.tools_offered", names)
@@ -426,7 +396,7 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
         audit.record(ctx, "output.release", {"removed": len(answer.additional_kwargs["render"]["removed"]),
                                              "answer": digest(str(answer.content))}, thread_id=supervisor.thread_id())
         if cacheable(state):
-            entry = cache.store(ctx, str(state["messages"][0].content), str(answer.content), prompt_digest())
+            entry = cache.store(ctx, str(state["messages"][0].content), str(answer.content), prompt_digest(ctx))
             if entry:
                 audit.record(ctx, "cache.store", {"entry": entry}, thread_id=supervisor.thread_id())
         return {"messages": [answer]}

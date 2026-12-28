@@ -1,4 +1,4 @@
-# Tuning KB_MIN_SIMILARITY on the real articles (2026-12-18)
+# Tuning KB_MIN_SIMILARITY on the real articles (2026-12-18, a second model 2026-12-26)
 
 kb_search drops semantic matches below `KB_MIN_SIMILARITY` (cosine similarity; keyword matches are kept whatever
 their similarity). The 0.55 default was picked on 2026-12-14 from three demo articles. This is the check on the
@@ -93,18 +93,49 @@ Off-topic questions, best similarity of any article in the tenant:
 | quickcart | how do volcanoes form | 0.49 |
 | foodcart | best hiking trails in the mountains | 0.44 |
 
+## Other questions, and a larger model (2026-12-26)
+
+A floor and a model chosen on 55 questions fit those 55. So there is a second set of 78 questions, and 12 off-topic
+ones, that nothing is tuned on. They were written before anything was measured with them. `python -m services.kb.tune`
+prints their numbers too, at the floor it recommends:
+
+| Model | Floor it recommends | Tuning questions: found@5 / found@1 | New questions: found@5 / found@1 | Off-topic empty, both sets |
+| --- | --- | --- | --- | --- |
+| BAAI/bge-small-en-v1.5 | 0.55 | 91% / 67% | 85% / 54% | 83% |
+| BAAI/bge-base-en-v1.5 | 0.49 | 98% / 75% | 91% / 71% | 83% |
+
+The larger model's numbers lie lower, and so does its floor. With the small model's 0.55 it finds 85% of the new
+questions, no more than the small one (B-180). So every model that was measured has its own floor (`LOCAL_MODELS` in
+services/config.py), and any other has none until somebody measures it.
+
+| Floor (bge-base) | found@5 | found@1 | Unrelated per question | Off-topic empty |
+| --- | --- | --- | --- | --- |
+| 0.40 | 98% | 75% | 3.9 | 8% |
+| 0.45 | 98% | 75% | 3.9 | 25% |
+| 0.49 | 98% | 75% | 3.8 | 83% |
+| 0.51 | 98% | 75% | 3.5 | 92% |
+| 0.55 | 93% | 75% | 2.9 | 100% |
+| 0.60 | 84% | 71% | 1.1 | 100% |
+| 0.70 | 24% | 24% | 0.0 | 100% |
+
+The larger model finds the 5 questions that the small one misses, and misses one other: "which engineers are
+unassigned right now" (kb-161). Which models and rerankers were compared, and what the larger one costs:
+docs/adr/0041.
+
 ## When to run it again
 
-- After changing `EMBEDDING_MODEL` or `EMBEDDING_PROVIDER` (scales differ by model: an API model's default floor is
-  0, off, until it is tuned), and after adding many articles: `python -m services.kb.index`, then
+- After changing `EMBEDDING_MODEL` or `EMBEDDING_PROVIDER` (scales differ by model: the floor of a model that nobody
+  measured is 0, off), and after adding many articles: `python -m services.kb.index`, then
   `python -m services.kb.tune`, then set `KB_MIN_SIMILARITY` in `.env` to the recommendation.
-- Add questions to services/kb/tuning_set.py when people ask things search misses.
+- Add questions to services/kb/tuning_set.py when people ask things search misses. Leave `CHECK` as it is, or it no
+  longer tells you anything.
 
 ## What would do better
 
 - A reranker (a cross-encoder over the top 20) or a larger embedding model would address the 5 ranking
   misses; both cost latency, and an API model sends article text off the machine. Tried 2026-12-20 (ADR 0021):
   the small MiniLM-L-6 cross-encoder lifts found@1 from 37 to 42 and MRR@5 from 0.766 to 0.823 here, but ranks the
-  DeepEval questions worse, so it is off by default until a stronger model is compared.
+  DeepEval questions worse, so it is off by default. A stronger one and larger embedding models were compared on
+  2026-12-26 (ADR 0041).
 - Long articles are now embedded in chunks (seed/015_kb_chunks.sql, services/kb/chunks.py). None of today's demo
   articles needs it (the longest is 97 tokens of the model's 512), so these numbers do not depend on chunking.

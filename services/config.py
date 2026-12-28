@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -60,6 +60,22 @@ LOWERCASE_FIELDS = ("MODEL_PROVIDER", "AGENT_MODE", "PII_SCAN", "EMBEDDING_PROVI
 # Settings that were renamed. Settings the class does not know are ignored, so a value left under the old name would
 # silently do nothing: refuse to start instead.
 RENAMED = {"A2A_KB_RESEARCHER_URL": "A2A_WEB_RESEARCHER_URL", "A2A_KB_RESEARCHER_MODEL": "A2A_WEB_RESEARCHER_MODEL"}
+
+
+class LocalModel(NamedTuple):
+    source: str      # the repository with the ONNX files that fastembed reads
+    revision: str    # the commit of it that was measured; the signed manifest pins its files
+    floor: float     # KB_MIN_SIMILARITY for this model: every model has a scale of its own
+
+
+# The embedding models measured on the demo knowledge base (services/kb/tune.py, docs/kb-similarity-tuning.md).
+LOCAL_MODELS = {
+    "BAAI/bge-small-en-v1.5": LocalModel("Qdrant/bge-small-en-v1.5-onnx-Q",
+                                         "aa8f8b060edb00e03bfdd08813a2949946c8ba55", 0.55),
+    "BAAI/bge-base-en-v1.5": LocalModel("Qdrant/bge-base-en-v1.5-onnx-Q",
+                                        "199291fdd1aa89faf9c20b722dc72ad5e17aa0d0", 0.49),
+}
+DEFAULT_LOCAL_MODEL = "BAAI/bge-small-en-v1.5"
 KEEP_EMPTY = ("OPENAI_TEMPERATURE", "EVAL_JUDGE_TEMPERATURE")   # empty has a meaning of its own here
 
 
@@ -154,7 +170,7 @@ class Settings(BaseSettings):
     # Embeddings, for semantic search. "local" (default): a small open model run on this machine (no key,
     # nothing leaves it). "openai": any OpenAI-compatible /embeddings API.
     EMBEDDING_PROVIDER: Literal["local", "openai"] = "local"
-    EMBEDDING_MODEL: str = ""          # empty with local: BAAI/bge-small-en-v1.5; required with openai
+    EMBEDDING_MODEL: str = ""          # empty with local: DEFAULT_LOCAL_MODEL above; required with openai
     EMBEDDING_API_KEY: str = ""        # openai provider only (a local server such as Ollama accepts any value)
     EMBEDDING_BASE_URL: str = ""       # openai provider only; empty: OpenAI's own endpoint
     # openai provider only: that API gets the text of every article, confidential sections included (ADR 0032), so the
@@ -162,9 +178,9 @@ class Settings(BaseSettings):
     EMBEDDING_CLEARED_FOR: Literal["public", "confidential"] = "public"
     EMBEDDING_CACHE_DIR: str = str(REPO_ROOT / ".cache" / "fastembed")
     EMBEDDING_MODEL_PATH: str = ""     # local provider: load the model from this folder, no download
-    # Semantic matches below this cosine similarity are dropped (keyword matches still count). Empty: 0.55 for
-    # the local model (measured on the demo articles, docs/kb-similarity-tuning.md), 0 (off) for an API
-    # model, whose scale differs: tune it with `python -m services.kb.tune` if you change models.
+    # Semantic matches below this cosine similarity are dropped (keyword matches still count). Empty: what was measured
+    # for this model (LOCAL_MODELS above), and 0 (off) for any other model, whose scale differs: tune it with
+    # `python -m services.kb.tune`.
     KB_MIN_SIMILARITY: float | None = Field(None, ge=-1, le=1)
     # Reranking (services/kb/rerank.py): a local cross-encoder reorders the hybrid search's best
     # KB_RERANK_CANDIDATES articles and search keeps the top 5. Its files are pinned like the embedding model's.
@@ -398,7 +414,7 @@ class Settings(BaseSettings):
         if bool(self.TRUSTED_MODEL) != bool(self.TRUSTED_MODEL_BASE_URL):
             problems.append("TRUSTED_MODEL and TRUSTED_MODEL_BASE_URL belong together: set both or neither")
         if self.EMBEDDING_PROVIDER == "local":
-            self.EMBEDDING_MODEL = self.EMBEDDING_MODEL or "BAAI/bge-small-en-v1.5"
+            self.EMBEDDING_MODEL = self.EMBEDDING_MODEL or DEFAULT_LOCAL_MODEL
             if self.EMBEDDING_MODEL_PATH and not Path(self.EMBEDDING_MODEL_PATH).is_dir():
                 problems.append(f"EMBEDDING_MODEL_PATH={self.EMBEDDING_MODEL_PATH!r} is not a folder")
         else:
@@ -432,17 +448,13 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError("\n  - ".join(problems))
         if self.KB_MIN_SIMILARITY is None:
-            self.KB_MIN_SIMILARITY = KB_MIN_SIMILARITY_LOCAL if self.EMBEDDING_PROVIDER == "local" else 0.0
+            measured = LOCAL_MODELS.get(self.EMBEDDING_MODEL) if self.EMBEDDING_PROVIDER == "local" else None
+            self.KB_MIN_SIMILARITY = measured.floor if measured else 0.0
         self.KEYCLOAK_URL = self.KEYCLOAK_URL.rstrip("/")
         self.KEYCLOAK_PUBLIC_URL = (self.KEYCLOAK_PUBLIC_URL or self.KEYCLOAK_URL).rstrip("/")
         self.AGENT_CLIENT_ID = (self.AGENT_CLIENT_ID or
                                 f"{self.API_URL.rstrip('/')}/.well-known/oauth-client/support-assistant.json")
         return self
-
-
-# The similarity floor for the default local model (bge-small-en-v1.5), from services/kb/tune.py on the demo
-# knowledge base: docs/kb-similarity-tuning.md.
-KB_MIN_SIMILARITY_LOCAL = 0.55
 
 
 def _holds_secret(name: str) -> bool:

@@ -31,8 +31,8 @@ article into its most common topic.
 ## Consequences
 
 - An article's similarity is its best chunk's, so a long article that mentions something once can rank on it.
-- The union and `max()` cannot use a vector index; fine at demo size. The HNSW item on the checklist must index both
-  tables (or move chunk 0 into `kb_article_chunks`).
+- The union and `max()` cannot use a vector index. None was added (ADR 0041); one would have to cover both tables (or
+  chunk 0 would move into `kb_article_chunks`).
 - The token check needs the local model's tokenizer; with an embeddings API only the word limit applies (API
   models read far more than 512 tokens).
 

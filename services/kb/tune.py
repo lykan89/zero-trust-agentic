@@ -14,6 +14,7 @@ article's best chunk), which shows how far apart meaning alone can tell them.
 The recommendation is the highest floor that keeps found@5 at its best, minus a safety margin of MARGIN (new
 articles and new wordings land a little lower than the ones measured here). The floor only filters the meaning
 half of search: keyword matches are kept whatever their similarity.
+The same counts at the recommended floor are then taken on CHECK, questions that nothing is tuned on.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from services import config, secrets
 from services.mcp_servers.kb_search import HYBRID_SQL
 
 from . import embeddings
-from .tuning_set import OFF_TOPIC, QUESTIONS
+from .tuning_set import CHECK, CHECK_OFF_TOPIC, OFF_TOPIC, QUESTIONS
 
 MARGIN = 0.02
 THRESHOLDS = [round(0.40 + 0.01 * i, 2) for i in range(41)]   # 0.40 .. 0.80
@@ -56,37 +57,42 @@ def search(conn: psycopg.Connection, tenant: str, question: str, vector: str, fl
     return [r[0] for r in conn.execute(HYBRID_SQL, params).fetchall()]
 
 
+def count(conn: psycopg.Connection, vectors: dict[str, str], floor: float, questions: list, off_topic: list) -> dict:
+    """The four counts of the docstring above, for one floor; and what search returned for each question it missed."""
+    found = [(t, q, rel, search(conn, t, q, vectors[q], floor)) for t, q, rel in questions]
+    n = len(questions)
+    return {
+        "threshold": floor,
+        "found_at_5": sum(bool(set(got) & rel) for _, _, rel, got in found) / n,
+        "found_at_1": sum(bool(set(got[:1]) & rel) for _, _, rel, got in found) / n,
+        "unrelated_per_question": sum(len(set(got) - rel) for _, _, rel, got in found) / n,
+        "off_topic_empty": sum(not search(conn, t, q, vectors[q], floor) for t, q in off_topic) / len(off_topic),
+        "missed": [{"tenant": t, "question": q, "relevant": sorted(rel), "got": got}
+                   for t, q, rel, got in found if not set(got) & rel],
+    }
+
+
 def measure() -> dict:
     with psycopg.connect(secrets.admin_database_url()) as conn:
         secrets.assume_owner_role(conn)   # the owner reads every section: a manager and HR together
-        vectors = {q: embeddings.to_pgvector(embeddings.embed_query(q)) for _, q, *_ in QUESTIONS + OFF_TOPIC}
+        vectors = {q: embeddings.to_pgvector(embeddings.embed_query(q))
+                   for _, q, *_ in QUESTIONS + OFF_TOPIC + CHECK + CHECK_OFF_TOPIC}
         best = {(t, q): similarities(conn, t, q) for t, q, *_ in QUESTIONS + OFF_TOPIC}
         if not any(best.values()):
             raise SystemExit("No article has a vector from this model yet: run python -m services.kb.index first.")
-        table = []
-        for floor in THRESHOLDS:
-            found = {(t, q): search(conn, t, q, vectors[q], floor) for t, q, _ in QUESTIONS}
-            off = [search(conn, t, q, vectors[q], floor) for t, q in OFF_TOPIC]
-            table.append({
-                "threshold": floor,
-                "found_at_5": sum(bool(set(found[(t, q)]) & rel) for t, q, rel in QUESTIONS) / len(QUESTIONS),
-                "found_at_1": sum(bool(set(found[(t, q)][:1]) & rel) for t, q, rel in QUESTIONS) / len(QUESTIONS),
-                "unrelated_per_question": sum(len([a for a in found[(t, q)] if a not in rel])
-                                              for t, q, rel in QUESTIONS) / len(QUESTIONS),
-                "off_topic_empty": sum(not r for r in off) / len(OFF_TOPIC),
-            })
-        recommended_floor = round(max(r["threshold"] for r in table
-                                      if r["found_at_5"] == max(x["found_at_5"] for x in table)) - MARGIN, 2)
-        misses = [{"tenant": t, "question": q, "relevant": sorted(rel), "got": got}
-                  for t, q, rel in QUESTIONS
-                  if not set(got := search(conn, t, q, vectors[q], recommended_floor)) & rel]
-    top = max(row["found_at_5"] for row in table)
-    edge = max(row["threshold"] for row in table if row["found_at_5"] == top)
+        table = [count(conn, vectors, floor, QUESTIONS, OFF_TOPIC) for floor in THRESHOLDS]
+        top = max(row["found_at_5"] for row in table)
+        edge = max(row["threshold"] for row in table if row["found_at_5"] == top)
+        recommended = round(edge - MARGIN, 2)
+        misses = count(conn, vectors, recommended, QUESTIONS, OFF_TOPIC)["missed"]
+        check = count(conn, vectors, recommended, CHECK, CHECK_OFF_TOPIC)
+    for row in table:
+        del row["missed"]
     return {
         "model": embeddings.model_id(), "questions": len(QUESTIONS), "off_topic_questions": len(OFF_TOPIC),
         "best_found_at_5": top, "highest_floor_keeping_it": edge, "margin": MARGIN,
-        "recommended": round(edge - MARGIN, 2), "current": config.KB_MIN_SIMILARITY, "table": table,
-        "missed_at_recommended": misses,
+        "recommended": recommended, "current": config.KB_MIN_SIMILARITY, "table": table,
+        "missed_at_recommended": misses, "check": {"questions": len(CHECK), **check},
         "per_question": [{"tenant": t, "question": q, "relevant": sorted(rel),
                           "best_relevant": round(max(best[(t, q)].get(a, -1) for a in rel), 3),
                           "best_unrelated": round(max((v for a, v in best[(t, q)].items() if a not in rel),
@@ -114,6 +120,10 @@ def main() -> None:
                   f"{row['unrelated_per_question']:18.1f}  {row['off_topic_empty']:15.0%}")
     print(f"\nHighest floor that loses no answer: {result['highest_floor_keeping_it']:.2f}; recommended (minus "
           f"{MARGIN}): {result['recommended']:.2f}; current KB_MIN_SIMILARITY: {result['current']:.2f}.")
+    check = result["check"]
+    print(f"At {check['threshold']:.2f}, {check['questions']} other questions that nothing is tuned on: "
+          f"found@5 {check['found_at_5']:.0%}, found@1 {check['found_at_1']:.0%}, "
+          f"off-topic empty {check['off_topic_empty']:.0%}.")
 
 
 if __name__ == "__main__":

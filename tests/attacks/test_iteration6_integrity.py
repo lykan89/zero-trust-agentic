@@ -56,10 +56,11 @@ def test_the_release_matches_its_signed_manifest(api):
     assert integrity.verify_all() == []
     health = api.get("/health").json()["integrity"]
     assert health["manifest"] == "ok" and health["mode"] == "enforce"
-    # The embedding model is pinned. The reranker (ADR 0021) and the upload detector (ADR 0030), which are off by
-    # default, may be pinned beside it.
+    # The embedding model is pinned. The other embedding model that was measured (ADR 0041), the reranker (ADR 0021) and
+    # the upload detector (ADR 0030), which are off by default, may be pinned beside it.
     assert config.EMBEDDING_MODEL in health["models"]
-    assert set(health["models"]) <= {config.EMBEDDING_MODEL, config.KB_RERANK_MODEL, config.INJECTION_MODEL_NAME}
+    assert set(health["models"]) <= {config.EMBEDDING_MODEL, config.KB_RERANK_MODEL, config.INJECTION_MODEL_NAME,
+                                     *config.LOCAL_MODELS}
 
 
 # ------------------------------------------------------------------ tool server rug pull (gateway)

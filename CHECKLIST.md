@@ -25,8 +25,10 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: search quality (search this file for "Search quality" and "HNSW"). Done: the README on one page, the rest
-  in docs/ and compared with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
+- **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
+  the six smaller findings of the outside audit (9, 22, 23, 25, 27, 28). Done: search measured on new questions, no vector
+  index, less memory for long uploads (B-179 to B-182, ADR 0041), the README on one page, the rest in docs/ and compared
+  with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
   poisoned web pages (B-171 to B-176, docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web
   researcher's own pod (finding 20, ADR 0040), the way out through DNS names (finding 3, ADR 0039), the browser sign-in (finding 24),
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
@@ -118,9 +120,10 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] A license. Without one, nobody else may use the code. To decide: MIT or Apache-2.0
 - [x] ~~README on one page, with a diagram, a two-minute demo, the ablation table and what is still open; the rest is in
       docs/how-it-works.md, setup.md, layout.md and history.md (B-177, B-178, 2026-12-26)~~
-- [ ] Low, upkeep: services/agent/graph.py opens with the graph of the first iterations and holds the two demo companies'
-      contacts (`CONTACTS`). `python -m services.migrate` runs all 17 files again each time, so an old file must stay safe
-      to repeat
+- [x] ~~Upkeep (2026-12-26): services/agent/graph.py describes the graph as it is, and the managers' addresses come from
+      the app's directory (B-182). `python -m services.migrate` still runs all 22 files each time (72 ms): a right that
+      somebody took away comes back that way. A test runs them all once more and compares; it found that the oldest file
+      gave a demoted manager the old role back (B-181)~~
 
 Checked and not added: the scheduled red team is not switched off. It runs once a night, and the hours in between show as
 skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
@@ -371,11 +374,13 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
       to the summarizer; manifest re-signed~~
 - [x] ~~Re-run the quality eval after the tighter injection note (2026-12-20): faithfulness 0.99 / 1.00, recall@k
       100 % in both modes, relevancy 0.76 / 0.69 (judge counts the one-line note; noisy), in docs/eval-results.md~~
-- [ ] Search quality: 5 of the 55 tuning questions are ranked out of the top 5 by unrelated articles (not by the
-      floor). Reranker added 2026-12-20 (services/kb/rerank.py, ADR 0021, tests/test_kb_rerank.py), MiniLM-L-6
-      pinned and measured: better on the tuning set, worse on the DeepEval questions, so off by default. Open: compare
-      a stronger model (`download --model Xenova/ms-marco-MiniLM-L-12-v2`, `jinaai/jina-reranker-v1-turbo-en`)
-- [ ] HNSW vector index once the embedding model is settled (must cover kb_article_chunks too, ADR 0019)
+- [ ] Search quality: measured and decided 2026-12-26 (ADR 0041): `BAAI/bge-base-en-v1.5` finds the right article for 71
+      of 78 new questions instead of 66, and all 5 tuning questions that were missed. To turn it on: fetch it, pin it
+      with the release key, sign, migrate
+- [x] ~~Reranker: a stronger one (MiniLM-L-12) compared 2026-12-26; it stays off, the larger embedding model does more for
+      less time (ADR 0021)~~
+- [x] ~~HNSW vector index: tried 2026-12-26 and not added. It is shared by all companies, and a small company would miss
+      most of its own articles; comparing every vector takes 80 ms with 5,000 pieces of text (ADR 0041)~~
 - [x] ~~Fold what lasts from the working notes into the README and docs/adr/ (2026-12-17); the notes themselves
       moved to `.local/working_doc_temp.md` (not committed) on 2026-12-20~~
 - [x] ~~Multilingual and encoded input (2026-12-26): the eval has Hindi, Chinese, ROT13 and English in Cyrillic letters

@@ -456,4 +456,4 @@ def test_18_web_text_is_never_kept_as_knowledge(web, run_steps):
     assert web.questions == [QUESTION] and result["taint"]["untrusted"] is True
     assert kept() == before
     if cache.enabled():
-        assert cache.lookup(ALICE, QUESTION, prompt_digest()) is None
+        assert cache.lookup(ALICE, QUESTION, prompt_digest(ALICE)) is None

@@ -1,15 +1,22 @@
 """Text embeddings for knowledge base search.
 
-EMBEDDING_PROVIDER=local (default): a small open model (BAAI/bge-small-en-v1.5, 384 dims)
+EMBEDDING_PROVIDER=local (default): a small open model (services/config.py, DEFAULT_LOCAL_MODEL)
 run on this machine's CPU with fastembed (ONNX Runtime). No key, no cost, and no article
-text leaves the machine. The model (~67 MB) downloads once into EMBEDDING_CACHE_DIR;
+text leaves the machine. The model downloads once into EMBEDDING_CACHE_DIR;
 EMBEDDING_MODEL_PATH loads it from a folder instead, for machines with no internet.
 EMBEDDING_PROVIDER=openai: any OpenAI-compatible /embeddings API (OpenAI, Ollama, vLLM,
 OpenRouter, ...), configured by the EMBEDDING_* settings. Separate from the chat model's
 OPENAI_* settings, because a chat provider may have no embeddings API (DeepSeek has none).
+
+Another local model (docs/adr/0041): only files with a pin in the signed manifest are loaded, so it is fetched and
+pinned first, by whoever has the release key, and then every article gets a new vector:
+    python -m services.kb.embeddings download --model BAAI/bge-base-en-v1.5
+    python -m services.integrity sign --pin-model      # with EMBEDDING_MODEL=BAAI/bge-base-en-v1.5
+    python -m services.migrate
 """
 from __future__ import annotations
 
+import argparse
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -19,8 +26,12 @@ import logfire
 from services import config, log_privacy
 
 
-# bge-small-en-v1.5 (BERT): 512 positions; fastembed truncates anything longer without a word.
+# The bge models (BERT): 512 positions; fastembed truncates anything longer without a word.
 LOCAL_MAX_TOKENS = 512
+# Texts embedded at once. All of a batch is in memory together: with fastembed's own 256, one long upload took 2.2 GB,
+# and two at a time would have ended the API's pod. With 8 it is 0.35 GB and no slower (docs/adr/0041).
+LOCAL_BATCH = 8
+FILES = ["config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "model_optimized.onnx"]
 
 
 def model_id() -> str:
@@ -129,7 +140,7 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []
     if config.EMBEDDING_PROVIDER == "local":
-        return [v.tolist() for v in _local_model().passage_embed(texts)]
+        return [v.tolist() for v in _local_model().passage_embed(texts, batch_size=LOCAL_BATCH)]
     response = _api_client().embeddings.create(model=config.EMBEDDING_MODEL, input=texts)
     return [d.embedding for d in sorted(response.data, key=lambda d: d.index)]
 
@@ -145,3 +156,30 @@ def embed_query(text: str) -> list[float]:
 def to_pgvector(vector: list[float]) -> str:
     """pgvector's text form, '[0.1,0.2,...]', cast with ::vector in SQL (no extra driver package)."""
     return "[" + ",".join(f"{x:.7g}" for x in vector) + "]"
+
+
+def download(model: str) -> Path:
+    """The files of a model in LOCAL_MODELS into EMBEDDING_CACHE_DIR, at the revision that was measured. Nothing is
+    loaded: `python -m services.integrity sign --pin-model` hashes them next."""
+    from huggingface_hub import snapshot_download
+
+    known = config.LOCAL_MODELS.get(model)
+    if known is None:
+        raise SystemExit(f"{model} is not in LOCAL_MODELS (services/config.py): add its repository, the revision and "
+                         f"the floor you measured. Known: {', '.join(config.LOCAL_MODELS)}")
+    return Path(snapshot_download(repo_id=known.source, revision=known.revision, cache_dir=config.EMBEDDING_CACHE_DIR,
+                                  allow_patterns=FILES))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m services.kb.embeddings", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    fetch = sub.add_parser("download", help="fetch a local model's files, to pin them")
+    fetch.add_argument("--model", default=config.DEFAULT_LOCAL_MODEL, help="one of LOCAL_MODELS in services/config.py")
+    args = parser.parse_args(argv)
+    print(f"downloaded {args.model} to {download(args.model)}\n"
+          f"next, with EMBEDDING_MODEL={args.model}: python -m services.integrity sign --pin-model")
+
+
+if __name__ == "__main__":
+    main()
