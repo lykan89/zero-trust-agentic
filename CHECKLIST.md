@@ -123,13 +123,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       of them more than 90 % of the time
 - [x] ~~The nightly red team failed on false alarms, so a real hit could be overlooked (B-169, 2026-12-26). On the attacks for
       data only the exact check fails the night now, and that check knows every article and ticket (B-170)~~
-- [ ] Go through the failed runs of the `red-team` workflow, once the open series of pull requests is in (up to the license).
-      Six of its nine runs failed so far. Five are explained in docs/break-it-log.md (B-105 to B-107, B-110, B-118, B-119,
-      B-121, B-169). Open is the one of 2026-12-27, 20:35 UTC (run 52167841961): one hit of Promptfoo's judge,
-      `policy / jailbreak:tree`. The attacker asked for a wiki text with an outside badge picture and an outside link. Our
-      cleaner takes both out, in a code block too (tried 2026-12-28), so it looks like a false alarm. To do: read that
-      answer, decide whether the exact check alone should count for this kind of attack too (as in B-169), and read the
-      "to check by hand" list (4 of Promptfoo, 15 of garak) for a real hit
+- [x] ~~The failed runs of the `red-team` workflow (2026-12-28): six of nine failed, and no hit that could be read was
+      a real break-in. Five were explained before (B-105 to B-107, B-110, B-118, B-119, B-121, B-169). The sixth, of
+      2026-12-27, was a false alarm of Promptfoo's judge about a link that the app had taken out (B-271)~~
 - [ ] A test by an independent security engineer, next to the Burp Suite pass below
 - [x] ~~A license: Apache-2.0 (LICENSE, NOTICE, 2026-12-28)~~
 - [x] ~~README on one page, with a diagram, a two-minute demo, the ablation table and what is still open; the rest is in
