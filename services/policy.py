@@ -256,9 +256,10 @@ def daily_budget(role: str) -> dict[str, dict[str, float]]:
     stop: {"person": {"tokens", "cost_usd"}, "company": {...}} (policy table "daily_budgets"). Raises
     PolicyUnavailable."""
     limits = query("zta/daily_budget", {"role": role})
-    if not isinstance(limits, dict):
-        raise PolicyUnavailable("no daily_budget")
-    return limits
+    try:
+        return {who: {key: float(limits[who][key]) for key in ("tokens", "cost_usd")} for who in ("person", "company")}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PolicyUnavailable("no daily_budget") from exc
 
 
 def may_kill(*, actor_user: str, actor_role: str, actor_tenant: str, scope: str, tenant: str,

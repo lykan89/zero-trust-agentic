@@ -12,6 +12,9 @@ for _name in IN_PROCESS:
     os.environ[_name] = ""
 # No eval searches the real web: its pages change from day to day, and every question would cost credits.
 os.environ["WEB_RESEARCH"] = "off"
+# A whole evaluation is more than one person's day (docs/adr/0042). It is checked like any other setting: they start
+# only with LOGFIRE_ENVIRONMENT=local.
+os.environ["MODEL_DAILY_LIMITS"] = "off"
 
 
 def warn_if_tickets_end_the_run() -> None:

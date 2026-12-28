@@ -43,7 +43,8 @@ OPA (one more secret, and reading a decision is not sensitive).
 - Each person's first run starts a new Lambda environment: slower, and AWS charges a little for each one.
 - The session stack can only be planned on the PC, not in CI.
 - A repository that is moved or made again has new ids: change `github_owner_id` and `github_repository_id`.
-- Not solved: the session state still holds the secrets (encrypted). OPA has no TLS inside the cluster.
+- Not solved: the session state still holds the secrets (encrypted). OPA has no TLS inside the cluster (since
+  2026-12-26 what leaves a machine is encrypted: ADR 0043).
 - Not checked on AWS: tenant isolation together with the function's VPC, and the subject GitHub really sends.
 
 ## Update, 2026-12-22: what the first apply on AWS showed

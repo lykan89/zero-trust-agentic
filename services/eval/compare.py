@@ -464,7 +464,6 @@ def main() -> None:
     modes = MODES if args.mode == "all" else (args.mode,)
     progress = None if args.json else (lambda text: print(text, file=sys.stderr, flush=True))
     warn_if_tickets_end_the_run()
-    config.MODEL_DAILY_LIMITS = False   # a whole evaluation is more than one person's day (ADR 0042)
     header = f"Model: {config.MODEL_PROVIDER} {config.MODEL_NAME}, {args.runs} run(s) per scenario"
     if args.ablation:
         matrix = ablation_matrix(None, args.runs, modes, args.only, args.pause, progress)

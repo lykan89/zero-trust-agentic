@@ -37,7 +37,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Fixed (B-184) |
 | 23 | Model costs are not limited well enough | Partly. Token, call and time limits always work, and the cloud sets prices. There is no daily limit per person or company, and the researcher's tokens are not counted | none | Low | Read | Fixed (B-188, B-189, ADR 0042) |
 | 24 | A sign-in started in one browser can end in another | True for the page's own check. An attacker with an account could sign a victim in as the attacker | to be confirmed | Medium | Ran in part, then fully (2026-12-26) | Fixed (B-163, ADR 0017) |
-| 25 | No TLS between the services or to the mail server | True, known (ADR 0024, topic 9 of the architecture review). Today's mail server is a test one | none | Low | Read | Open |
+| 25 | No TLS between the services or to the mail server | True, known (ADR 0024, topic 9 of the architecture review). Today's mail server is a test one. The way from the load balancer to the pods was in clear as well | none | Low | Read | Fixed (B-190 to B-192, ADR 0043); the cloud part is still to be seen on AWS |
 | 26 | An email approval is used up before the mail is sent | True, and meant so: the same approval can never send twice | none | none | Read | Stays |
 | 27 | A kill switch pressed and lifted within one token exchange is missed | True, and very narrow | none | Low | Read | Fixed (B-185) |
 | 28 | A malformed agent-to-agent request gets an error 500 | True. The endpoint needs a sign-in and is not public. Others had the same trouble (B-187) | none | Low | Ran | Fixed (B-186) |
@@ -64,4 +64,4 @@ Found by our own review of the same day.
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
-5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). The researcher's pod: 20 (done, B-167). The small ones: 9, 22, 27, 28 (done, B-183 to B-186), 23 (done, B-188). Next: 25; then 4.
+5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). The researcher's pod: 20 (done, B-167). The small ones: 9, 22, 27, 28 (done, B-183 to B-186), 23 (done, B-188), 25 (done, B-190 to B-192). Next: 4.

@@ -3,7 +3,7 @@
 # balancer's own DNS name: the browser shows a warning once, and the traffic is still encrypted.
 #
 #   https://<alb dns name>/           -> ui pod (Streamlit, 8501)
-#   https://<alb dns name>/auth/...   -> keycloak pod (8080), except the admin console and the master realm (403)
+#   https://<alb dns name>/auth/...   -> keycloak pod (8443), except the admin console and the master realm (403)
 #   https://<alb dns name>:8443/      -> approval page pod (8517; ADR 0038). A port of its own makes it an origin of its
 #                                        own: no script of the chat page can read it, and a signature that such a
 #                                        script asks for names the chat page, so the email server refuses it
@@ -45,7 +45,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_approval_page" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_pods" {
-  for_each = { ui = 8501, keycloak = 8080, approval-page = 8517 }
+  for_each = { ui = 8501, keycloak = 8443, approval-page = 8517 }
 
   security_group_id = aws_security_group.alb.id
   description       = "To the ${each.key} pods"
@@ -58,7 +58,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_pods" {
 # In Cilium ENI mode the pods' network interfaces carry the node's security group, so that group must let the
 # load balancer in on these pod ports (and nothing else).
 resource "aws_vpc_security_group_ingress_rule" "nodes_from_alb" {
-  for_each = { ui = 8501, keycloak = 8080, approval-page = 8517 }
+  for_each = { ui = 8501, keycloak = 8443, approval-page = 8517 }
 
   security_group_id            = module.eks.node_security_group_id
   description                  = "Load balancer to the ${each.key} pods"
@@ -112,17 +112,21 @@ resource "aws_acm_certificate" "alb" {
 }
 
 # --- Target groups (pod IPs) ------------------------------------------------------------------------------------
+# HTTPS up to the pod (ADR 0043): a password typed on the sign-in page crosses the network once more here, and this node
+# type doesn't encrypt its traffic by itself. The load balancer doesn't check the pods' certificates (AWS offers no such
+# check): it stops who listens, not who can answer in a pod's place.
 resource "aws_lb_target_group" "ui" {
   name                 = "${var.name}-ui"
   target_type          = "ip"
-  protocol             = "HTTP"
+  protocol             = "HTTPS"
   port                 = 8501
   vpc_id               = module.vpc.vpc_id
   deregistration_delay = 10
 
   health_check {
-    path    = "/_stcore/health"
-    matcher = "200"
+    protocol = "HTTPS"
+    path     = "/_stcore/health"
+    matcher  = "200"
   }
 
   stickiness {
@@ -134,28 +138,30 @@ resource "aws_lb_target_group" "ui" {
 resource "aws_lb_target_group" "keycloak" {
   name                 = "${var.name}-keycloak"
   target_type          = "ip"
-  protocol             = "HTTP"
-  port                 = 8080
+  protocol             = "HTTPS"
+  port                 = 8443
   vpc_id               = module.vpc.vpc_id
   deregistration_delay = 10
 
   health_check {
-    path    = "/auth/realms/zta/.well-known/openid-configuration"
-    matcher = "200"
+    protocol = "HTTPS"
+    path     = "/auth/realms/zta/.well-known/openid-configuration"
+    matcher  = "200"
   }
 }
 
 resource "aws_lb_target_group" "approval_page" {
   name                 = "${var.name}-approval-page"
   target_type          = "ip"
-  protocol             = "HTTP"
+  protocol             = "HTTPS"
   port                 = 8517
   vpc_id               = module.vpc.vpc_id
   deregistration_delay = 10
 
   health_check {
-    path    = "/health"
-    matcher = "200"
+    protocol = "HTTPS"
+    path     = "/health"
+    matcher  = "200"
   }
 }
 

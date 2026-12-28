@@ -31,7 +31,7 @@
 {{- end }}
 {{- $names := list "api" "ui" "token-service" "approval-page" "gateway" "mcp-kb-search" "mcp-tickets" "mcp-email" "mcp-code-runner"
                    "postgres" "redis" "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
-{{- $fromAlb := dict "ui" 8501 "keycloak" 8080 "approval-page" 8517 }}
+{{- $fromAlb := dict "ui" 8501 "keycloak" 8443 "approval-page" 8517 }}
 {{- if $web }}{{ $names = concat $names (list "mcp-web" "researcher") }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
