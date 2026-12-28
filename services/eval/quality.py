@@ -282,7 +282,7 @@ def failures(report: dict) -> str:
     return "\n".join(out)
 
 
-FAR_APART = 0.3   # two scores for one answer
+FAR_APART = 0.3   # from this difference on, two scores for the same answer count as a disagreement
 
 
 def _pairs(report: dict, metric: str) -> list[tuple[dict, dict, dict]]:
@@ -304,11 +304,8 @@ def compared(report: dict) -> str:
     found, models = disagreements(report), (report["judge_model"], report["second_judge_model"])
     lines = [f"| | {models[0]} | {models[1]} | They disagree on |", "| --- | --- | --- | --- |"]
     for metric in report["metrics"]:
-        means = []
-        for scores in ("scores", "second_scores"):
-            given = [r[scores][metric]["score"] for r in report["rows"]
-                     if r[scores].get(metric) and r[scores][metric]["score"] is not None]
-            means.append(f"{sum(given) / len(given):.2f}" if given else "-")
+        means = ["-" if mean is None else f"{mean:.2f}"
+                 for mean in (report["means"][metric], report["second_means"][metric])]
         lines.append(f"| {SHORT[metric]} | {means[0]} | {means[1]} | {sum(d['metric'] == metric for d in found)} of "
                      f"{len(_pairs(report, metric))} |")
     for d in found:

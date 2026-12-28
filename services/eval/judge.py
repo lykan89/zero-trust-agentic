@@ -73,6 +73,7 @@ def both_from_config() -> tuple[JudgeSettings, JudgeSettings]:
                          "OPENAI_MODEL (with EVAL_JUDGE_API_KEY and EVAL_JUDGE_BASE_URL if another provider has it)")
     other = settings_from_config()
     extra = config.OPENAI_EXTRA_BODY
+    # A judge should give the same answer the same score: 0 here, whatever the chat uses. Empty: the model takes none.
     own = JudgeSettings(model=config.OPENAI_MODEL, api_key=config.OPENAI_API_KEY, base_url=config.OPENAI_BASE_URL,
                         temperature=0.0 if config.OPENAI_TEMPERATURE.strip() else None,
                         extra_body=json.loads(extra) if extra else {})

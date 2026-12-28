@@ -13,8 +13,9 @@
 #   REDTEAM_MODEL_API_KEY   a DeepSeek key made for this alone, with a small spending limit
 # This repository is public, and so are a run's log, its summary and its files. They show counts only. The attacks and the
 # answers are locked for the owner's key (redteam/results-key.crt, redteam/sealed.py, docs/adr/0048).
-# The model key reaches one step only. The three tools bring hundreds of packages of their own, so the job holds nothing else
-# worth taking: a token that may only read this public repository, demo data, and an app that lives as long as the job.
+# The model key reaches two steps only: the attack, and the check that no result holds it. The three tools bring hundreds
+# of packages of their own, so the job holds nothing else worth taking: a token that may only read this public repository,
+# demo data, and an app that lives as long as the job.
 name: red-team
 
 on:

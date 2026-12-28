@@ -149,8 +149,8 @@ def test_the_workflow_shows_counts_and_keeps_only_the_locked_file():
     text = json.dumps(steps)
     assert "counts.md" in text and "summary.md" not in text
     names = [step.get("name", step.get("uses", "")) for step in steps]
-    upload = next(step for step in steps if "upload-artifact" in step.get("uses", ""))
-    assert upload["with"]["path"] == "redteam/results/red-team-results.p7m"
+    [upload] = [step for step in steps if "upload-artifact" in step.get("uses", "")]   # a second one could show it all
+    assert upload["if"] == "always()" and upload["with"]["path"] == "redteam/results/red-team-results.p7m"
     lock = next(step for step in steps if "redteam.sealed lock" in step.get("run", ""))
     assert lock["if"] == "always()" and names.index(lock["name"]) < steps.index(upload)
 

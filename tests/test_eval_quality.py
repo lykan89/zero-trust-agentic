@@ -321,7 +321,9 @@ def test_where_two_judges_disagree():
     second = {"faithfulness": _cell(0.4, False, "the 45 minutes are made up"), "answer_relevancy": _cell(0.8, True),
               "contextual_recall": _cell(0.2, False), "contextual_precision": _cell(0.7, True)}
     report = {"metrics": list(quality.METRICS), "threshold": 0.7, "judge_model": "own", "second_judge_model": "other",
-              "rows": [_row("a", first) | {"second_scores": second}]}
+              "rows": [_row("a", first) | {"second_scores": second}],
+              **quality.summary([_row("a", first)], quality.METRICS),
+              "second_means": quality.summary([_row("a", second)], quality.METRICS)["means"]}
     told = quality.disagreements(report)
     assert [(d["case"], d["metric"]) for d in told] == [("a", "faithfulness"), ("a", "contextual_precision")]
     assert (told[0]["scores"], told[0]["reasons"]) == ([0.9, 0.4], ["all backed", "the 45 minutes are made up"])
