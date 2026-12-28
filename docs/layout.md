@@ -103,10 +103,9 @@ docker-compose.yml          the local services: Postgres, Redis, Vault, Keycloak
 redteam/                    Promptfoo, PyRIT and garak against the running app (python redteam/run.py); dojo/ puts our rules in
                             front of the AgentDojo benchmark's tools (python -m redteam.dojo.bench); sealed.py locks and opens
                             the results of the nightly run
-review_bot/                 the review of each pull request by a model (review_bot/README.md)
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 semgrep/                    our own rules for the code, tested by tests/semgrep/ (docs/code-scanning.md)
 hooks/                      the style check of the pre-commit hook
-.github/                    CI, the signed image, the nightly red team, the review bot, the check of the detection rules
+.github/                    CI, the signed image, the nightly red team, the check of the detection rules
 docs/                       how it works, setup, history, development model, issue log, faults, ADRs, eval and red-team results
 ```

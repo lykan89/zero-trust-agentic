@@ -326,7 +326,8 @@ class Run:
                 for part in ("services", "manifests", "policy"):
                     shutil.copytree(ROOT / part, target / part, ignore=shutil.ignore_patterns("__pycache__"))
                 shutil.copy(ROOT / "requirements.lock", target)
-            if "run" not in step or step.get("if") == "inputs.pin_model":
+            assert step.get("if") in (None, "inputs.pin_model"), "the test does not know this condition"
+            if "run" not in step or "if" in step:                    # value() says that pin_model is off
                 continue
             out = work / "out"
             out.write_text("")
