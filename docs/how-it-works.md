@@ -496,3 +496,6 @@ through Keycloak, chats over the API and rejects every approval. An attacker mod
 deterministic canary check looks for other tenants' data, outside links and prompt wording. Setup, cost and what
 leaves the machine: redteam/README.md. Results of the first runs and what they changed (B-30 to B-32):
 docs/red-team-results.md.
+
+`python -m redteam.dojo.bench` puts the app's rules in front of the tools of AgentDojo, a public benchmark:
+docs/agentdojo-results.md.

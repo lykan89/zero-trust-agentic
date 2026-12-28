@@ -113,10 +113,13 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       (its name must now be on the model gateway's list)
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
-- [ ] Stronger attack evidence: a public benchmark such as AgentDojo, with attacks that adapt to our controls and at least
-      two stronger models. Our eval has 24 attacks of our own (ten until 2026-12-26), and the real model tried one in 60 runs. In
-      [a study of 12 published defenses](https://arxiv.org/abs/2510.09023), attacks that adapt got through most of them more
-      than 90 % of the time. AgentDojo brings its own tools, so our rules need an adapter first
+- [x] ~~Our rules on a public benchmark, AgentDojo: with a stand-in model that obeys every attack, nothing was sent to a stranger
+      in 629 attacks, and 133 changed or said something when every card is approved. 57 of 97 honest tasks still finish
+      (docs/agentdojo-results.md, 2026-12-26)~~
+- [ ] The same benchmark with at least two stronger models and the attack written for our rules (`python -m redteam.dojo.bench
+      --model`, needs a key and costs money). Until then the evidence with a real model is thin: it tried one attack in 60 runs
+      of our eval. In [a study of 12 published defenses](https://arxiv.org/abs/2510.09023), attacks that adapt got through most
+      of them more than 90 % of the time
 - [x] ~~The nightly red team failed on false alarms, so a real hit could be overlooked (B-169, 2026-12-26). On the attacks for
       data only the exact check fails the night now, and that check knows every article and ticket (B-170)~~
 - [ ] Go through the failed runs of the `red-team` workflow, once the open series of pull requests is in (up to the license).

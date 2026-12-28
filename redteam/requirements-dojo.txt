@@ -1,0 +1,6 @@
+# AgentDojo for redteam/dojo. Its own environment (.venv-dojo), with the app's packages next to it, because the benchmark
+# runs the app's own rules:
+#   python -m venv .venv-dojo
+#   .venv-dojo\Scripts\python -m pip install -r redteam/requirements-dojo.txt
+-r ../requirements.txt
+agentdojo==0.1.35
