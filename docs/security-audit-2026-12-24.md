@@ -21,7 +21,7 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 6 | "The sandbox holds no secrets" is not true on Lambda | The same issue as 5 | Critical | See 5 | Ran, not on AWS | See 5 |
 | 7 | The gateway's and the researcher's database logins may name any company | True, known since ADR 0029. The upload login and the web logins may too, which the audit missed | High | Medium | Ran | Fixed (B-148, ADR 0034) |
 | 8 | A small DOCX unpacks to gigabytes before its size is checked | True: 1 MB used 2 GB of memory | High | High | Ran | Fixed (B-129) |
-| 9 | The Lambda sandbox collects all output before cutting it | True, but it ends only that person's own call; the next one worked | High | Low | Ran, not on AWS | Open |
+| 9 | The Lambda sandbox collects all output before cutting it | True, but it ends only that person's own call; the next one worked | High | Low | Ran, not on AWS | Fixed (B-183), on AWS once infra/persistent is applied |
 | 10 | The approval of a web search is not used up | True, but only the same question can be asked again, within two minutes and the daily limit | High | Low | Read | Fixed (B-155, ADR 0036) |
 | 11 | The database can't tell whether a person really approved | True, known since ADR 0029. Needs a signature from the approver's own passkey | High | High | Read | Fixed for emails (B-159, ADR 0037: an approval needs somebody who is signed in; B-161, ADR 0038: each approver signs the exact email). It holds where the email server runs on its own, as on AWS |
 | 12 | A short paste counts as the person's own words | True, known since ADR 0027. The email still needs an approval, but its card may say "in their own words" about pasted text | High | Medium | Ran | Fixed (B-157, ADR 0036) |
@@ -34,13 +34,13 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 19 | Uploads: the size is checked late, and no company has a quota | Partly. There is no quota on the shared 1 GB. The upload API can't be reached from the internet; the open end is the upload page, which allows Streamlit's default of 200 MB | none | Low | Ran | Fixed (B-153, ADR 0035) |
 | 20 | The researcher runs in the API's pod | True: it has the API's network rules and AWS identity, and also the API's `/tmp` | High | Medium | Read, then ran on a test cluster (2026-12-26) | Fixed (B-167, ADR 0040) |
 | 21 | The counter of web searches trusts its caller | True, but that service holds the search key itself, so it can only use up another company's day | Medium | Low | Ran | Fixed (B-148, ADR 0034) |
-| 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Open |
+| 22 | Plan mode offers tools it can't run | True. A bug that fails safely | none | Low | Read | Fixed (B-184) |
 | 23 | Model costs are not limited well enough | Partly. Token, call and time limits always work, and the cloud sets prices. There is no daily limit per person or company, and the researcher's tokens are not counted | none | Low | Read | Open |
 | 24 | A sign-in started in one browser can end in another | True for the page's own check. An attacker with an account could sign a victim in as the attacker | to be confirmed | Medium | Ran in part, then fully (2026-12-26) | Fixed (B-163, ADR 0017) |
 | 25 | No TLS between the services or to the mail server | True, known (ADR 0024, topic 9 of the architecture review). Today's mail server is a test one | none | Low | Read | Open |
 | 26 | An email approval is used up before the mail is sent | True, and meant so: the same approval can never send twice | none | none | Read | Stays |
-| 27 | A kill switch pressed and lifted within one token exchange is missed | True, and very narrow | none | Low | Read | Open |
-| 28 | A malformed agent-to-agent request gets an error 500 | True. The endpoint needs a sign-in and is not public | none | Low | Ran | Open |
+| 27 | A kill switch pressed and lifted within one token exchange is missed | True, and very narrow | none | Low | Read | Fixed (B-185) |
+| 28 | A malformed agent-to-agent request gets an error 500 | True. The endpoint needs a sign-in and is not public. Others had the same trouble (B-187) | none | Low | Ran | Fixed (B-186) |
 
 ## What the audit missed
 
@@ -64,4 +64,4 @@ Found by our own review of the same day.
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
 3. The sandbox's keys: 5 and 6, after a test on AWS.
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
-5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). The researcher's pod: 20 (done, B-167). Next: 4; the rest.
+5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). The researcher's pod: 20 (done, B-167). The small ones: 9, 22, 27, 28 (done, B-183 to B-186). Next: 23, 25; then 4.

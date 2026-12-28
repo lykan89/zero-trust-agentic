@@ -11,9 +11,10 @@ from services import db, policy
 def known(tenant: str) -> str:
     """Such as "Tom (manager): tom@foodcart.test", or "none": also when the policy engine can't name the domain."""
     try:
-        domain = policy.table("tenant_email_domains").get(tenant)
-    except (policy.PolicyUnavailable, AttributeError):   # no answer, or one without this table
+        domains = policy.table("tenant_email_domains")
+    except policy.PolicyUnavailable:
         return "none"
+    domain = domains.get(tenant) if isinstance(domains, dict) else None   # an answer without this table is None
     if not domain:
         return "none"
     managers = db.app_rows("SELECT username, display_name FROM app_users WHERE tenant = %s AND role = 'manager' "

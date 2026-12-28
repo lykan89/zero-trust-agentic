@@ -57,10 +57,11 @@ from services.gateway.client import ToolCallFailed, call_with_token
 from services.token_service import client as token_service
 from services.web import sanitize, sources
 
-from . import cards
+from . import cards, incoming
 
 NAME = "web-researcher"
 SKILL = "web_research"
+MAX_REQUEST = 64 * 1024  # bytes; a question has 200 characters
 MAX_BRIEF = 3000         # characters of the model's text; the source list comes on top
 MAX_BRIEF_TOKENS = 600   # the model's answer; the brief is short by design
 
@@ -250,11 +251,8 @@ def research(ctx: SecurityContext, question: str, search: Callable[[], tuple[lis
 
 def _question_of(body: dict, claims: dict) -> tuple[str, dict]:
     """(the question, the A2A message) if it is the one the token was made for."""
-    params = body.get("params")
-    message = params.get("message") if isinstance(params, dict) else None
-    message = message if isinstance(message, dict) else {}
-    parts = message.get("parts")
-    texts = [p.get("text") for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
+    message = incoming.message(body)
+    texts = incoming.texts(message)
     try:
         question = tool_args.validate("research", {"question": texts[0] if len(texts) == 1 else None})["question"]
     except tool_args.BadArguments as exc:
@@ -266,7 +264,7 @@ def _question_of(body: dict, claims: dict) -> tuple[str, dict]:
 
 def _work(token: str, body: dict, exchange: Callable[[dict], str]) -> JSONResponse:
     """Blocking part (database, gateway): verify, check the kill switch, research, audit."""
-    rpc_id = body.get("id")
+    rpc_id = incoming.rpc_id(body)
     try:
         claims = agent_tokens.verify(token, NAME)
     except agent_tokens.InvalidAgentToken as exc:
@@ -292,7 +290,7 @@ def _work(token: str, body: dict, exchange: Callable[[dict], str]) -> JSONRespon
                                         "question": observability.content(question)} | out["detail"], actor=ctx.user)
     logfire.info("web-researcher answered for {user}: {count} page(s), {dropped} left out", user=ctx.user,
                  count=len(out["sources"]), dropped=out["dropped"], tenant=ctx.tenant)
-    task = {"id": task_id, "contextId": str(message.get("contextId") or uuid.uuid4()),
+    task = {"id": task_id, "contextId": str(incoming.conversation(message)),
             "status": {"state": "TASK_STATE_COMPLETED",
                        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds")},
             "artifacts": [{"artifactId": str(uuid.uuid4()), "name": "brief", "parts": [{"text": out["text"]}],
@@ -317,11 +315,11 @@ def build_app(exchange: Callable[[dict], str], own_process: bool) -> Starlette:
             return _error(-32001, "A delegation token is needed (Authorization: Bearer).", status=401)
         try:
             body = await request.json()
-        except ValueError:
+        except (ValueError, RecursionError):   # the second: thousands of brackets in each other
             return _error(-32700, "Not JSON.", status=400)
         if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or body.get("method") != "SendMessage":
             return _error(-32601, "Only the JSON-RPC method SendMessage.",
-                          body.get("id") if isinstance(body, dict) else None)
+                          incoming.rpc_id(body))
         return await run_in_threadpool(_work, token, body, exchange)
 
     @contextlib.asynccontextmanager
@@ -332,7 +330,8 @@ def build_app(exchange: Callable[[dict], str], own_process: bool) -> Starlette:
         yield
 
     return Starlette(routes=[Route(cards.CARD_PATH, agent_card, methods=["GET"]),
-                             Route("/a2a", a2a, methods=["POST"])], lifespan=lifespan)
+                             Route("/a2a", a2a, methods=["POST"])], lifespan=lifespan,
+                     max_body_size=MAX_REQUEST)
 
 
 in_process_app = build_app(_exchange_here, own_process=False)   # services/a2a/client.py reaches it through ASGI

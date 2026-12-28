@@ -20,6 +20,7 @@ services/log_privacy.py     what may leave the process in a log: digests, pseudo
 services/redis_store.py     Redis client (semantic cache)
 services/tool_args.py       Pydantic schemas for every tool's arguments (ADR 0018)
 services/disguise.py        letters nobody sees, and letters of another alphabet that look like ours
+services/bad_requests.py    the answer to a request of the wrong form: what was expected, not what was sent
 services/sandbox.py         run_python: the container on a PC, the Lambda function on AWS
 services/sandbox_lambda/handler.py  that Lambda function
 services/cloud.py           the AWS clients, made only when a cloud setting asks for them
@@ -58,7 +59,8 @@ services/token_service/     the token service: what it gives (issue.py), over HT
 services/gateway/           the tool gateway (main.py), tool manifest pinning (manifests.py), the agent's MCP client (client.py)
 services/mcp_servers/       one MCP server per tool: kb_search.py, tickets.py, email_sender.py, code_runner.py, web_search.py;
                             what each does first, checking the tool token again: common.py
-services/a2a/               Agent Cards (cards.py), web-researcher (researcher.py), delegate() (client.py), POST /a2a (server.py)
+services/a2a/               Agent Cards (cards.py), web-researcher (researcher.py), delegate() (client.py), POST /a2a (server.py),
+                            reading what another agent sent (incoming.py)
 services/web/               web research: the Firecrawl call (firecrawl.py), the page checks (sanitize.py), the source list
                             (sources.py), the daily counter (quota.py)
 services/ingest/            uploads (python -m services.ingest): the steps in order (pipeline.py), the real file type (detect.py),

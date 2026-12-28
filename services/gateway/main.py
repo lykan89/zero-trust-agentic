@@ -125,7 +125,8 @@ def _check(headers: dict[str, str]) -> tuple[int, dict, Caller | None, dict]:
     if not method or not name:
         detail |= {"verdict": "deny", "rule": "mcp_headers"}
         return 400, _rpc_error(-32600, "Mcp-Method and Mcp-Name headers are required."), caller, detail
-    kill = (killswitch.token_revoked(caller, token_id=claims["parent_jti"], issued_at=claims["iat"])
+    issued_at = claims.get("parent_iat", claims["iat"])   # of the person's own token, not of this one (B-185)
+    kill = (killswitch.token_revoked(caller, token_id=claims["parent_jti"], issued_at=issued_at)
             or killswitch.blocking(caller))
     if kill:
         detail |= {"verdict": "deny", "rule": "kill_switch", "kill": kill.get("id")}

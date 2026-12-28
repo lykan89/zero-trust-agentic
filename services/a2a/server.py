@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 
 from services import disguise
 
-from . import cards
+from . import cards, incoming
 
 STATES = {"done": "TASK_STATE_COMPLETED", "approval_required": "TASK_STATE_INPUT_REQUIRED",
           "waiting_for_approver": "TASK_STATE_INPUT_REQUIRED", "stopped": "TASK_STATE_FAILED"}
@@ -32,26 +32,27 @@ def _error(rpc_id, code: int, message: str, status: int = 200) -> JSONResponse:
                         status_code=status)
 
 
-def _conversation(context_id: Any) -> uuid.UUID:
-    try:
-        return uuid.UUID(str(context_id))
-    except ValueError:
-        return uuid.uuid4()
+def _text(parts: list[Any]) -> str:
+    """The message, or "" if there is none that can be read. As POST /chat does it: a message of letters nobody sees is
+    an empty one."""
+    sent = [part for part in parts if part is not None]
+    if not all(isinstance(part, str) and incoming.storable(part) for part in sent):
+        return ""
+    return disguise.visible(" ".join(sent)).strip()
 
 
 def handle(body: Any, version: str | None, run_turn: Callable[[str, uuid.UUID], Any]):
     """run_turn(message, conversation_id) is the API's chat turn; returns its dict or a JSONResponse."""
-    rpc_id = body.get("id") if isinstance(body, dict) else None
+    rpc_id = incoming.rpc_id(body)
     if version != cards.PROTOCOL_VERSION:
         return _error(rpc_id, -32600, f"A2A-Version must be {cards.PROTOCOL_VERSION}.", 400)
     if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or body.get("method") != "SendMessage":
         return _error(rpc_id, -32601, "Only the JSON-RPC method SendMessage.")
-    message = (body.get("params") or {}).get("message") or {}
-    text = " ".join(str(p.get("text", "")) for p in message.get("parts", []) if isinstance(p, dict))
-    text = disguise.visible(text).strip()   # as POST /chat does it: a message of letters nobody sees is an empty one
+    message = incoming.message(body)
+    text = _text(incoming.texts(message))
     if not text or len(text) > 4000:
         return _error(rpc_id, -32602, "Send one text part of 1 to 4000 characters.", 400)
-    conversation = _conversation(message.get("contextId") or uuid.uuid4())
+    conversation = incoming.conversation(message)
     try:
         out = run_turn(text, conversation)
     except HTTPException as exc:

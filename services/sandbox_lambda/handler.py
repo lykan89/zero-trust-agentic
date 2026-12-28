@@ -7,7 +7,7 @@ nothing for a program that finds them: IAM denies whatever comes from inside the
 
 Each call runs the program as a separate `python -I -` process in a fresh, empty directory under /tmp, with no
 environment variables, a CPU and file-size limit, and a wall-clock timeout. Only the first max_output bytes of
-what it printed come back.
+what it printed come back, and no more than that is ever in memory here.
 
 Lambda reuses a warm environment for later calls. Two things keep one run away from the next:
 - an environment only ever serves one person: the function is created with tenant isolation and services/sandbox.py
@@ -30,6 +30,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 MAX_CODE = 10_000
@@ -125,6 +126,25 @@ def _limits(seconds: int):
     return apply
 
 
+def _keep_first(stream, limit: int, kept: bytearray) -> None:
+    """Reads what the program prints until nobody holds its output open any more. The first `limit` bytes are kept and
+    the rest is dropped, so a program that prints without end can't fill the memory of this process (B-183)."""
+    with stream:
+        while chunk := stream.read1(65_536):
+            kept.extend(chunk[:limit - len(kept)])
+
+
+def _ended(proc: subprocess.Popen, reader: threading.Thread, seconds: float) -> bool:
+    """Whether the program ends, and everything it started lets go of its output, within `seconds`."""
+    deadline = time.monotonic() + seconds
+    reader.join(seconds)
+    try:
+        proc.wait(max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return False
+    return not reader.is_alive()
+
+
 def run(code: str, timeout: int = 10, max_output: int = 16_384) -> dict:
     if not isinstance(code, str) or len(code) > MAX_CODE:
         return {"exit_code": 2, "output": f"Refused: the program must be text of at most {MAX_CODE} characters.",
@@ -137,14 +157,19 @@ def run(code: str, timeout: int = 10, max_output: int = 16_384) -> dict:
         proc = subprocess.Popen([sys.executable, "-I", "-"], cwd=workdir, env={"PYTHONDONTWRITEBYTECODE": "1"},
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 preexec_fn=_limits(timeout))
+        out = bytearray()
+        reader = threading.Thread(target=_keep_first, args=(proc.stdout, max_output, out), daemon=True)
+        reader.start()
         try:
-            out, _ = proc.communicate(code.encode(), timeout=timeout)
-            timed_out = False
-        except subprocess.TimeoutExpired:
+            with proc.stdin:
+                proc.stdin.write(code.encode())
+        except BrokenPipeError:
+            pass   # Python ended before it had read the program: its exit code and what it printed say why
+        timed_out = not _ended(proc, reader, timeout)
+        if timed_out:
             # Everything below us, not only the program: a child in its own session would keep the pipe open.
             stop_leftovers(keep, look=look)
-            out, _ = proc.communicate(timeout=1)
-            timed_out = True
+            _ended(proc, reader, 1)
         # Stopped by the CPU limit instead (a busy loop can hit it a moment before the wall clock): same outcome.
         if proc.returncode in (-signal.SIGXCPU, -signal.SIGKILL):
             timed_out = True

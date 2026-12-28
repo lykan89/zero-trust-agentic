@@ -26,7 +26,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  the six smaller findings of the outside audit (9, 22, 23, 25, 27, 28). Done: search measured on new questions, no vector
+  the last two smaller findings of the outside audit: a daily limit for model costs (23) and encryption between the
+  services (25). Done: findings 9, 22, 27 and 28 (B-183 to B-187), search measured on new questions, no vector
   index, less memory for long uploads (B-179 to B-182, ADR 0041), the README on one page, the rest in docs/ and compared
   with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
   poisoned web pages (B-171 to B-176, docs/eval-results.md), the nightly red team's false alarms (B-169, B-170), the web
@@ -34,7 +35,7 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
   ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but 9 of the outside audit's 28 findings, some of them rated High
+- Still open: none of the faults F1 to F36, but 5 of the outside audit's 28 findings, one of them rated High
   (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new

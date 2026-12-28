@@ -43,7 +43,8 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from services import approval_grants, config, db, killswitch, log_privacy, observability, passkeys, secrets, tool_args
+from services import approval_grants, bad_requests, config, db, killswitch, log_privacy, observability, passkeys
+from services import secrets, tool_args
 from services.auth import keycloak, users
 from services.auth.models import CodeExchange
 from services.auth.tickets import Person
@@ -80,6 +81,7 @@ async def lifespan(_app: FastAPI):
 
 api = FastAPI(title="zero-trust-agentic: approval page", lifespan=lifespan, max_body_size=64 * 1024, docs_url=None,
               redoc_url=None, openapi_url=None)
+bad_requests.install(api)
 
 
 @api.middleware("http")
