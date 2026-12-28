@@ -15,12 +15,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from cryptography.hazmat.primitives.serialization import load_pem_public_key
+from cryptography.hazmat.primitives.serialization import load_der_public_key, load_pem_public_key
 from huggingface_hub import snapshot_download
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,8 +31,14 @@ SAFE_TYPES = {".onnx", ".json", ".txt"}
 def verified_models() -> dict[str, dict]:
     folder = ROOT / "manifests"
     raw = (folder / "release.json").read_bytes()
-    signature = json.loads((folder / "release.json.sig").read_text(encoding="utf-8"))["signature"]
-    load_pem_public_key((folder / "release-signing.pub").read_bytes()).verify(base64.b64decode(signature), raw)
+    sig = json.loads((folder / "release.json.sig").read_text(encoding="utf-8"))
+    # What is signed, as in services/integrity.py `statement`: the file's digest, or before ADR 0046 the file.
+    digest = f"zta-release-manifest 2\nsha256 {hashlib.sha256(raw).hexdigest()}\n".encode()
+    # The key that counts, when the variable names one (ADR 0046); until then the key file next to the manifest.
+    trusted = os.environ.get("RELEASE_TRUSTED_KEY")
+    key = (load_der_public_key(base64.b64decode(trusted)) if trusted
+           else load_pem_public_key((folder / "release-signing.pub").read_bytes()))
+    key.verify(base64.b64decode(sig["signature"]), digest if sig.get("format") == 2 else raw)
     return json.loads(raw)["models"]
 
 

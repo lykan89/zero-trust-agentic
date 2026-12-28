@@ -4,6 +4,7 @@ Before, Vault ran in its test mode there. A restart emptied it (every login gone
 and a root token and twelve fixed login secrets lay in one Kubernetes Secret and in Terraform's state. Now each pod
 shows Vault the token that Kubernetes gives it for a few minutes. The PC keeps the test mode and its fixed values.
 """
+import hashlib
 import json
 import os
 import re
@@ -85,6 +86,14 @@ def test_vault_keeps_its_data_on_an_encrypted_disk_and_opens_itself(chart):
     assert re.search(r"^ui\s+= false$", settings, re.M)
     # A Vault that is new is ready (the setup job has to reach it); one that is locked is not.
     assert container["readinessProbe"]["httpGet"]["path"] == "/v1/sys/health?uninitcode=200"
+
+
+def test_new_settings_start_vault_again(chart):
+    # Vault reads them only when it starts, so the mark on its pod has to cover the whole file.
+    [text] = [d["data"]["vault.hcl"] for d in chart if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "vault"]
+    [pod] = [d["spec"]["template"] for d in chart if d["kind"] == "StatefulSet" and d["metadata"]["name"] == "vault"]
+    mark = hashlib.sha256(text.strip().encode()).hexdigest()
+    assert pod["metadata"]["annotations"]["checksum/settings"] == mark
 
 
 def test_only_vault_asks_kubernetes_who_a_pod_is(chart):

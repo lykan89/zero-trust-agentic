@@ -84,6 +84,10 @@ taken by nobody but Vault (ADR 0045). The setting, the mount and the volume go t
   value: /app/.cache/fastembed
 - name: INTEGRITY_MODE
   value: enforce
+{{- with .Values.releaseKey }}
+- name: RELEASE_TRUSTED_KEY   # the only key whose release these pods believe (ADR 0046)
+  value: {{ . | quote }}
+{{- end }}
 - name: LOGFIRE_CONSOLE
   value: "true"
 - name: LOGFIRE_ENVIRONMENT

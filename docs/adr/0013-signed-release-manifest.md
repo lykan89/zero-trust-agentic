@@ -1,6 +1,6 @@
 # ADR 0013: One signed manifest pins prompts, tool definitions, model files and agent cards
 
-Status: accepted (2026-12-17, Iteration 6)
+Status: accepted (2026-12-17, Iteration 6). Who signs, and which key is believed: ADR 0046 (2026-12-26)
 
 ## Context
 

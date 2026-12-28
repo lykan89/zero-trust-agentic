@@ -15,6 +15,11 @@ output "release_signing_key_arn" {
   value = aws_kms_key.release_signing.arn
 }
 
+output "release_public_key" {
+  description = "The release key's public half. Put it in the repository variable RELEASE_TRUSTED_KEY. It is not a secret."
+  value       = data.aws_kms_public_key.release_signing.public_key
+}
+
 output "ecr_repository_urls" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }

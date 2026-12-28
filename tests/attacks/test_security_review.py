@@ -116,8 +116,9 @@ def test_only_the_token_service_mounts_the_private_key():
 
 @vault_only
 def test_one_identitys_secret_id_does_not_log_in_as_another():
-    kb, others = secrets._secret_id("kb-search"), [i for i in secrets.IDENTITIES if i != "api"]
-    assert kb and len({secrets._secret_id(i) for i in others}) == len(others)
+    kb, api = secrets._secret_id("kb-search"), secrets._secret_id("api")
+    assert kb and not api   # the API logs in with its token (VAULT_TOKEN)
+    assert len({secrets._secret_id(i) for i in secrets.IDENTITIES}) == len(secrets.IDENTITIES)
     r = httpx.post(f"{config.VAULT_ADDR.rstrip('/')}/v1/auth/approle/login", trust_env=False, timeout=10,
                    json={"role_id": "zta-email", "secret_id": kb})  # role ids are not secret (vault/init.sh)
     assert r.status_code in (400, 403)

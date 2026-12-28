@@ -102,7 +102,7 @@ setting in `.env`; nothing else hard-codes them.
 | Vault | 8200 | docker-compose.yml; `VAULT_ADDR` |
 
 The two Agent Cards carry the API's and the researcher's URLs on one machine and are signed. After changing `API_URL`, run
-`python -m services.integrity sign` (needs the release key). Another `A2A_WEB_RESEARCHER_URL` needs no new signature: the
+`python -m services.integrity sign` (needs the release key; with the key in AWS KMS: infra/README.md, "The release key"). Another `A2A_WEB_RESEARCHER_URL` needs no new signature: the
 setting says where the researcher is, its card who it is (ADR 0040).
 
 ## Tests

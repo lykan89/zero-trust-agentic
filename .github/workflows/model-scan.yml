@@ -38,4 +38,6 @@ jobs:
           pip install --only-binary :all: modelscan==0.8.8 huggingface_hub==2.8.0 cryptography==51.0.1
 
       - name: Scan
+        env:
+          RELEASE_TRUSTED_KEY: ${{ vars.RELEASE_TRUSTED_KEY }}   # empty until the release key is in KMS (ADR 0046)
         run: python .github/model-scan/scan.py

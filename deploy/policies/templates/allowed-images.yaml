@@ -1,0 +1,48 @@
+# Which images may run in the zta namespace: our app's, and the third-party ones the app's chart names, each by its
+# digest (@sha256:...), so a moved tag can never change what runs. It holds for every container of a pod, the ones that
+# `kubectl debug` adds to a running pod too (B-206). Whether our app's image is a real one, its signature says
+# (image-signatures.yaml). Built-in Kubernetes ValidatingAdmissionPolicy: no extra component needed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: zta-allowed-images
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  variables:
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image) +
+        object.spec.?initContainers.orValue([]).map(c, c.image) +
+        object.spec.?ephemeralContainers.orValue([]).map(c, c.image)
+    # What the pod already runs is not asked about again: Kubernetes itself has to update pods of an older version.
+    - name: running
+      expression: >-
+        oldObject == null ? [] :
+        oldObject.spec.containers.map(c, c.image) +
+        oldObject.spec.?initContainers.orValue([]).map(c, c.image) +
+        oldObject.spec.?ephemeralContainers.orValue([]).map(c, c.image)
+    - name: thirdParty
+      expression: {{ .Values.thirdPartyImages | toJson | quote }}
+  validations:
+    - expression: >-
+        variables.images.all(image, image in variables.running || (image.matches('@sha256:[0-9a-f]{64}$') &&
+        (image in variables.thirdParty || image.startsWith('{{ .Values.appImage }}@'))))
+      message: "Only the app's own image and the images named in its chart may run here, each with its digest."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: zta-allowed-images
+spec:
+  policyName: zta-allowed-images
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Values.namespace }}

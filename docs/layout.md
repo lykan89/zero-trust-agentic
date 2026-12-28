@@ -15,6 +15,7 @@ services/killswitch.py      kill switches: press, lift, token revocation
 services/approval_grants.py an approval is good for one exact call, once (seed/017, 024)
 services/passkeys.py        what an approver signs, and the email server's check of it (ADR 0038)
 services/integrity.py       signed release manifest (python -m services.integrity verify | sign | keygen)
+services/release_signing.py what gets signed and the check of the signatures; the steps of .github/workflows/sign-release.yml
 services/observability.py   Logfire setup (call before importing langchain)
 services/log_privacy.py     what may leave the process in a log: digests, pseudonyms, secrets removed
 services/redis_store.py     Redis client (semantic cache)

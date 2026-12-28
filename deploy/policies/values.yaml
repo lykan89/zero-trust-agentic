@@ -1,7 +1,9 @@
 # Filled in by infra/session/kyverno.tf.
 namespace: zta
-verifySignatures: true      # needs Kyverno; the digest rule below works without it
+verifySignatures: true      # needs Kyverno; the rule in allowed-images.yaml works without it
 imageGlob: "123456789012.dkr.ecr.us-east-1.amazonaws.com/zta/app*"
+appImage: 123456789012.dkr.ecr.us-east-1.amazonaws.com/zta/app
+thirdPartyImages: []        # every other image that may run, digest and all: "images" of deploy/chart/values.yaml
 signer:
   issuer: https://token.actions.githubusercontent.com
   subject: https://github.com/OWNER/REPO/.github/workflows/release.yml@refs/heads/main
