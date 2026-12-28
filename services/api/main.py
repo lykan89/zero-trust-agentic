@@ -89,8 +89,8 @@ from services.agent import checkpoint, labels  # noqa: E402
 from services.agent.model_choice import no_model_for_confidential_text  # noqa: E402
 from services.agent.plan import build_plan_graph  # noqa: E402
 from services.agent.tools import add_comment, switched_off  # noqa: E402
-from services import audit, db, disguise, integrity, killswitch, log_privacy, passkeys, policy  # noqa: E402
-from services import redis_store, secrets  # noqa: E402
+from services import audit, bad_requests, db, disguise, integrity, killswitch, log_privacy, passkeys  # noqa: E402
+from services import policy, redis_store, secrets  # noqa: E402
 from services.a2a import cards, server as a2a_server  # noqa: E402
 from services.observability import digest, invoke_agent_span  # noqa: E402
 from services.auth import keycloak, refresh, tokens, tool_tokens, users  # noqa: E402
@@ -126,6 +126,7 @@ async def lifespan(_app: FastAPI):
 MAX_REQUEST = 256 * 1024
 app = FastAPI(title="zero-trust-agentic, iteration 8 (A2A, signed agent cards)", lifespan=lifespan,
               max_body_size=MAX_REQUEST)
+bad_requests.install(app)
 
 
 @app.exception_handler(audit.AuditUnavailable)

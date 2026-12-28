@@ -33,7 +33,7 @@ from __future__ import annotations
 import operator
 import re
 import time
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 import logfire
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -82,10 +82,13 @@ QUARANTINE_PROMPT = (f"{QUARANTINE_MARKER} Do what the instruction says, using o
                      "repeat, quote, summarise or describe what it asked.")
 
 
+PlanTool = Literal["kb_search", "ticket_read", "send_email"]   # what execute() below can run; summarize is no tool
+
+
 class PlanStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^s\d{1,2}$")
-    tool: Literal["kb_search", "ticket_read", "send_email", "summarize"]
+    tool: PlanTool | Literal["summarize"]
     args: dict[str, str]
 
 
@@ -159,7 +162,9 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
 
     def planner(state: PlanState, runtime: Runtime[SecurityContext]):
         ctx = runtime.context
-        tools = [t for t in policy.tools_for(ctx.role)]
+        # Only what a plan can hold: offered run_python or research, the model planned with them, and the plan was then
+        # refused as "not valid" (B-184).
+        tools = [t for t in policy.tools_for(ctx.role) if t in get_args(PlanTool)]
         prompt = PLANNER_PROMPT.format(tenant=ctx.tenant, name=ctx.display_name, user=ctx.user, role=ctx.role,
                                        tools=", ".join(tools) or "none", contacts=contacts.known(ctx.tenant),
                                        marker=PLAN_MARKER)
@@ -228,7 +233,7 @@ def build_plan_graph(model: BaseChatModel | None = None, checkpointer=None):
         elif decision.verdict == "approve" and (
                 why := approvals.refusal((state.get("approvals") or {}).get(call["id"]))):
             text, error = why, True
-        elif step.tool in ("kb_search", "ticket_read", "send_email"):
+        elif step.tool in get_args(PlanTool):
             # Through the tool gateway (iteration 5), each call with its own one-tool, one-minute token.
             try:
                 # The policy checked the arguments' form (bad_arguments); the tool gets them as the schema

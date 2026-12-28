@@ -1,6 +1,8 @@
 """`python -m services.migrate` runs every file again each time (services/db.py): a grant or a policy that somebody
 took away comes back, and an edited file reaches the database. So every file must be safe to repeat, the oldest ones
 after the newest too. This runs them all once more inside a transaction that is undone, and compares."""
+from collections import Counter
+
 import psycopg
 
 from services import db, secrets
@@ -28,20 +30,22 @@ STATE = {
 }
 
 
-COUNTER = "rows of acl_versions"     # goes up when access may have changed, so that old cached answers are not used
+# Its numbers go up when access may have changed, so that old cached answers are not used: only its companies count.
+COUNTER = "acl_versions"
 
 
-def _state(conn: psycopg.Connection) -> dict[str, set]:
-    state = {name: set(conn.execute(query).fetchall()) for name, query in STATE.items()}
+def _state(conn: psycopg.Connection) -> dict[str, Counter]:
+    state = {name: Counter(conn.execute(query).fetchall()) for name, query in STATE.items()}
     # Every table's rows as text, so any changed value shows. Which columns hold vectors does not matter here.
     for (table,) in conn.execute("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
                                  "AND relkind = 'r' ORDER BY relname").fetchall():
-        rows = conn.execute(psycopg.sql.SQL("SELECT md5(t::text) FROM {} t").format(psycopg.sql.Identifier(table)))
-        state[f"rows of {table}"] = {row[0] for row in rows.fetchall()}
+        what = psycopg.sql.SQL("t.tenant" if table == COUNTER else "md5(t::text)")
+        rows = conn.execute(psycopg.sql.SQL("SELECT {} FROM {} t").format(what, psycopg.sql.Identifier(table)))
+        state[f"rows of {table}"] = Counter(rows.fetchall())
     return state
 
 
-def _repeat(*first: str) -> tuple[dict[str, set], dict[str, set]]:
+def _repeat(*first: str) -> tuple[dict[str, Counter], dict[str, Counter]]:
     """The state after the statements of `first`, and after every migration has run once more. Nothing is kept."""
     with psycopg.connect(secrets.admin_database_url()) as conn:
         secrets.assume_owner_role(conn)
@@ -57,9 +61,9 @@ def _repeat(*first: str) -> tuple[dict[str, set], dict[str, set]]:
 
 def test_running_every_migration_again_changes_nothing():
     before, after = _repeat()
-    changed = {name: {"gone": sorted(map(str, before[name] - after.get(name, set())))[:5],
-                      "new": sorted(map(str, after.get(name, set()) - before[name]))[:5]}
-               for name in before if before[name] != after.get(name) and name != COUNTER}
+    changed = {name: {"gone": sorted(map(str, before[name] - after.get(name, Counter())))[:5],
+                      "new": sorted(map(str, after.get(name, Counter()) - before[name]))[:5]}
+               for name in before if before[name] != after.get(name)}
     assert not changed and before.keys() == after.keys()
 
 

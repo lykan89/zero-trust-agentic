@@ -11,8 +11,8 @@ For each tool call the agent exchanges it for a tool token that is good for one 
     act    {"sub": "support-assistant"}: the agent acts for sub (the user), RFC 8693 delegation
     client_id   the agent's Client ID Metadata Document URL (CIMD, MCP 2026-07-28 prefers it to dynamic
                 client registration)
-    parent_jti  the access token it came from, so a kill switch that revokes that token also stops every
-                tool token made from it (the gateway checks)
+    parent_jti, parent_iat  the access token it came from and when that was issued, so a kill switch that revokes that
+                token also stops every tool token made from it (the gateway checks)
     approval    for an approved call: the id of its approval grant (services/approval_grants.py), else empty
     args        the SHA-256 of the call's canonical arguments. The email server, the code runner and the web server
                 refuse any others. The email server or the gateway uses the grant up, so an approval works once.
@@ -117,8 +117,10 @@ def _trusted_client(client_id: str) -> None:
 
 
 def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, tool: str,
-         approval: str | None = None, args_sha256: str | None = None,
+         parent_iat: float | None = None, approval: str | None = None, args_sha256: str | None = None,
          client_id: str | None = None) -> tuple[str, dict]:
+    """parent_iat: when the person's access token was issued. The gateway asks the kill switch with it, as this service
+    has just done, so a switch that was pressed and lifted between the two looks still counts (B-185)."""
     # Downscoping: never a tool the role does not have. For a tool that belongs to an agent and to no role, the role
     # must have the tool a person starts that agent with (web_search: research).
     if policy.agent_only_tools().get(tool, tool) not in policy.tools_for(role):
@@ -133,6 +135,8 @@ def mint(*, user: str, tenant: str, role: str, agent_id: str, parent_jti: str, t
               "role": role, "scope": f"tool:{tool}", "act": {"sub": agent_id}, "client_id": client_id or config.AGENT_CLIENT_ID,
               "parent_jti": str(parent_jti), "approval": approval or "", "args": args_sha256 or "", "iat": now, "nbf": now,
               "exp": now + config.TOOL_TOKEN_TTL_SECONDS, "jti": str(uuid.uuid4())}
+    if parent_iat is not None:
+        claims["parent_iat"] = int(parent_iat)
     person, seconds = killswitch.Scope(tenant, role, user), config.TOOL_TOKEN_TTL_SECONDS + tokens.LEEWAY_SECONDS
     claims["gateway_proof"] = db.scope_proof(person, "gateway", seconds)
     if server.scope_proof:
@@ -153,7 +157,8 @@ def exchange_for(asked, tool: str, approval: str | None = None, args_sha256: str
             raise ExchangeRefused("invalid_grant", "This run went on after a colleague's approval, and that is for one "
                                                    "action only. For anything else the person sends a new message.")
     token, _ = mint(user=person.user, tenant=person.tenant, role=person.role, agent_id=person.agent_id,
-                    parent_jti=person.token_id, tool=tool, approval=approval, args_sha256=args_sha256)
+                    parent_jti=person.token_id, parent_iat=person.issued_at, tool=tool, approval=approval,
+                    args_sha256=args_sha256)
     return token
 
 
@@ -204,7 +209,8 @@ def exchange_http(form: dict[str, str]) -> dict[str, Any]:
     if tool in policy.needs_approval():
         raise ExchangeRefused("invalid_scope", f"{tool} needs an approved request; it is only issued inside a run.")
     token, minted = mint(user=person.user, tenant=person.tenant, role=person.role, agent_id="external-client",
-                         parent_jti=str(person.token_id), tool=tool, client_id=form.get("client_id"))
+                         parent_jti=str(person.token_id), parent_iat=person.issued_at.timestamp(), tool=tool,
+                         client_id=form.get("client_id"))
     return _answer(token, minted)
 
 
@@ -222,7 +228,8 @@ def _for_researcher(delegation_token: str, tool: str) -> tuple[str, dict]:
             or killswitch.blocking(scope)):
         raise ExchangeRefused("invalid_grant", "The subject token was revoked by the kill switch.")
     return mint(user=claims["sub"], tenant=claims["tenant"], role=claims["role"], agent_id=RESEARCHER,
-                parent_jti=claims["parent_jti"], tool=tool, approval=claims.get("approval"),
+                parent_jti=claims["parent_jti"], parent_iat=claims.get("parent_iat", claims["iat"]), tool=tool,
+                approval=claims.get("approval"),
                 args_sha256=claims.get("args"), client_id=researcher_client_id())
 
 

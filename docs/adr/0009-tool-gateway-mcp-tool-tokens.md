@@ -10,7 +10,8 @@ Tools ran inside the agent's process with the person's full access token.
 
 - Tools are MCP servers (FastMCP, spec 2026-07-28, stateless, JSON responses). The agent's tools are thin
   clients that exchange the access token (RFC 8693) for a tool token: aud `zta-tools/<server>`, scope
-  `tool:<name>`, 60 s, `parent_jti`, an approval id only for an approved call.
+  `tool:<name>`, 60 s, `parent_jti`, an approval id only for an approved call. Since 2026-12-26 also `parent_iat`, when
+  the access token was issued: the gateway asks the kill switch with that time, not with the tool token's (B-185).
 - The gateway checks token, audience, MCP headers, kill switch and OPA before it forwards; the server checks
   the token again for its own audience.
 
