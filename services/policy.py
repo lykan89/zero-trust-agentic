@@ -251,6 +251,16 @@ def budget(role: str) -> dict:
     return {k: b.get(k, FALLBACK_BUDGET[k]) for k in FALLBACK_BUDGET}
 
 
+def daily_budget(role: str) -> dict[str, dict[str, float]]:
+    """What a person of this role may use of the model in a day, and at how much of their company's use they have to
+    stop: {"person": {"tokens", "cost_usd"}, "company": {...}} (policy table "daily_budgets"). Raises
+    PolicyUnavailable."""
+    limits = query("zta/daily_budget", {"role": role})
+    if not isinstance(limits, dict):
+        raise PolicyUnavailable("no daily_budget")
+    return limits
+
+
 def may_kill(*, actor_user: str, actor_role: str, actor_tenant: str, scope: str, tenant: str,
              owner: str | None) -> bool:
     try:

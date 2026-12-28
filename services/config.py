@@ -239,6 +239,9 @@ class Settings(BaseSettings):
     # The step, tool call, token, cost and time limits themselves are policy: policy/data.json, table "budgets".
     MODEL_PRICE_INPUT_PER_MTOK: float = Field(0, ge=0)
     MODEL_PRICE_OUTPUT_PER_MTOK: float = Field(0, ge=0)
+    # What a person and a company may use of the model in a day is policy too: "daily_budgets" (ADR 0042). "off" only on
+    # your own machine (LOGFIRE_ENVIRONMENT=local), for the red team and other tests with a real model.
+    MODEL_DAILY_LIMITS: OnOff = "on"
     # LangGraph's own step limit, a backstop only: budgets stop a run long before it.
     RECURSION_LIMIT: int = Field(150, ge=10, le=10_000)
     # Where conversations are saved: "postgres" (default; survives restarts, row-level security per user) or
@@ -438,6 +441,9 @@ class Settings(BaseSettings):
         if self.EMAIL_PASSKEYS == "off" and self.LOGFIRE_ENVIRONMENT != "local":
             problems.append("EMAIL_PASSKEYS='off' lets an email go out that no approver has signed: it is allowed "
                             f"only with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
+        if self.MODEL_DAILY_LIMITS == "off" and self.LOGFIRE_ENVIRONMENT != "local":
+            problems.append("MODEL_DAILY_LIMITS='off' lets one person use the model without end: it is allowed only "
+                            f"with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
         if self.LOG_KEY and len(self.LOG_KEY) < 32:
             problems.append("LOG_KEY must have at least 32 characters (or be empty: then LOG_KEY_PATH is used)")
         if self.SANDBOX_BACKEND == "lambda" and not self.SANDBOX_LAMBDA_FUNCTION:
@@ -555,6 +561,7 @@ LOGFIRE_CONSOLE: bool = settings.LOGFIRE_CONSOLE
 MODEL_NAME: str = OPENAI_MODEL if MODEL_PROVIDER == "openai" else "scripted-model"
 MODEL_PRICE_INPUT_PER_MTOK: float = settings.MODEL_PRICE_INPUT_PER_MTOK
 MODEL_PRICE_OUTPUT_PER_MTOK: float = settings.MODEL_PRICE_OUTPUT_PER_MTOK
+MODEL_DAILY_LIMITS: bool = settings.MODEL_DAILY_LIMITS == "on"
 RECURSION_LIMIT: int = settings.RECURSION_LIMIT
 CHECKPOINTER: str = settings.CHECKPOINTER
 TRACE_CONTENT: bool = settings.TRACE_CONTENT == "on"

@@ -154,7 +154,7 @@ def research(question: str, runtime: ToolRuntime[SecurityContext]) -> tuple[str,
     out = a2a_client.delegate(runtime.context, "web-researcher", "web_research", question, approval=grant)
     # The artifact: what the page shows under the answer, and the labels of what was read (labels.items_from_result).
     return out["text"], {"agent": "web-researcher", "task": out["task"], "question": question,
-                         "sources": out["sources"], "dropped": out["dropped"]}
+                         "sources": out["sources"], "dropped": out["dropped"], "usage": out["usage"]}
 
 
 def switched_off(name: str) -> str | None:

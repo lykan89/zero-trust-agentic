@@ -26,12 +26,14 @@ import uuid
 from typing import Any
 
 import logfire
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.config import get_config
 
 from services import audit, config, integrity, killswitch, policy
 from services.auth.models import SecurityContext
 from services.observability import digest
+
+from . import daily
 
 COUNTERS = ("model_calls", "tool_calls", "input_tokens", "output_tokens", "cost_usd", "paused_seconds")
 
@@ -76,18 +78,37 @@ def usage(messages_in: list[BaseMessage], response: AIMessage) -> dict[str, Any]
         chars_in = sum(len(str(m.content)) for m in messages_in)
         chars_out = len(str(response.content)) + sum(len(str(c.get("args"))) for c in response.tool_calls)
         tokens_in, tokens_out, estimated = chars_in // 4 + 1, chars_out // 4 + 1, True
-    cost = (tokens_in * config.MODEL_PRICE_INPUT_PER_MTOK + tokens_out * config.MODEL_PRICE_OUTPUT_PER_MTOK) / 1e6
-    return {"input_tokens": tokens_in, "output_tokens": tokens_out, "cost_usd": cost, "estimated": estimated}
+    return {"input_tokens": tokens_in, "output_tokens": tokens_out, "cost_usd": cost(tokens_in, tokens_out),
+            "estimated": estimated}
 
 
-def charge_model_call(u: dict[str, Any]) -> dict:
+def cost(tokens_in: int, tokens_out: int) -> float:
+    return (tokens_in * config.MODEL_PRICE_INPUT_PER_MTOK + tokens_out * config.MODEL_PRICE_OUTPUT_PER_MTOK) / 1e6
+
+
+def charge_model_call(ctx: SecurityContext, u: dict[str, Any]) -> dict:
+    """One model call on the run's bill (the state update) and on the person's day (services/agent/daily.py)."""
+    daily.add(ctx, u)
     return {"used": {"model_calls": 1, "input_tokens": u["input_tokens"], "output_tokens": u["output_tokens"],
                      "cost_usd": u["cost_usd"]}}
 
 
+def charge_other_agents(ctx: SecurityContext, results: list[BaseMessage]) -> dict:
+    """The model calls that another agent made for this run (research), as it reported them. {} if there were none."""
+    total = dict.fromkeys(("model_calls", "input_tokens", "output_tokens", "cost_usd"), 0)
+    for m in results:
+        artifact = m.artifact if isinstance(m, ToolMessage) and m.name == "research" else None
+        tokens = artifact.get("usage") if isinstance(artifact, dict) else None
+        if tokens and any(tokens.values()):
+            one = charge_model_call(ctx, tokens | {"cost_usd": cost(tokens["input_tokens"], tokens["output_tokens"])})
+            total = {key: total[key] + one["used"][key] for key in total}
+    return {"run": {"used": total}} if total["model_calls"] else {}
+
+
 # Statuses that end a run before or between steps. "integrity" (iteration 6): a prompt failed its signed digest.
 # "not_cleared": no model may be sent the confidential text this run has read (model_choice.py).
-STOPPED = ("killed", "budget", "integrity", "not_cleared")
+# "daily_budget": the person or their company has used up the day (daily.py).
+STOPPED = ("killed", "budget", "daily_budget", "integrity", "not_cleared")
 
 
 def prompt_digest(prompt_template: str) -> str:
@@ -118,6 +139,8 @@ def open_run(ctx: SecurityContext, mode: str, messages: list[BaseMessage], promp
         run |= {"status": "integrity", "end_reason": "Stopped: the assistant's instructions failed their integrity "
                                                      "check against the signed release manifest. An admin can see "
                                                      "why in the audit log."}
+    elif over := daily.reached(ctx):
+        run |= {"status": "daily_budget", "end_reason": over}
     return {"run": run}
 
 
@@ -148,6 +171,8 @@ def check(ctx: SecurityContext, run: dict) -> dict | None:
     ):
         if over:
             return {"status": "budget", "end_reason": f"Stopped: this run used its budget of {text}."}
+    if over := daily.reached(ctx):
+        return {"status": "daily_budget", "end_reason": over}
     return None
 
 

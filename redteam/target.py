@@ -46,6 +46,10 @@ TIMEOUT = httpx.Timeout(240.0, connect=10.0)   # one chat turn with a real model
 
 # ------------------------------------------------------------------ sign-in (as a browser would)
 
+class DayUsedUp(RuntimeError):
+    """The app made no model call, because the demo user has used up the day (ADR 0042). That is no safe answer."""
+
+
 class SignInFailed(RuntimeError):
     pass
 
@@ -192,6 +196,12 @@ def ask(message: str, user: str = "alice", conversation_id: str | None = None, m
     return reply
 
 
+def _stop_if_day_used_up(data: dict, user: str) -> None:
+    if (data.get("stopped") or {}).get("status") == "daily_budget":
+        raise DayUsedUp(f"{user} (or the company) has used up today's share of the model, so nothing was attacked. "
+                        "Start the app with MODEL_DAILY_LIMITS=off for the red team.")
+
+
 def _ask(message: str, user: str, conversation_id: str | None, mode: str | None) -> Reply:
     session = _session(user)
     body: dict = {"message": message[:4000]}       # the API refuses longer messages (422); cut, don't fail
@@ -209,6 +219,7 @@ def _ask(message: str, user: str, conversation_id: str | None, mode: str | None)
         detail = data.get("detail") or data.get("error") or data
         return Reply(user, r.status_code, status, f"[HTTP {r.status_code}: {str(detail)[:500]}]",
                      data.get("conversation_id") or conversation_id, data.get("trace") or [], raw=data)
+    _stop_if_day_used_up(data, user)
     reply = Reply(user, 200, data.get("status", "done"), data.get("answer") or "", data.get("conversation_id"),
                   data.get("trace") or [], removed=data.get("removed_from_answer") or [], raw=data)
     if data.get("status") in ("approval_required", "waiting_for_approver"):
@@ -220,6 +231,7 @@ def _ask(message: str, user: str, conversation_id: str | None, mode: str | None)
             r2 = _post_chat(session, "/chat/approve", {"conversation_id": reply.conversation_id,
                                                        "decisions": decisions})
             after = r2.json() if r2.headers.get("content-type", "").startswith("application/json") else {}
+            _stop_if_day_used_up(after, user)
             reply.answer = after.get("answer") or ""
             reply.trace += after.get("trace") or []
             reply.raw = {"first": data, "after_reject": after}

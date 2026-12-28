@@ -100,5 +100,8 @@ postgres/first-start.sh loads these files on Postgres's first start, as the owne
   approval page's login: it adds a passkey or a signature in the signed-in person's name only. The API writes down which
   email waits; `signing_stage()` says who may sign it, `approval_signatures()` gives the email server what it checks. ADR 0038.
 
-`python -m services.migrate` runs 003 to 026 and records them in `schema_migrations`, so an older database is
+- 027_daily_model_use.sql: 2026-12-26. `model_use_days` (model calls, tokens and cost per company, person and day; deleted
+  after 30 days). The API's login may only call `add_model_use()`, which adds, and `model_use_today()`. ADR 0042.
+
+`python -m services.migrate` runs 003 to 027 and records them in `schema_migrations`, so an older database is
 upgraded in place. Without Vault the API does the same at startup; with Vault it only checks that they ran.

@@ -286,6 +286,12 @@ may_approve if {
 # services/agent/supervisor.py asks once per run (open_run) and freezes them in the run's state.
 budget := object.union(t.budgets["default"], object.get(t.budgets, input.role, {}))
 
+# What a person of this role may use of the model in a day, and at how much of the whole company's use they have to stop
+# (ADR 0042). Customers stop at half of it: many customer accounts together can't use up what the staff needs.
+daily_budget := {who: object.union(by_role["default"], object.get(by_role, input.role, {})) |
+	some who, by_role in t.daily_budgets
+}
+
 # ------------------------------------------------------------------ kill switch (iteration 4, F9, ASI10)
 
 # input = {actor: {user, role, tenant}, target: {scope, tenant, owner}}
