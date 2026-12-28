@@ -397,6 +397,9 @@ ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
   test). Closes F14.
 - Passwords are typed on Keycloak's page only. The realm refuses the password grant for every client, Keycloak's
   built-in `admin-cli` included (B-123). `kcadm.sh` still works: it signs in to the master realm.
+- **On AWS a one-time code comes on top** (ADR 0044): everyone sets up an authenticator app after the first password and
+  types a code at every sign-in. A code works once, and five wrong ones lock the account. Only the sign-in pages of
+  Keycloak can be reached from the internet. On this PC the password is enough.
 - A conversation's first answer that used no tool and read nothing is cached per user, tenant, role, ACL
   version, policy version, model and prompt; the same question (same words, case and spaces aside) gets it
   again. Anything that read data is never cached, and neither is a question longer than

@@ -46,9 +46,62 @@
     "CODE_TO_TOKEN_ERROR",
     "REFRESH_TOKEN",
     "REFRESH_TOKEN_ERROR",
-    "USER_DISABLED_BY_TEMPORARY_LOCKOUT"
+    "USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+    "UPDATE_CREDENTIAL",
+    "UPDATE_CREDENTIAL_ERROR",
+    "REMOVE_CREDENTIAL",
+    "REMOVE_CREDENTIAL_ERROR"
   ],
   "passwordPolicy": "length(8)",
+  "browserFlow": "browser",
+  "authenticationFlows": [
+    {
+      "alias": "password and one-time code",
+      "description": "On AWS (browserFlow, infra/session/app.tf). A valid cookie, or everything below",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "both, always",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "authenticatorFlow": true,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "both, always",
+      "description": "Whoever has no authenticator app yet sets one up here",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
   "clientProfiles": {
     "profiles": [
       {
@@ -57,7 +110,9 @@
         "executors": [
           {
             "executor": "reject-ropc-grant",
-            "configuration": {}
+            "configuration": {
+              "auto-configure": true
+            }
           }
         ]
       }

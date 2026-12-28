@@ -102,6 +102,30 @@ def test_a_name_typed_at_the_sign_in_page_cannot_forge_a_field(tmp_path):
         "username": "a\\b\t{}"}
 
 
+def test_a_name_typed_at_the_sign_in_page_cannot_hide_the_failure(tmp_path):
+    """Token renewals stay in the cluster, so a guesser would like to look like one. Keycloak escapes a typed quote."""
+    sent = collected(tmp_path, {("zta", "keycloak-1", "keycloak"): [
+        FAILED_SIGN_IN.replace('username="tom"', r'username="x\", type=\"REFRESH_TOKEN"')]})
+    assert json.loads(sent[0]["Row"])["type"] == "LOGIN_ERROR"
+
+
+def test_of_keycloaks_successes_only_sign_ins_and_changes_leave_and_no_session_ids(tmp_path):
+    """Keycloak logs successes too since B-197. A page renews its token every few minutes: nobody looks at that."""
+    def event(kind: str, **fields: str) -> str:
+        fields = {"realmName": "zta", "sessionId": "SECRET-1", "code_id": "SECRET-2", "token_id": "SECRET-3",
+                  "refresh_token_id": "SECRET-4", "authSessionParentId": "SECRET-5", "username": "tom", **fields}
+        return (f'2026-12-23 12:06:44,245 INFO  [org.keycloak.events] (executor-thread-2) {kind}, '
+                + ", ".join(f'{k}="{v}"' for k, v in fields.items()))
+    sent = collected(tmp_path, {("zta", "keycloak-1", "keycloak"): [
+        event('type="LOGIN"'), event('type="UPDATE_CREDENTIAL"', credential_type="otp"),
+        event('type="REFRESH_TOKEN"'), event('type="CODE_TO_TOKEN"'), event('type="REFRESH_TOKEN_ERROR"'),
+        event('operationType="ACTION"', resourcePath="users/1/credentials/2")]})
+    rows = [json.loads(r["Row"]) for r in sent]
+    assert [r.get("type") or r["operationType"] for r in rows] == [
+        "LOGIN", "UPDATE_CREDENTIAL", "REFRESH_TOKEN_ERROR", "ACTION"]
+    assert all(r["username"] == "tom" for r in rows) and "SECRET" not in str(sent)
+
+
 def shipper_chart() -> list[dict]:
     yaml = pytest.importorskip("yaml")
     if not (helm := shutil.which("helm")):
@@ -179,11 +203,15 @@ def shell(rule: str, pod: str, command: str) -> dict:
 POSTGRES_FIRST_START = shell("Run shell untrusted", "postgres-0", "sh -c -- locale -a")
 
 
+WRONG_CODE = {"type": "LOGIN_ERROR", "error": "invalid_user_credentials", "selected_credential_id": "c1"}
+
+
 def test_a_quiet_hour_raises_nothing():
     quiet = audit_rows(("run.start", {}), ALLOW, DENY, ("run.end", {"status": "done"}), ago=12)
-    # Nine wrong passwords are below the limit of ten, also when the collector sends each line twice.
+    # Five wrong passwords and four codes are below the limit of ten, also when the collector sends each line twice.
     quiet += [("keycloak", {"type": "LOGIN_ERROR", "username": "tom", "ipAddress": "203.0.113.9"}, 3 + n / 10)
-              for n in range(9)] * 2
+              for n in range(5)] * 2
+    quiet += [("keycloak", {**WRONG_CODE, "userId": f"b{n % 2}"}, 3 + n) for n in range(4)] * 2   # two typos each
     quiet += [("opa", {"msg": "Decision Log"}, 3), ("falco", {"priority": "Informational", "rule": "x"}, 3),
               ("falco", POSTGRES_FIRST_START, 3)]
     with stored(quiet):
@@ -203,6 +231,9 @@ def test_a_quiet_hour_raises_nothing():
     ("failed-sign-ins", [("keycloak", {"type": "LOGIN_ERROR", "username": f"user{n}",
                                        "ipAddress": f"10.0.{n % 2}.7"}, 3) for n in range(5)],
      {"Failures": 5, "Accounts": 5}),
+    # Whoever types a wrong code has the right password already (ADR 0044). Keycloak names only the person's id then.
+    ("failed-sign-ins", [("keycloak", {**WRONG_CODE, "userId": "b1"}, 3 + n) for n in range(5)],
+     {"WrongCodes": 5, "Names": ["id b1"]}),
     ("runtime-alert", [("falco", shell("Terminal shell in container", "api-1", "sh"), 3)], {"InPod": "api-1"}),
     ("runtime-alert", [("falco", shell("Run shell untrusted", "postgres-0", "sh -c -- id"), 3)],
      {"InPod": "postgres-0"}),

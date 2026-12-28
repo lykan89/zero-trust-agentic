@@ -26,7 +26,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  Keycloak for production. Done: the outside audit's smaller findings 9, 22, 23, 25, 27 and 28 (B-183 to B-193, a daily
+  Vault login by workload identity (search for "workload identity"). Done: Keycloak for production with a second factor
+  (B-194 to B-198, ADR 0044), the outside audit's smaller findings 9, 22, 23, 25, 27 and 28 (B-183 to B-193, a daily
   limit for model use: ADR 0042, encryption between the machines: ADR 0043), search measured on new questions, no vector
   index, less memory for long uploads (B-179 to B-182, ADR 0041), the README on one page, the rest in docs/ and compared
   with the code by a test (B-177, B-178), attacks in more languages and encodings and a lab of
@@ -346,7 +347,10 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
       tests/test_sign_in_page.py, tests/attacks/test_refresh_tokens.py (22), F14 tests~~
 - [x] ~~Rate limit in front of Keycloak against password spraying per client address: on AWS by the web firewall, 100
       sign-in posts per address in 5 minutes (infra/session/alb.tf). Locally still open (xfail test)~~
-- [ ] Keycloak for production: its own Postgres, TLS, client secret from Vault/KMS, MFA, theme
+- [x] ~~Keycloak for production: its own Postgres, HTTPS up to the pod, random secrets that are encrypted with a KMS key, a
+      one-time code for everyone, only the sign-in pages open, sign-ins and new phones in the log (B-194 to B-198, ADR 0044)~~
+- [ ] ADR 0044 on AWS: sign in with an authenticator app, and `/auth/realms/zta/.well-known/openid-configuration` answers 403
+- [ ] A way to change one's own password and phone (Keycloak's account page never worked, B-198), and Keycloak in our colours
 - [x] ~~Short-lived tokens with refresh tokens (closes F19, 2026-12-17): opaque refresh token rotated on every
       use, a reused one revokes the whole sign-in and its access tokens (`sid` claim); `POST /auth/refresh`,
       `POST /auth/logout`; sign-out, account changes and the kill switch end it; the chat page refreshes quietly.

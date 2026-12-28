@@ -70,7 +70,8 @@ resource "tls_private_key" "jwt" {
 
 # --- Keycloak realm: the repository's realm file, made safe for the internet --------------------------------------
 # keycloak/realm-zta.json is a local demo with well-known passwords (public repository). Here every demo user gets
-# a random password, both clients get a random secret, and the only redirect of each is its own https address.
+# a random password and needs an authenticator app, both clients get a random secret, and the only redirect of each is
+# its own https address.
 resource "random_password" "demo_user" {
   for_each = toset([for u in local.realm_src.users : u.username])
 
@@ -97,7 +98,9 @@ locals {
   }
 
   realm = merge(local.realm_src, {
-    sslRequired = "external"
+    sslRequired    = "external"
+    browserFlow    = "password and one-time code" # everyone, at every sign-in (ADR 0044)
+    passwordPolicy = "length(15) and notUsername and notEmail"
     users = [for u in local.realm_src.users : merge(u, {
       credentials = [{ type = "password", value = random_password.demo_user[u.username].result, temporary = false }]
     })]

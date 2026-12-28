@@ -111,7 +111,9 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
   whoever can replace it and the manifest together wins. Signed images close that in the cloud.
 - **Keycloak in dev mode** (2026-12-18): plain HTTP on localhost, admin `admin`/`admin`, a client secret in the
   realm file and `.env`, data in the container. On AWS it runs in production mode with its own database, a random
-  client secret, HTTPS up to the pod and a rate limit in front of it. Still missing there: MFA.
+  client secret, HTTPS up to the pod, a rate limit in front of it and a one-time code at every sign-in (ADR 0044). A fake
+  sign-in page that passes password and code on at once still gets in. It can't approve an email: that takes the
+  approver's passkey (ADR 0038).
 - **Firecrawl** (with `WEB_RESEARCH=on`) sees every question that leaves and picks the pages. It is trusted to send what
   it found, not to judge it. It keeps the questions unless zero data retention is on (their Enterprise plan).
 - **The model provider** is trusted to run the model it names; hosted model weights cannot be pinned.

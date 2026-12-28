@@ -3,7 +3,7 @@
 # balancer's own DNS name: the browser shows a warning once, and the traffic is still encrypted.
 #
 #   https://<alb dns name>/           -> ui pod (Streamlit, 8501)
-#   https://<alb dns name>/auth/...   -> keycloak pod (8443), except the admin console and the master realm (403)
+#   https://<alb dns name>/auth/...   -> keycloak pod (8443): the sign-in pages; everything else there is a 403
 #   https://<alb dns name>:8443/      -> approval page pod (8517; ADR 0038). A port of its own makes it an origin of its
 #                                        own: no script of the chat page can read it, and a signature that such a
 #                                        script asks for names the chat page, so the email server refuses it
@@ -192,10 +192,33 @@ resource "aws_lb_listener" "approval_page" {
   }
 }
 
-# Keycloak's admin console and master realm are never reachable from outside (use kubectl port-forward).
-resource "aws_lb_listener_rule" "keycloak_admin_blocked" {
+# Of Keycloak, the internet reaches what a browser needs to sign somebody in: the start, the forms, and the files those
+# pages load. A list of what is open, so that a new address of Keycloak starts closed (B-196). The API and the approval
+# page exchange codes and refresh tokens inside the cluster, so a stolen one can't be used from outside.
+resource "aws_lb_listener_rule" "keycloak" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 10
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.keycloak.arn
+  }
+
+  condition {
+    path_pattern {
+      values = [
+        "/auth/realms/zta/protocol/openid-connect/auth",
+        "/auth/realms/zta/login-actions/*",
+        "/auth/resources/*",
+      ]
+    }
+  }
+}
+
+# The rest is refused: the admin console and the master realm (use kubectl port-forward), and the token endpoint.
+resource "aws_lb_listener_rule" "keycloak_closed" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 20
 
   action {
     type = "fixed-response"
@@ -204,22 +227,6 @@ resource "aws_lb_listener_rule" "keycloak_admin_blocked" {
       status_code  = "403"
       message_body = "Forbidden"
     }
-  }
-
-  condition {
-    path_pattern {
-      values = ["/auth/admin*", "/auth/realms/master*"]
-    }
-  }
-}
-
-resource "aws_lb_listener_rule" "keycloak" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 20
-
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.keycloak.arn
   }
 
   condition {

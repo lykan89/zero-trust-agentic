@@ -262,7 +262,7 @@ def daily_budget(role: str) -> dict[str, dict[str, float]]:
                   for who in ("person", "company")}
     except (KeyError, TypeError, ValueError) as exc:
         raise PolicyUnavailable("no daily_budget") from exc
-    if not all(0 <= n < math.inf for limit in limits.values() for n in limit.values()):   # not a number: never reached
+    if not all(0 <= n < math.inf for limit in limits.values() for n in limit.values()):   # NaN, infinity: no limit
         raise PolicyUnavailable("no daily_budget")
     return limits
 

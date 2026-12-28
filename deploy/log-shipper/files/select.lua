@@ -13,11 +13,17 @@ local function json_string(value)
     return '"' .. value .. '"'
 end
 
+-- Tokens are renewed every few minutes by open pages: only their errors leave. Ids of sessions and tokens never do.
+local ROUTINE = {["REFRESH_TOKEN"] = true, ["CODE_TO_TOKEN"] = true}
+local SESSION_ID = {["sessionId"] = true, ["code_id"] = true, ["token_id"] = true, ["refresh_token_id"] = true,
+                    ["authSessionParentId"] = true, ["authSessionTabId"] = true}
+
 -- 2026-12-23 12:06:44,245 WARN  [org.keycloak.events] (executor-thread-2) type="LOGIN_ERROR", ipAddress="...", ...
 local function keycloak_event(line)
     local fields = {}
     for key, value in line:match('%[org%.keycloak%.events%](.*)'):gmatch('([%w_]+)="([^"]*)"') do
-        fields[#fields + 1] = json_string(key) .. ':' .. json_string(value)
+        if key == "type" and ROUTINE[value] then return nil end
+        if not SESSION_ID[key] then fields[#fields + 1] = json_string(key) .. ':' .. json_string(value) end
     end
     return '{' .. table.concat(fields, ',') .. '}'
 end
@@ -30,7 +36,8 @@ function choose(tag, timestamp, record)
     if namespace == "zta" and (APP[container] or (container or ""):match("^mcp%-")) then
         if line:sub(1, #AUDIT) == AUDIT then source = "audit" end
     elseif namespace == "zta" and container == "keycloak" then
-        if line:find("[org.keycloak.events]", 1, true) then source, row = "keycloak", keycloak_event(line) end
+        row = line:find("[org.keycloak.events]", 1, true) and keycloak_event(line)
+        if row then source = "keycloak" end
     elseif namespace == "zta" and container == "opa" then
         if line:sub(1, 1) == "{" and line:find('"msg":"Decision Log"', 1, true) then source = "opa" end
     elseif namespace == "zta" and container == "vault" then
