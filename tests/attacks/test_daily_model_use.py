@@ -4,6 +4,9 @@ The limits of one run always worked (test_iteration4_supervisor.py). But nothing
 somebody took over could run all day long, and the web researcher's own model calls were on nobody's bill."""
 import datetime
 import json
+import os
+import subprocess
+import sys
 
 import psycopg
 import pytest
@@ -102,6 +105,13 @@ def test_what_the_researcher_says_it_used_is_checked(said):
     assert all(type(n) is int and 0 <= n <= a2a_client.MAX_TOKENS for n in used.values())
 
 
+def test_a_number_too_high_to_be_true_still_costs_the_most_that_is_believed():
+    """Counted as nothing, the call would have been free (B-257)."""
+    most = a2a_client.MAX_TOKENS
+    used = a2a_client._usage({"input_tokens": most + 1, "output_tokens": 7})
+    assert used == {"input_tokens": most, "output_tokens": 7}
+
+
 def test_a_brief_that_could_not_be_used_was_paid_for_all_the_same(web, monkeypatch):
     def nothing_left(*_):
         raise ValueError("the text does not come to rest")
@@ -189,6 +199,17 @@ def test_without_an_answer_from_opa_nobody_goes_on(counted, monkeypatch):
     assert "cannot be checked" in daily.reached(ALICE)
 
 
+@pytest.mark.parametrize("said", [{}, {"person": {"tokens": 5, "cost_usd": 1}}, {"person": 5, "company": 5}, [1],
+                                  {"person": {"tokens": 5}, "company": {"tokens": 5, "cost_usd": 1}},
+                                  {"person": {"tokens": 5, "cost_usd": None}, "company": {"tokens": 5, "cost_usd": 1}},
+                                  {who: {"tokens": "nan", "cost_usd": 1} for who in ("person", "company")},
+                                  {who: {"tokens": 5, "cost_usd": "inf"} for who in ("person", "company")}])
+def test_an_answer_from_opa_with_a_limit_missing_is_no_answer(monkeypatch, said):
+    monkeypatch.setattr(policy, "query", lambda path, doc: said)
+    with pytest.raises(policy.PolicyUnavailable):
+        policy.daily_budget("developer")
+
+
 # ------------------------------------------------------------------ nobody lowers it
 
 @pytest.mark.parametrize("sql", ["SELECT * FROM model_use_days", "DELETE FROM model_use_days",
@@ -217,6 +238,15 @@ def test_the_limit_can_be_switched_off_on_your_own_machine_only(monkeypatch):
     assert config.load(MODEL_DAILY_LIMITS="off", LOGFIRE_ENVIRONMENT="local")
     with pytest.raises(config.BadSettings, match="MODEL_DAILY_LIMITS"):
         config.load(MODEL_DAILY_LIMITS="off", LOGFIRE_ENVIRONMENT="cloud")
+
+
+@pytest.mark.parametrize("where, starts", [("local", True), ("cloud", False)])
+def test_the_evals_switch_it_off_by_the_same_rule(where, starts):
+    """They used to set it behind the settings' back, whatever LOGFIRE_ENVIRONMENT said (B-258)."""
+    code = "import services.eval; from services import config; print(config.MODEL_DAILY_LIMITS)"
+    env = os.environ | {"MODEL_DAILY_LIMITS": "on", "LOGFIRE_ENVIRONMENT": where}
+    ran = subprocess.run([sys.executable, "-c", code], env=env, check=False, capture_output=True, text=True, timeout=60)
+    assert (ran.returncode == 0 and "False" in ran.stdout) if starts else "MODEL_DAILY_LIMITS='off' lets" in ran.stderr
 
 
 def test_only_a_real_model_is_counted(monkeypatch):

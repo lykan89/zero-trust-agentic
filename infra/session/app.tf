@@ -42,6 +42,26 @@ resource "random_password" "vault_secret_id" {
   special = false
 }
 
+# A key and a self-signed certificate for each pod that serves TLS (ADR 0043). The load balancer accepts any certificate;
+# the email server trusts exactly the mail server's.
+resource "tls_private_key" "pod" {
+  for_each    = toset(["approval-page", "keycloak", "mailpit", "ui"])
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
+}
+
+resource "tls_self_signed_cert" "pod" {
+  for_each              = tls_private_key.pod
+  private_key_pem       = each.value.private_key_pem
+  dns_names             = [each.key]
+  validity_period_hours = 24 * 7
+  allowed_uses          = ["digital_signature", "server_auth"]
+
+  subject {
+    common_name = each.key
+  }
+}
+
 # The app's own Ed25519 key (run tickets, tool tokens and A2A tokens). Only the token service gets the private key; the
 # API, the researcher, the gateway and the MCP servers get public_key_pem alone and cannot sign a token.
 resource "tls_private_key" "jwt" {
@@ -253,7 +273,11 @@ resource "helm_release" "app" {
       vaultSecretIds        = { for k, v in random_password.vault_secret_id : k => v.result }
       jwtPrivateKeyPem      = tls_private_key.jwt.private_key_pem
       jwtPublicKeyPem       = tls_private_key.jwt.public_key_pem
-      realmJson             = jsonencode(local.realm)
+      certificates = { for name, made in tls_self_signed_cert.pod : name => {
+        cert = made.cert_pem
+        key  = tls_private_key.pod[name].private_key_pem_pkcs8
+      } }
+      realmJson = jsonencode(local.realm)
     })
   }]
 

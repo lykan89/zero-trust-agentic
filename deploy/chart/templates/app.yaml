@@ -6,6 +6,8 @@
 # The token service never calls API_URL: the agents' client ids start with it, so it is the same text as the API's.
 # approval-page (ADR 0038) has a listener of its own at the load balancer and no key at all: the API can't reach it, and
 # it can't reach the API.
+# "tls": the load balancer reaches this pod, over HTTPS with the pod's own key (ADR 0043). "mailCa": holds the mail
+# server's certificate, to know it by.
 # Web research (webResearch.enabled, off by default; ADR 0026): mcp-web is the only pod with the Firecrawl key and the
 # only one that may reach Firecrawl (networkpolicies.yaml). The researcher agent reads what it found. Switched off,
 # neither pod exists.
@@ -30,8 +32,8 @@
         "secretEnv" (dict "VAULT_TOKEN" "vault-api-token" "VAULT_SECRET_ID_INGEST" "vault-secret-id-ingest"
                           "KEYCLOAK_CLIENT_SECRET" "keycloak-client-secret"))
   (dict "name" "ui" "port" 8501 "sa" "zta-ui"
-        "cmd" "streamlit run services/ui/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false"
-        "mem" "256Mi" "lim" "768Mi" "cpu" "100m"
+        "cmd" "streamlit run services/ui/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false --server.sslCertFile /var/run/zta/tls/tls.crt --server.sslKeyFile /var/run/zta/tls/tls.key"
+        "mem" "256Mi" "lim" "768Mi" "cpu" "100m" "tls" true
         "env" (dict "API_URL" "http://api:8500" "MAILPIT_URL" "") "secretEnv" (dict))
   (dict "name" "token-service" "port" 8516 "sa" "zta-token-service"
         "cmd" "uvicorn services.token_service.main:app --host 0.0.0.0 --port 8516"
@@ -40,8 +42,8 @@
                     "VAULT_IDENTITY" "tokens")
         "secretEnv" (dict "VAULT_SECRET_ID_TOKENS" "vault-secret-id-tokens"))
   (dict "name" "approval-page" "port" 8517 "sa" "zta-approval-page"
-        "cmd" "uvicorn services.approval_page.main:app --host 0.0.0.0 --port 8517 --no-access-log"
-        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "env" (dict "VAULT_IDENTITY" "approval-page")
+        "cmd" "uvicorn services.approval_page.main:app --host 0.0.0.0 --port 8517 --no-access-log --ssl-certfile /var/run/zta/tls/tls.crt --ssl-keyfile /var/run/zta/tls/tls.key"
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "tls" true "env" (dict "VAULT_IDENTITY" "approval-page")
         "secretEnv" (dict "VAULT_SECRET_ID_APPROVAL_PAGE" "vault-secret-id-approval-page"
                           "APPROVAL_CLIENT_SECRET" "approval-client-secret"))
   (dict "name" "gateway" "port" 8510 "sa" "zta-gateway" "cmd" "uvicorn services.gateway.main:app --host 0.0.0.0 --port 8510"
@@ -58,7 +60,8 @@
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "env" (dict)
         "secretEnv" (dict "VAULT_SECRET_ID_TICKETS" "vault-secret-id-tickets"))
   (dict "name" "mcp-email" "port" 8513 "sa" "zta-mcp-email" "cmd" "uvicorn services.mcp_servers.email_sender:app --host 0.0.0.0 --port 8513"
-        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "env" (dict "SMTP_HOST" "mailpit")
+        "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "mailCa" true
+        "env" (dict "SMTP_HOST" "mailpit" "SMTP_CA_FILE" "/var/run/zta/mail/tls.crt")
         "secretEnv" (dict "VAULT_SECRET_ID_EMAIL" "vault-secret-id-email"))
   (dict "name" "mcp-code-runner" "port" 8514 "sa" "zta-mcp-code-runner" "cmd" "uvicorn services.mcp_servers.code_runner:app --host 0.0.0.0 --port 8514"
         "mem" "256Mi" "lim" "512Mi" "cpu" "50m" "jwtPublic" true "aws" true
@@ -194,6 +197,12 @@ spec:
             {{- if $c.uploads }}
             - {name: uploads, mountPath: /data/uploads}
             {{- end }}
+            {{- if $c.tls }}
+            - {name: tls, mountPath: /var/run/zta/tls, readOnly: true}
+            {{- end }}
+            {{- if $c.mailCa }}
+            - {name: mail-ca, mountPath: /var/run/zta/mail, readOnly: true}
+            {{- end }}
       volumes:
         - {name: tmp, emptyDir: {}}
         {{- if $c.jwt }}
@@ -211,5 +220,13 @@ spec:
         {{- if $c.uploads }}
         - name: uploads
           emptyDir: {sizeLimit: 1Gi}
+        {{- end }}
+        {{- if $c.tls }}
+        - name: tls
+          secret: {secretName: tls-{{ $c.name }}, defaultMode: 0440}
+        {{- end }}
+        {{- if $c.mailCa }}
+        - name: mail-ca
+          secret: {secretName: tls-mailpit, items: [{key: tls.crt, path: tls.crt}]}
         {{- end }}
 {{- end }}

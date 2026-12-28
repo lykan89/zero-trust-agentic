@@ -117,6 +117,10 @@ resource "helm_release" "cilium" {
     ipam        = { mode = "eni" }
     routingMode = "native"
 
+    # Pods on different machines talk through WireGuard (ADR 0043). There is one node, but two while AWS replaces it. The
+    # nodes reach each other's port (UDP 51871) by EKS' own security group.
+    encryption = { enabled = true, type = "wireguard" }
+
     # kube-proxy replacement needs to know where the API server is, because there is no kube-proxy to find it.
     kubeProxyReplacement = true
     k8sServiceHost       = replace(module.eks.cluster_endpoint, "https://", "")

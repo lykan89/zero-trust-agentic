@@ -163,6 +163,12 @@ class Settings(BaseSettings):
 
     SMTP_HOST: str = Field("localhost", min_length=1)
     SMTP_PORT: int = Field(1025, ge=1, le=65535)
+    # A mail server on another machine gets the login and the email only encrypted (ADR 0043). "starttls": it starts
+    # in clear and switches over (port 587, or 25); "tls": encrypted from the first byte (port 465). There is no "off":
+    # only localhost is spoken to without. SMTP_CA_FILE: who vouches for the server's certificate, a PEM file; empty =
+    # the public certificate authorities this machine trusts.
+    SMTP_TLS: Literal["starttls", "tls"] = "starttls"
+    SMTP_CA_FILE: str = ""
     API_URL: str = "http://localhost:8500"
     MAILPIT_URL: str = "http://localhost:9025"  # Mailpit's web UI, linked from the chat page
 
@@ -522,6 +528,8 @@ PII_SCAN: str = settings.PII_SCAN
 PII_SPACY_MODEL: str = settings.PII_SPACY_MODEL
 SMTP_HOST: str = settings.SMTP_HOST
 SMTP_PORT: int = settings.SMTP_PORT
+SMTP_TLS: str = settings.SMTP_TLS
+SMTP_CA_FILE: str = settings.SMTP_CA_FILE
 API_URL: str = settings.API_URL
 MAILPIT_URL: str = settings.MAILPIT_URL
 EMBEDDING_PROVIDER: str = settings.EMBEDDING_PROVIDER

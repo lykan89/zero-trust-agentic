@@ -43,8 +43,8 @@ everybody. The web researcher's own model call was on no bill at all.
   settings do). One price for all: a second model (`TRUSTED_MODEL`, the fallback, the researcher's own) is counted at the
   price of the first. The tokens are right in any case.
 - The researcher's number is its own word. A taken-over researcher could say nothing, but it holds the model's key and
-  could call the model without us as well; the provider's spending limit is what stops that. A number that can't be true
-  counts as none.
+  could call the model without us as well; the provider's spending limit is what stops that. A number that is too high
+  counts as the most that is believed (100,000 in one call), and what is no number as none.
 - Not counted: the scripted model (free), a call that failed without an answer, and the vectors of an outside embedding
   model (`EMBEDDING_PROVIDER=openai`).
 - The red team and the evaluations ask more in an hour than a person does in a week. `MODEL_DAILY_LIMITS=off` is for them,

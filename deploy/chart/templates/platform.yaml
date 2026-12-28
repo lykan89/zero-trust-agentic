@@ -9,8 +9,9 @@
                      "--set=decision_logs.console=true" "--ignore=.*" "/policy")
         "probe" (dict "httpGet" (dict "path" "/health" "port" 8181)) "policy" true)
   (dict "name" "mailpit" "image" .Values.images.mailpit "port" 1025 "uid" 1000 "cpu" "20m" "mem" "64Mi" "lim" "128Mi"
-        "args" (list "--smtp-auth-accept-any" "--smtp-auth-allow-insecure")
-        "probe" (dict "tcpSocket" (dict "port" 1025)) "extraPort" 8025)
+        "args" (list "--smtp-auth-accept-any" "--smtp-require-starttls"
+                     "--smtp-tls-cert" "/var/run/zta/tls/tls.crt" "--smtp-tls-key" "/var/run/zta/tls/tls.key")
+        "probe" (dict "tcpSocket" (dict "port" 1025)) "extraPort" 8025 "tls" true)
   (dict "name" "portkey" "image" .Values.images.portkey "port" 8787 "uid" 1000 "cpu" "50m" "mem" "256Mi" "lim" "512Mi"
         "args" (list) "probe" (dict "tcpSocket" (dict "port" 8787)) "writable" true)
 }}
@@ -45,6 +46,7 @@ spec:
       {{- include "zta.podSecurity" $ | nindent 6 }}
         runAsUser: {{ $s.uid }}
         runAsGroup: {{ $s.uid }}
+        fsGroup: {{ $s.uid }}
       containers:
         - name: {{ $s.name }}
           image: {{ $s.image }}
@@ -68,12 +70,19 @@ spec:
             {{- if $s.policy }}
             - {name: policy, mountPath: /policy, readOnly: true}
             {{- end }}
+            {{- if $s.tls }}
+            - {name: tls, mountPath: /var/run/zta/tls, readOnly: true}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
         {{- if $s.policy }}
         - name: policy
           configMap: {name: opa-policy}
+        {{- end }}
+        {{- if $s.tls }}
+        - name: tls
+          secret: {secretName: tls-{{ $s.name }}, defaultMode: 0440}
         {{- end }}
 {{- end }}
 ---

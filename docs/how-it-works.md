@@ -332,6 +332,8 @@ agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-0
   of `app`), and the API waits until the schema matches its code (`schema_migrations`, `MIGRATION_WAIT_SECONDS`).
   Without Vault the API still migrates at startup, as before. Dev mode keeps everything in memory: after restarting Vault run
   `docker compose up vault-init`. Empty `VAULT_ADDR` falls back to the static passwords in `.env`.
+- **Mail only over a checked, encrypted connection.** A mail server that isn't `localhost` must offer STARTTLS (or TLS,
+  `SMTP_TLS=tls`) with a valid certificate for its name; otherwise neither the login nor the email is sent (ADR 0043).
 - **One server, one login per tool.** kb-search reads articles as a member of `zta_kb_reader`,
   tickets as a member of `zta_ticket_reader`, each with its own Vault AppRole and its own random secret id
   (`VAULT_SECRET_ID_*` in `.env`; in the cloud a random value per identity from Terraform); the email server

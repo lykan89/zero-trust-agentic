@@ -100,16 +100,18 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 
 ## Assumptions and what is out of scope (for now)
 
-- **Local only.** No TLS between services, a Vault dev server with fixed dev tokens and AppRole secret ids,
+- **Local only.** Everything talks in clear on one machine, a Vault dev server with fixed dev tokens and AppRole secret ids,
   Docker socket access for the sandbox, the release private key on the developer's machine. The cloud phase
-  replaces these: TLS/mTLS, Vault with Kubernetes auth, KMS-held release key and CI signing, cosign-signed
+  replaces these: Vault with Kubernetes auth, KMS-held release key and CI signing, cosign-signed
   images, Kubernetes Agent Sandbox (gVisor) or Lambda for code. Listed in CHECKLIST.md under the build guide's
   weeks 3-4.
+- **On AWS** what crosses the network between two machines is encrypted (ADR 0043). Inside one machine it is not: whoever can
+  listen there is root on it. The load balancer doesn't check the pods' certificates.
 - **The trust anchor** for the release manifest and Agent Cards is the public key file in the repository:
   whoever can replace it and the manifest together wins. Signed images close that in the cloud.
 - **Keycloak in dev mode** (2026-12-18): plain HTTP on localhost, admin `admin`/`admin`, a client secret in the
   realm file and `.env`, data in the container. On AWS it runs in production mode with its own database, a random
-  client secret, HTTPS up to the load balancer and a rate limit in front of it. Still missing there: MFA.
+  client secret, HTTPS up to the pod and a rate limit in front of it. Still missing there: MFA.
 - **Firecrawl** (with `WEB_RESEARCH=on`) sees every question that leaves and picks the pages. It is trusted to send what
   it found, not to judge it. It keeps the questions unless zero data retention is on (their Enterprise plan).
 - **The model provider** is trusted to run the model it names; hosted model weights cannot be pinned.

@@ -625,7 +625,9 @@ def test_in_the_cluster_the_page_and_the_api_cannot_reach_each_other():
     assert env["VAULT_IDENTITY"]["value"] == "approval-page" and "JWT_PUBLIC_KEY_PATH" not in env
     keys = {e["valueFrom"]["secretKeyRef"]["key"] for e in env.values() if "valueFrom" in e}
     assert keys == {"log-key", "vault-secret-id-approval-page", "approval-client-secret"}
-    assert [v["name"] for v in page["volumes"]] == ["tmp"]
+    # No key to sign a token or to read one: only the key it speaks HTTPS with (ADR 0043).
+    held = {v["name"]: v.get("secret", {}).get("secretName") for v in page["volumes"]}
+    assert held == {"tmp": None, "tls": "tls-approval-page"}
 
     flows = {d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "NetworkPolicy"}["flows-approval-page"]
     goes_to = {to["podSelector"]["matchLabels"]["app.kubernetes.io/name"] for f in flows["egress"] for to in f["to"]}

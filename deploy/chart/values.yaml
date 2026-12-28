@@ -76,6 +76,11 @@ secrets:
     approval-page: change-me-approval-page
   jwtPrivateKeyPem: ""
   jwtPublicKeyPem: ""
+  certificates:            # one key and certificate per pod that serves TLS (PEM)
+    approval-page: {cert: "", key: ""}
+    keycloak: {cert: "", key: ""}
+    mailpit: {cert: "", key: ""}
+    ui: {cert: "", key: ""}
   realmJson: "{}"
 
 # File contents passed in by Terraform (postgres/*, seed/*.sql, policy/*, vault/init.sh).

@@ -14,6 +14,7 @@ approval_signatures and consume_approval, no table). Before anything is sent:
 from __future__ import annotations
 
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 import logfire
@@ -30,6 +31,22 @@ from . import common
 mcp = FastMCP("zta-email", instructions="Sends approved email inside one tenant. Identity comes from the tool token only.")
 
 
+THIS_MACHINE = {"localhost", "127.0.0.1", "::1"}
+
+
+def _connect(mail: secrets.Smtp) -> smtplib.SMTP:
+    """The connection to the mail server. To another machine it is encrypted, and the server's certificate is checked,
+    before the login or a word of the email goes out (ADR 0043)."""
+    if mail.host in THIS_MACHINE:
+        return smtplib.SMTP(mail.host, mail.port, timeout=10)
+    trusted = ssl.create_default_context(cafile=config.SMTP_CA_FILE or None)
+    if config.SMTP_TLS == "tls":
+        return smtplib.SMTP_SSL(mail.host, mail.port, timeout=10, context=trusted)
+    smtp = smtplib.SMTP(mail.host, mail.port, timeout=10)
+    smtp.starttls(context=trusted)
+    return smtp
+
+
 def deliver_email(scope: Scope, to: str, subject: str, body: str) -> str:
     """Sends one email. Only ever called after policy.decide() and the approvals said yes. The SMTP settings
     (and login, with Vault) come from services/secrets.py."""
@@ -42,7 +59,12 @@ def deliver_email(scope: Scope, to: str, subject: str, body: str) -> str:
         msg["Subject"] = subject
         msg.set_content(body)
         with logfire.span("smtp send via {host}:{port}", host=mail.host, port=mail.port):
-            with smtplib.SMTP(mail.host, mail.port, timeout=10) as smtp:
+            try:
+                connection = _connect(mail)
+            except (ssl.SSLError, smtplib.SMTPNotSupportedError, smtplib.SMTPResponseException) as exc:
+                raise ToolError(f"Not sent (mail_not_encrypted): no encrypted connection to {mail.host} with a valid "
+                                f"certificate for that name ({type(exc).__name__}).") from exc
+            with connection as smtp:
                 if mail.username:
                     smtp.login(mail.username, mail.password or "")
                 smtp.send_message(msg)

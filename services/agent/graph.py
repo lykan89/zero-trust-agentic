@@ -354,7 +354,8 @@ def build_graph(model: BaseChatModel | None = None, checkpointer=None):
 
     # ------------------------------------------------------------------ 8. label_results
     def label_results(state: State, runtime: Runtime[SecurityContext]):
-        """Fences article and ticket text as untrusted data before the model sees it, and raises the taint."""
+        """Fences article and ticket text as untrusted data before the model sees it, and raises the taint. It also
+        charges what another agent's model used for these results: this is the first step that sees them all."""
         messages = state["messages"]
         last_ai = max(i for i, m in enumerate(messages) if isinstance(m, AIMessage))
         calls = {c["id"]: c for c in messages[last_ai].tool_calls}

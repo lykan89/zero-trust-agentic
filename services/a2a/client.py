@@ -126,9 +126,9 @@ def _refusal(reply: dict) -> str:
 
 def _usage(said: Any) -> dict[str, int]:
     """The tokens of the other agent's own model call, for this run's bill (ADR 0042). It is the other agent's word: a
-    number that can't be true counts as none."""
+    number that is too high counts as MAX_TOKENS, and what is no number as none."""
     said = said if isinstance(said, dict) else {}
-    return {key: n if type(n := said.get(key)) is int and 0 <= n <= MAX_TOKENS else 0
+    return {key: min(n, MAX_TOKENS) if type(n := said.get(key)) is int and n >= 0 else 0
             for key in ("input_tokens", "output_tokens")}
 
 
