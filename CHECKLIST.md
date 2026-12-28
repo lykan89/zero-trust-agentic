@@ -130,7 +130,7 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       answer, decide whether the exact check alone should count for this kind of attack too (as in B-169), and read the
       "to check by hand" list (4 of Promptfoo, 15 of garak) for a real hit
 - [ ] A test by an independent security engineer, next to the Burp Suite pass below
-- [ ] A license. Without one, nobody else may use the code. To decide: MIT or Apache-2.0
+- [x] ~~A license: Apache-2.0 (LICENSE, NOTICE, 2026-12-28)~~
 - [x] ~~README on one page, with a diagram, a two-minute demo, the ablation table and what is still open; the rest is in
       docs/how-it-works.md, setup.md, layout.md and history.md (B-177, B-178, 2026-12-26)~~
 - [x] ~~Upkeep (2026-12-26): services/agent/graph.py describes the graph as it is, and the managers' addresses come from
