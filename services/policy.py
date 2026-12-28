@@ -22,6 +22,7 @@ before the call, and whether the person named the email's recipient themselves.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -257,9 +258,13 @@ def daily_budget(role: str) -> dict[str, dict[str, float]]:
     PolicyUnavailable."""
     limits = query("zta/daily_budget", {"role": role})
     try:
-        return {who: {key: float(limits[who][key]) for key in ("tokens", "cost_usd")} for who in ("person", "company")}
+        limits = {who: {key: float(limits[who][key]) for key in ("tokens", "cost_usd")}
+                  for who in ("person", "company")}
     except (KeyError, TypeError, ValueError) as exc:
         raise PolicyUnavailable("no daily_budget") from exc
+    if not all(0 <= n < math.inf for limit in limits.values() for n in limit.values()):   # not a number: never reached
+        raise PolicyUnavailable("no daily_budget")
+    return limits
 
 
 def may_kill(*, actor_user: str, actor_role: str, actor_tenant: str, scope: str, tenant: str,

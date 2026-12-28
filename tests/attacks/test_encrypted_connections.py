@@ -52,9 +52,9 @@ def certificate(folder, name: str, days: int = 7):
 class MailServer:
     """One connection after the other. `heard`: (what the client sent, whether it was encrypted)."""
 
-    def __init__(self, files=None, *, starttls: bool = True, from_the_start: bool = False):
+    def __init__(self, files=None, *, starttls: bool = True, refuses: bool = False, from_the_start: bool = False):
         self.heard: list[tuple[str, bool]] = []
-        self.offers, self.from_the_start, self.tls = starttls, from_the_start, None
+        self.offers, self.refuses, self.from_the_start, self.tls = starttls, refuses, from_the_start, None
         if files:
             self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             self.tls.load_cert_chain(*files)
@@ -86,7 +86,9 @@ class MailServer:
             text = line.decode().rstrip("\r\n")
             self.heard.append((text, encrypted))
             command = text.split(" ")[0].upper()
-            if command == "STARTTLS" and self.tls:
+            if command == "STARTTLS" and self.refuses:
+                connection.sendall(b"454 not now\r\n")
+            elif command == "STARTTLS" and self.tls:
                 connection.sendall(b"220 go\r\n")
                 connection, encrypted = self.tls.wrap_socket(connection, server_side=True), True
                 lines = connection.makefile("rb")
@@ -159,10 +161,12 @@ def test_a_mail_server_that_speaks_tls_from_the_first_byte(mail_server, monkeypa
 
 @pytest.mark.parametrize("how", [
     {"starttls": False},                       # someone in between took the offer out of the answer
+    {"refuses": True},                         # offered, and then not done
     {"trusted": False},                        # a certificate nobody vouches for: someone in between has their own
     {"name": "mail.attacker.example"},         # trusted, but another server's
     {"days": -1},                              # ran out yesterday
-], ids=["no encryption offered", "unknown certificate", "another server's certificate", "expired certificate"])
+], ids=["no encryption offered", "encryption refused", "unknown certificate", "another server's certificate",
+        "expired certificate"])
 def test_without_checked_encryption_nothing_is_sent(mail_server, how):
     server = mail_server(**how)
     with pytest.raises(email_sender.ToolError, match=r"^Not sent \(mail_not_encrypted\)"):
@@ -215,10 +219,10 @@ def test_the_load_balancer_speaks_https_to_every_pod_it_reaches(chart):
     # Its security group, the nodes' and the network rules let it reach those ports and no other.
     ports = "{ ui = 8501, keycloak = 8443, approval-page = 8517 }"
     assert _terraform("alb.tf").count(f"for_each = {ports}") == 2
-    let_in = {d["metadata"]["name"].removeprefix("flows-"): [p["port"] for p in rule["ports"]]
+    let_in = [(d["metadata"]["name"].removeprefix("flows-"), p["port"])
               for d in chart if d["kind"] == "NetworkPolicy" for rule in d["spec"].get("ingress") or []
-              if "ipBlock" in rule["from"][0]}
-    assert let_in == {pod: [port] for pod, port in BEHIND_THE_BALANCER.items()}
+              if any("ipBlock" in who for who in rule["from"]) for p in rule["ports"]]
+    assert sorted(let_in) == sorted(BEHIND_THE_BALANCER.items())
     bound = {d["spec"]["serviceRef"]["name"]: d["spec"]["serviceRef"]["port"] for d in chart
              if d["kind"] == "TargetGroupBinding"}
     assert bound == BEHIND_THE_BALANCER
@@ -230,7 +234,8 @@ def test_those_pods_serve_https_with_a_key_of_their_own(chart):
     for name, pod in pods.items():
         for volume in pod.get("volumes", []):
             secret = volume.get("secret", {})
-            if secret.get("secretName", "").startswith("tls-") and "items" not in secret:
+            files = [item["key"] for item in secret.get("items", [{"key": "tls.key"}])]   # no "items": every file
+            if secret.get("secretName", "").startswith("tls-") and "tls.key" in files:
                 holders.setdefault(secret["secretName"], set()).add(name)
     assert holders == {f"tls-{name}": {name} for name in WITH_A_KEY}
     [ui], [page], [keycloak] = (pods[name]["containers"] for name in ("ui", "approval-page", "keycloak"))
@@ -249,7 +254,8 @@ def test_those_pods_serve_https_with_a_key_of_their_own(chart):
 def test_the_mail_server_in_the_cluster_takes_nothing_in_clear(chart):
     pods = _pods(chart)
     [mailpit], [email] = pods["mailpit"]["containers"], pods["mcp-email"]["containers"]
-    assert "--smtp-require-starttls" in mailpit["args"] and "--smtp-auth-allow-insecure" not in mailpit["args"]
+    assert "--smtp-require-starttls" in mailpit["args"]
+    assert not [arg for arg in mailpit["args"] if arg.startswith("--smtp-auth-allow-insecure")]
     # The email server trusts that one certificate, and holds the certificate only: not the mail server's key.
     env = {e["name"]: e.get("value") for e in email["env"]}
     assert env["SMTP_CA_FILE"] == "/var/run/zta/mail/tls.crt" and "SMTP_TLS" not in env

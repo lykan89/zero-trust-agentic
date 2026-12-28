@@ -201,7 +201,9 @@ def test_without_an_answer_from_opa_nobody_goes_on(counted, monkeypatch):
 
 @pytest.mark.parametrize("said", [{}, {"person": {"tokens": 5, "cost_usd": 1}}, {"person": 5, "company": 5}, [1],
                                   {"person": {"tokens": 5}, "company": {"tokens": 5, "cost_usd": 1}},
-                                  {"person": {"tokens": 5, "cost_usd": None}, "company": {"tokens": 5, "cost_usd": 1}}])
+                                  {"person": {"tokens": 5, "cost_usd": None}, "company": {"tokens": 5, "cost_usd": 1}},
+                                  {who: {"tokens": "nan", "cost_usd": 1} for who in ("person", "company")},
+                                  {who: {"tokens": 5, "cost_usd": "inf"} for who in ("person", "company")}])
 def test_an_answer_from_opa_with_a_limit_missing_is_no_answer(monkeypatch, said):
     monkeypatch.setattr(policy, "query", lambda path, doc: said)
     with pytest.raises(policy.PolicyUnavailable):

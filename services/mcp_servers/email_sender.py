@@ -43,11 +43,7 @@ def _connect(mail: secrets.Smtp) -> smtplib.SMTP:
     if config.SMTP_TLS == "tls":
         return smtplib.SMTP_SSL(mail.host, mail.port, timeout=10, context=trusted)
     smtp = smtplib.SMTP(mail.host, mail.port, timeout=10)
-    try:
-        smtp.starttls(context=trusted)
-    except BaseException:
-        smtp.close()
-        raise
+    smtp.starttls(context=trusted)
     return smtp
 
 
@@ -65,7 +61,7 @@ def deliver_email(scope: Scope, to: str, subject: str, body: str) -> str:
         with logfire.span("smtp send via {host}:{port}", host=mail.host, port=mail.port):
             try:
                 connection = _connect(mail)
-            except (ssl.SSLError, smtplib.SMTPNotSupportedError) as exc:
+            except (ssl.SSLError, smtplib.SMTPNotSupportedError, smtplib.SMTPResponseException) as exc:
                 raise ToolError(f"Not sent (mail_not_encrypted): no encrypted connection to {mail.host} with a valid "
                                 f"certificate for that name ({type(exc).__name__}).") from exc
             with connection as smtp:
