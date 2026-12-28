@@ -28,7 +28,7 @@ The steps are those of the [kill switch guide](kill-switch.md). Every rule is a 
 | A prompt, tool or detection model does not match the signed release | A file of the app, a tool server or the model that screens uploads changed after the release was signed. The changed part was not used | Step 6, after saving the evidence. Compare the image with the release |
 | An upload with instructions to the assistant was held back | A document contains text aimed at the assistant. It is in quarantine and can't be searched | Read it on the Upload page. False alarm: release it. Otherwise ask where the file came from |
 | The audit chain has a gap | An audit row on the way to the store is missing, changed or added | [Check the chain in the database](#is-the-audit-log-still-whole) before `down.sh`. Broken there too: step 6, after saving the evidence |
-| Many failed sign-ins | Ten wrong passwords in 15 minutes, or wrong ones for five different accounts, whoever typed them | [Find the address](#where-do-the-failed-sign-ins-come-from) before `down.sh`. An office's address: ask first. Otherwise close the site to it: `allowed_cidrs` in infra/README.md |
+| Many failed sign-ins | Ten wrong passwords in 15 minutes, or wrong ones for five different accounts, whoever typed them. Or five wrong one-time codes for one person (`WrongCodes`; `Names` then holds Keycloak's id): their password is known to somebody, so change it | [Find the address](#where-do-the-failed-sign-ins-come-from) before `down.sh`. An office's address: ask first. Otherwise close the site to it: `allowed_cidrs` in infra/README.md |
 | Falco saw something unusual on the node | A program did something a container of ours never does, such as opening a shell or reading a password file | The incident names the pod. Not you with `kubectl exec`: step 6, after saving the evidence |
 
 One refusal is not an alarm. The app refuses things all day; that is it working.
@@ -130,6 +130,16 @@ ZTAAudit_CL
 union withsource = Table ZTAAudit_CL, ZTAEvents_CL
 | where TimeGenerated > ago(1h)
 | summarize Rows = count(), Last = max(TimeGenerated) by Table, Container
+```
+
+```kusto
+// Who got a new phone (otp) or password, and what an administrator changed at Keycloak
+ZTAEvents_CL
+| where Source == "keycloak"
+| where tostring(Data.type) in ("UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL") or isnotempty(Data.operationType)
+| project TimeGenerated, Person = tostring(Data.username), What = coalesce(tostring(Data.type), tostring(Data.operationType)),
+    Kind = tostring(Data.credential_type), Where = tostring(Data.resourcePath)
+| order by TimeGenerated desc
 ```
 
 A new row takes one to five minutes to appear. Right after step 3 the first rows can take 15 minutes.

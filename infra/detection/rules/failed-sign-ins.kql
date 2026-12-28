@@ -1,9 +1,14 @@
-// Many wrong passwords in 15 minutes: against one account, or one try each against many (password spraying).
+// Many wrong passwords in 15 minutes: against one account, or one try each against many (password spraying). Or five wrong
+// one-time codes for one person: whoever types a code has the right password already (ADR 0044).
 // Every address counts together: Keycloak sees only the load balancer's own (infra/session/alb.tf, B-124).
 ZTAEvents_CL
 | where TimeGenerated > ago(15m)
 | where Source == "keycloak" and tostring(Data.type) == "LOGIN_ERROR"
+// With a wrong code Keycloak logs the person's id, not the name, and which phone was meant.
+| extend Name = coalesce(tostring(Data.username), strcat("id ", tostring(Data.userId)))
+| extend IsCode = isnotempty(Data.selected_credential_id)
 // A collector that starts again reads its files from the beginning: a line that arrives twice counts once.
-| summarize by TimeGenerated, Session, Pod, Name = tostring(Data.username)
-| summarize Failures = count(), Accounts = dcount(Name), Names = make_set(Name, 20), First = min(TimeGenerated), Last = max(TimeGenerated) by Session
-| where Failures >= 10 or Accounts >= 5
+| summarize by TimeGenerated, Session, Pod, Name, IsCode
+| summarize Failures = count(), Codes = countif(IsCode), First = min(TimeGenerated), Last = max(TimeGenerated) by Session, Name
+| summarize Failures = sum(Failures), Accounts = count(), WrongCodes = max(Codes), Names = make_set(Name, 20), First = min(First), Last = max(Last) by Session
+| where Failures >= 10 or Accounts >= 5 or WrongCodes >= 5

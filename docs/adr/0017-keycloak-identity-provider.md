@@ -83,7 +83,7 @@ guide puts identity in a dedicated provider, Keycloak, with the API as a resourc
   (ADR 0038) keeps its `state` in the browser tab, so it never had this gap.
 - Dev mode keeps Keycloak's data in the container (an H2 file): `docker compose rm -sf keycloak` resets it to the
   realm file. The client secret, the admin password (`admin`/`admin`) and plain HTTP are dev settings: in the
-  cloud, Keycloak runs in production mode with its own Postgres, TLS, a secret from Vault/KMS, and MFA.
+  cloud, Keycloak runs in production mode with its own Postgres, TLS, random secrets and a second factor (ADR 0044).
 - An `auth.sign_in` audit row now records `idp: keycloak` and Keycloak's user id (`idp_sub`).
 
 ## Where

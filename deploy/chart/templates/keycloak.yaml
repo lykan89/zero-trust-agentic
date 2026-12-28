@@ -1,8 +1,9 @@
 # Keycloak in production mode ("start", not "start-dev"): its own Postgres database, a random admin password, the
 # production realm made by Terraform from keycloak/realm-zta.json with every demo password and the client secret
 # replaced by random values (`terraform -chdir=infra/session output -json demo_logins` shows them). Keycloak trusts the
-# load balancer's X-Forwarded headers. Public at https://<publicHost>/auth; the admin console path is refused at the load
-# balancer, which reaches Keycloak over HTTPS (8443, ADR 0043). 8080 is for the other pods.
+# load balancer's X-Forwarded headers. Everyone signs in with a password and a one-time code (ADR 0044). Public at
+# https://<publicHost>/auth: only the sign-in pages, the load balancer refuses the rest (admin console, master realm,
+# token endpoint). It reaches Keycloak over HTTPS (8443, ADR 0043). 8080 is for the other pods.
 apiVersion: v1
 kind: Service
 metadata:
@@ -60,6 +61,8 @@ spec:
             - {name: KC_HTTPS_CERTIFICATE_KEY_FILE, value: /var/run/zta/tls/tls.key}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
             - {name: KC_HEALTH_ENABLED, value: "true"}
+            # Failures are always in the log. This adds sign-ins, new passwords and phones, and what an admin changes.
+            - {name: KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL, value: info}
             - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=70"}
           ports:
             - {containerPort: 8080, name: http}

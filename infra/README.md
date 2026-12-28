@@ -55,7 +55,8 @@ but a new user has no sandbox until the next apply. To get the mode, open a case
 and apply again.
 
 Traffic: browser -> HTTPS -> ALB (self-signed certificate for its own DNS name, WAF) -> ui pod (`/`) or keycloak
-pod (`/auth`), or on port 8443 the approval page. Keycloak's admin console and master realm answer 403 on the ALB.
+pod (`/auth`), or on port 8443 the approval page. Of Keycloak only the sign-in pages are open; everything else, such as
+the admin console, the master realm and the token endpoint, answers 403 on the ALB.
 Inside the cluster every flow is denied unless a NetworkPolicy allows it, and a pod may ask the name server only for the
 names it needs (ADR 0039). Internet egress is allowed per pod and per DNS name (Portkey -> the model provider and
 Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research on, mcp-web -> Firecrawl and SSM, researcher -> SSM).
@@ -196,6 +197,8 @@ kubectl get nodes -o wide                       # 1 node, Ready
 kubectl get pods -A                             # everything Running (vault-init: Completed)
 terraform -chdir=infra/session output -json demo_logins    # this session's random passwords
 terraform -chdir=infra/session output -raw app_url         # open it; accept the certificate warning once
+#    At the first sign-in Keycloak asks each person to scan a code with an authenticator app (Google or Microsoft
+#    Authenticator, FreeOTP), and from then on for its six digits. Every session starts anew: delete old entries.
 
 # 7. End the session. Always.
 infra/scripts/down.sh
@@ -210,6 +213,29 @@ If a start fails or a pod is not ready, run `infra/scripts/diag.sh`. It saves po
 `.local/diag` (git-ignored, secrets replaced by `***`); start with `pods.txt` and `events.txt`. Run it before `down.sh`
 too if you want to keep the logs.
 Need longer than 4.5 hours? `infra/scripts/extend.sh` restarts the safety timer from now.
+
+## Somebody lost their phone
+
+An administrator takes the authenticator app off the account and ends its sign-ins. Ask the person first, not by a message
+that somebody else could have written: until the next sign-in the password alone is enough to set up a new phone. Replace
+`alice`:
+
+```bash
+kubectl -n zta exec -i deploy/keycloak -- sh -s alice <<'EOF'
+set -e
+k() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kc.cfg; }
+k config credentials --server http://localhost:8080/auth --realm master --user zta-admin --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+id=$(k get users -r zta -q username="$1" -q exact=true --fields id --format csv --noquotes)
+for phone in $(k get "users/$id/credentials" -r zta --fields id,type --format csv --noquotes | grep ',otp' | cut -d, -f1); do
+  k delete "users/$id/credentials/$phone" -r zta
+done
+k create "users/$id/logout" -r zta
+rm /tmp/kc.cfg
+EOF
+```
+
+If the password may be known to somebody else too, set a new one in the same place, before `rm`:
+`k set-password -r zta --username "$1" --new-password '...'` (15 characters or more).
 
 ## Switches (session stack variables)
 
