@@ -1,0 +1,208 @@
+# Signs a release with the key in AWS KMS (ADR 0046): the manifest that pins prompts, tools, Agent Cards and model files,
+# and the cards themselves. Nobody can copy that key, and this workflow on main is the only thing that may use it, after
+# a person has approved the run. It changes nothing in the repository: it hands out the signed files, and whoever
+# changed the prompt commits them with the change.
+#
+#   build   the commit's own code, no rights:  what its prompts, tools, cards and models are
+#   check   main's code, no rights:            is the approval switched on, does it fit together, what changes?
+#   sign    waits for the approval, then signs a few hundred bytes in AWS. It runs no code of this repository.
+#   finish  main's code, no rights:            checks each signature, then the commit's code checks the whole release
+#
+# Needs (infra/README.md, "The release key"):
+#   the environment "release" (Settings > Environments) with a required reviewer and only the branch main
+#   two repository variables, neither a secret: AWS_SIGN_ROLE_ARN and RELEASE_TRUSTED_KEY
+name: sign-release
+run-name: Sign ${{ inputs.commit }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit to sign, all 40 characters
+        required: true
+        type: string
+      pin_model:
+        description: Also fetch that commit's search model and pin its files (only after a change of the model)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: sign-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: What this commit is
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.built.outputs.release }}
+    env:
+      MODEL_PROVIDER: scripted
+    steps:
+      - name: A full commit id, not a branch that can move
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give the whole commit id (git rev-parse HEAD)."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          pip install --only-binary :all: --require-hashes -r requirements.lock
+
+      - name: Fetch the search model
+        if: inputs.pin_model
+        run: python -m services.kb.embeddings download
+
+      - id: built
+        env:
+          PIN: ${{ inputs.pin_model }}
+        run: |
+          pin=(); if [ "$PIN" = true ]; then pin=(--pin-model); fi
+          python -m services.release_signing build --out "$RUNNER_TEMP/release.json" "${pin[@]}"
+          echo "release=$(cat "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: What gets signed
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read   # to read the environment's rules
+    outputs:
+      messages: ${{ steps.said.outputs.messages }}
+    env:
+      MODEL_PROVIDER: scripted
+      RELEASE_TRUSTED_KEY: ${{ vars.RELEASE_TRUSTED_KEY }}
+    steps:
+      - name: Somebody has to approve
+        # GitHub makes an environment that a workflow names and nobody has set up, without any protection.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this workflow on main."; exit 1; }
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/release")" || rules='{}'
+          jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length) > 0)' <<< "$rules" > /dev/null \
+            || { echo "::error::The environment 'release' has no required reviewer (Settings > Environments)."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          pip install --only-binary :all: --require-hashes -r requirements.lock
+
+      - id: said
+        env:
+          COMMIT: ${{ inputs.commit }}
+          RELEASE: ${{ needs.build.outputs.release }}
+        run: |
+          printf '## Sign this?\n\nCommit [%s](%s/%s/commit/%s)\n\n' "$COMMIT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$COMMIT" \
+            >> "$GITHUB_STEP_SUMMARY"
+          printf '%s' "$RELEASE" > "$RUNNER_TEMP/release.json"
+          python -m services.release_signing messages --release "$RUNNER_TEMP/release.json" \
+            --out "$RUNNER_TEMP/messages.json" --summary "$GITHUB_STEP_SUMMARY"
+          echo "messages=$(cat "$RUNNER_TEMP/messages.json")" >> "$GITHUB_OUTPUT"
+
+  sign:
+    name: Sign in AWS KMS
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      id-token: write   # the AWS role that may sign (OIDC); nothing in this repository
+    outputs:
+      signatures: ${{ steps.signed.outputs.signatures }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739   # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_SIGN_ROLE_ARN }}
+          aws-region: ap-southeast-2
+          role-session-name: zta-sign-${{ github.run_id }}
+
+      - id: signed
+        env:
+          MESSAGES: ${{ needs.check.outputs.messages }}
+        run: |
+          signatures='{}'
+          for name in $(jq -r 'keys[]' <<< "$MESSAGES"); do
+            jq -r --arg name "$name" '.[$name]' <<< "$MESSAGES" | base64 -d > "$RUNNER_TEMP/message"
+            signature="$(aws kms sign --key-id alias/zta-release-signing --message "fileb://$RUNNER_TEMP/message" \
+              --message-type RAW --signing-algorithm ED25519_SHA_512 --query Signature --output text)"
+            signatures="$(jq -c --arg name "$name" --arg signature "$signature" '.[$name] = $signature' <<< "$signatures")"
+          done
+          echo "signatures=$signatures" >> "$GITHUB_OUTPUT"
+
+  finish:
+    name: Check the signed release
+    needs: [build, check, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      MODEL_PROVIDER: scripted
+      RELEASE_TRUSTED_KEY: ${{ vars.RELEASE_TRUSTED_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          path: commit
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          pip install --only-binary :all: --require-hashes -r requirements.lock
+
+      - name: Check each signature
+        env:
+          RELEASE: ${{ needs.build.outputs.release }}
+          SIGNATURES: ${{ needs.sign.outputs.signatures }}
+        run: |
+          printf '%s' "$RELEASE" > "$RUNNER_TEMP/release.json"
+          printf '%s' "$SIGNATURES" > "$RUNNER_TEMP/signatures.json"
+          python -m services.release_signing finish --release "$RUNNER_TEMP/release.json" \
+            --signatures "$RUNNER_TEMP/signatures.json" --out "$RUNNER_TEMP/signed"
+
+      - name: The commit accepts it
+        working-directory: commit
+        run: |
+          cp -R "$RUNNER_TEMP/signed/." manifests/
+          pip install --only-binary :all: --require-hashes -r requirements.lock
+          python -m services.integrity verify
+
+      - name: Hand out the signed files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+          retention-days: 7

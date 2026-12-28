@@ -82,6 +82,12 @@ variable "app_image_digest" {
   }
 }
 
+variable "release_key_in_kms" {
+  description = "The release is signed with the key in AWS KMS (infra/README.md, \"The release key\"). false: until its first signature."
+  type        = bool
+  default     = true
+}
+
 variable "allowed_cidrs" {
   description = "Who may open the site (HTTPS 443 on the load balancer). Default: anyone; set your own IP to lock it down."
   type        = list(string)

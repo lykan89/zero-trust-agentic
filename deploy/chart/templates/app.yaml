@@ -2,8 +2,8 @@
 # network rules, AWS identity and /tmp (B-167, ADR 0040).
 # Keys: only the token service mounts the token-signing private key ("jwt", ADR 0037); every other pod mounts the public
 # key alone ("jwtPublic", JWT_PUBLIC_KEY_PATH) and cannot sign a token.
-# "vault": may log in to Vault, as the identities that vault/init.sh gives this pod's service account (ADR 0045). The API's
-# cannot read the owner login: migrations run in their own Job (migrate.yaml).
+# "vault": may log in to Vault, as the identities that vault/init.sh gives this pod's service account (ADR 0045). None of
+# the API's can read the owner login: migrations run in their own Job (migrate.yaml).
 # The token service never calls API_URL: the agents' client ids start with it, so it is the same text as the API's.
 # approval-page (ADR 0038) has a listener of its own at the load balancer and no key at all: the API can't reach it, and
 # it can't reach the API.

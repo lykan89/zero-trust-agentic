@@ -437,9 +437,11 @@ python -m services.eval.injection              # with INJECTION_MODEL=on: the me
 `manifests/release.json`, signed with the release key (`manifests/release.json.sig`, public key
 `manifests/release-signing.pub`, private key `.keys/release-signing.pem`, git-ignored), pins prompts, tool
 definitions, each tool server's tools/list, the embedding model's files and the Agent Cards. After an
-intended change to a prompt or a tool, run `python -m services.integrity sign` (needs the private key);
+intended change to a prompt or a tool, run `python -m services.integrity sign` (needs the private key). With the key in
+AWS KMS nobody has it: start the workflow `sign-release`, approve it and commit the files it hands out (infra/README.md,
+"The release key"). `RELEASE_TRUSTED_KEY` says which key counts, whatever lies next to the manifest; on AWS every pod has it.
 `verify` checks everything. `GET /health` shows the manifest's state. `INTEGRITY_MODE=warn` logs instead of
-refusing (development only). ADR 0013.
+refusing (development only). ADR 0013, ADR 0046.
 
 ## run_python in a sandbox (iteration 7)
 

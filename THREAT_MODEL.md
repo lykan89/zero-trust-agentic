@@ -83,7 +83,8 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | A taken-over API acts for anybody (ASI03) | Make tool tokens, signed notes or approvals for people who aren't signed in | A token service of its own holds the key and signs only for a person whose Keycloak token it has checked itself; it asks for the account, the sign-in and the kill switch each time (ADR 0037) | test_token_service.py | Closed (B-159) on AWS and wherever the service runs on its own; the API's own database login still reads the company it names, and people who are signed in at that moment can be misused |
 | Policy engine rewritten (ASI02, ASI10) | A pod sends OPA a new `tool_roles` table | OPA answers questions only (`authz.rego`); console decision log | test_architecture_review.py, policy/authz_test.rego | Closed (F27) |
 | CI as a way in (ASI03, ASI04) | A pull request's workflow reads the state file; someone takes over the repository's old name | Explicit deny on state and secret stores; AWS trusts the repository's ids | test_architecture_review.py (Terraform files) | Closed (F29, F30), applied to AWS 2026-12-22; the release job signs in this way, the deny has not been tried there |
-| Supply chain: prompt and tool definitions (ASI04) | Edited description, rug-pulled MCP tool | Signed release manifest; gateway pins tools/list | test_iteration6_integrity.py | Closed (F11) |
+| Supply chain: prompt and tool definitions (ASI04) | Edited description, rug-pulled MCP tool | Signed release manifest; gateway pins tools/list; on AWS the pods are told which key signs, and nobody can copy that key once it is the one in KMS (ADR 0046) | test_iteration6_integrity.py, test_release_key.py | Closed (F11, B-205) |
+| Supply chain: container images (ASI04) | An image of somebody else's runs next to the app, or gets added to a pod with `kubectl debug` | Only the images named in the chart may run, each with its digest, and our own only with the release workflow's signature | test_release_key.py | Closed on AWS (B-206) |
 | Supply chain: model files (ASI04) | Swapped tokenizer | Pinned revision and SHA-256 per file, checked before load | test_iteration0_faults.py | Closed (F13) |
 | A file that uses up memory or time (an insider with an upload) | 1 MB of Word or PDF that unpacks to gigabytes | Read in a process of its own with a time and a memory limit, one file at a time | test_security_audit.py | Closed (B-129, B-130) |
 | Uploads fill the disk or the memory (LLM10) | A request of any length, 200 MB sent to the page, one company's files on the disk that all share | A request may have 256 KB, an upload 21 MB, stopped while it comes in; 500 documents and 200 MB for each company | test_safer_uploads.py | Closed (B-153); how many uploads the page takes at once is not limited |
@@ -102,12 +103,13 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 
 - **Local only.** Everything talks in clear on one machine, a Vault dev server with fixed dev tokens and AppRole secret ids,
   Docker socket access for the sandbox, the release private key on the developer's machine. On AWS Vault has no fixed
-  secrets any more (ADR 0045), the images are signed and code runs in Lambda. Still to come: the release key in KMS
-  (CHECKLIST.md, the build guide's weeks 3-4).
+  secrets any more (ADR 0045), the images are signed and code runs in Lambda. The release key can move to AWS KMS, where
+  nobody can copy it and a person approves each signature (ADR 0046); until its first signature there it stays on the PC.
 - **On AWS** what crosses the network between two machines is encrypted (ADR 0043). Inside one machine it is not: whoever can
   listen there is root on it. The load balancer doesn't check the pods' certificates.
-- **The trust anchor** for the release manifest and Agent Cards is the public key file in the repository:
-  whoever can replace it and the manifest together wins. Signed images close that in the cloud.
+- **The trust anchor** for the release manifest and Agent Cards is the public key file in the repository: whoever can
+  replace it and the manifest together wins. On AWS it is the key in KMS, which every pod is told (ADR 0046), and the
+  image with the files in it has to be signed.
 - **Keycloak in dev mode** (2026-12-18): plain HTTP on localhost, admin `admin`/`admin`, a client secret in the
   realm file and `.env`, data in the container. On AWS it runs in production mode with its own database, a random
   client secret, HTTPS up to the pod, a rate limit in front of it and a one-time code at every sign-in (ADR 0044). A fake

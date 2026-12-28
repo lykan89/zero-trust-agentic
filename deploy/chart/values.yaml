@@ -2,6 +2,8 @@
 publicHost: example.elb.amazonaws.com         # the load balancer's DNS name; the site is https://<publicHost>/,
                                               # the approval page https://<publicHost>:8443/
 region: us-east-1
+releaseKey: ""                                # the release key's public half, from AWS KMS (ADR 0046). Empty: the pods
+                                              # believe the key file in the image, manifests/release-signing.pub
 
 image:
   repository: 123456789012.dkr.ecr.us-east-1.amazonaws.com/zta/app

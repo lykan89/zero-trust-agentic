@@ -131,16 +131,49 @@ resource "aws_iam_role_policy" "github_push" {
   policy = data.aws_iam_policy_document.github_push.json
 }
 
-# --- zta-github-sign: sign the release manifest with the KMS key, main branch only. ---
+# --- zta-github-sign: sign a release with the KMS key (ADR 0046). ---
+# Only for a job of the workflow sign-release as it is on main, in the environment "release", where a person has to
+# approve it (B-204: with the trust above, every job on main could have taken this role). GitHub's subject names the
+# environment then and no longer the branch, so the branch is asked for by itself. AWS checks these claims since 2026.
+data "aws_iam_policy_document" "github_sign_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:${local.github_subject_repository}:environment:release"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:ref"
+      values   = ["refs/heads/main"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values   = ["${var.github_repository}/.github/workflows/sign-release.yml@refs/heads/main"]
+    }
+  }
+}
+
 resource "aws_iam_role" "github_sign" {
   name                 = "zta-github-sign"
-  assume_role_policy   = data.aws_iam_policy_document.github_trust["main"].json
+  assume_role_policy   = data.aws_iam_policy_document.github_sign_trust.json
   max_session_duration = 3600
 }
 
 data "aws_iam_policy_document" "github_sign" {
   statement {
-    actions   = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
+    actions   = ["kms:Sign"]
     resources = [aws_kms_key.release_signing.arn]
   }
 }

@@ -22,7 +22,7 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        resources: ["pods", "pods/ephemeralcontainers"]
   matchImageReferences:
     - glob: {{ .Values.imageGlob | quote }}
   credentials:
@@ -36,10 +36,10 @@ spec:
               subject: {{ .Values.signer.subject | quote }}
         ctlog:
           url: https://rekor.sigstore.dev
-  # The API pod's init container runs the same image digest as its main containers, so checking the main
-  # containers covers it.
+  # Every container of the pod, also one that starts before the others or is added later with `kubectl debug` (B-206).
   validations:
     - expression: >-
-        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
+        (images.containers + images.initContainers + images.ephemeralContainers)
+        .all(image, verifyImageSignatures(image, [attestors.release]) > 0)
       message: "The app image is not signed by this repository's release workflow."
 {{- end }}

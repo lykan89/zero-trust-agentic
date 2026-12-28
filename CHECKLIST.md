@@ -26,7 +26,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
 - **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  the release key in KMS (search for "Release key in a KMS"). Done: Vault on AWS without fixed secrets (B-199 to B-202, ADR 0045),
+  sign with the key in AWS KMS (infra/README.md, "The release key"). Done: signing in KMS behind an approval, and only
+  known images in the cluster (B-203 to B-207, ADR 0046), Vault on AWS without fixed secrets (B-199 to B-202, ADR 0045),
   Keycloak for production with a second factor (B-194 to B-198, ADR 0044), the outside audit's smaller findings 9, 22,
   23, 25, 27 and 28 (B-183 to B-193, a daily limit for model use: ADR 0042, encryption between the machines: ADR 0043),
   search measured on new questions, no vector
@@ -318,7 +319,12 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
       a changed prompt stops the run, a changed tool is withheld and refused, the gateway rechecks tools/list
       every 60 s (closes F11)~~
 - [x] ~~Embedding model pinned: source revision and SHA-256 of every file, checked before loading (closes F13)~~
-- [ ] Release key in a KMS, CI signs, image signed with cosign (cloud phase)
+- [x] ~~Release key in AWS KMS: a workflow signs after an approval, the pods are told which key counts, and only the chart's
+      own images may run (B-203 to B-207, ADR 0046). The image itself is signed with Cosign since 2026-12-22~~
+- [ ] Move over to the key in KMS (infra/README.md, "The release key"): apply infra/persistent, the environment `release`, two
+      repository variables, the first signature. Then delete `.keys/release-signing.pem`
+- [ ] ADR 0046 on AWS: `sign-release` signs, every pod is ready, `/health` names the key's number, and
+      `kubectl -n zta debug vault-0 --image=busybox` is refused
 
 ## Iteration 7: code execution sandbox (done 2026-12-17)
 

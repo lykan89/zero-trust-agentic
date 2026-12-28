@@ -11,7 +11,7 @@ URL serves can be sent to an impostor (a changed URL), or talked into a skill it
    Before every delegation the support assistant fetches the card, checks the signature, the pin, the URL
    and the skill, and refuses on any difference (services/a2a/client.py).
 
-The signed cards are written by `python -m services.integrity sign` into manifests/agent-cards/ and served
+The signed cards are written with the manifest (services/release_signing.py) into manifests/agent-cards/ and served
 from there as they are: an agent never signs its own card at run time, so it never holds the release key.
 """
 from __future__ import annotations
@@ -103,11 +103,22 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def sign(card: dict[str, Any], key: Ed25519PrivateKey, kid: str) -> dict[str, Any]:
-    protected = _b64(json.dumps({"alg": "EdDSA", "typ": "JOSE", "kid": kid}, separators=(",", ":")).encode())
-    signing_input = f"{protected}.{_b64(canonical(card))}".encode()
+def _protected(kid: str) -> str:
+    return _b64(json.dumps({"alg": "EdDSA", "typ": "JOSE", "kid": kid}, separators=(",", ":")).encode())
+
+
+def signing_input(card: dict[str, Any], kid: str) -> bytes:
+    """The bytes the release key signs for this card (RFC 7515)."""
+    return f"{_protected(kid)}.{_b64(canonical(card))}".encode()
+
+
+def with_signature(card: dict[str, Any], kid: str, signature: bytes) -> dict[str, Any]:
     return {**{k: v for k, v in card.items() if k != "signatures"},
-            "signatures": [{"protected": protected, "signature": _b64(key.sign(signing_input))}]}
+            "signatures": [{"protected": _protected(kid), "signature": _b64(signature)}]}
+
+
+def sign(card: dict[str, Any], key: Ed25519PrivateKey, kid: str) -> dict[str, Any]:
+    return with_signature(card, kid, key.sign(signing_input(card, kid)))
 
 
 def verify(card: dict[str, Any], key: Ed25519PublicKey, kid: str) -> None:

@@ -25,14 +25,73 @@ resource "aws_kms_alias" "vault_unseal" {
   target_key_id = aws_kms_key.vault_unseal.key_id
 }
 
-# Release signing (Phase 2): the signed manifest moves from the Ed25519 key in .keys/ on your PC to this KMS key.
-# The private half never leaves KMS; only the GitHub "sign" role may call kms:Sign with it.
+# The release key (ADR 0046). The private half never leaves KMS, and only the GitHub "sign" role may sign with it, in the
+# one way the workflow does. Without this policy AWS leaves it to IAM, and then every administrator's login may sign, the
+# one on your PC included. An administrator can still change the policy; that leaves an entry in CloudTrail.
+data "aws_iam_policy_document" "release_signing" {
+  statement {
+    sid = "TheAccountLooksAfterTheKey"
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${local.account_id}:root"]
+    }
+    actions = [
+      "kms:CancelKeyDeletion",
+      "kms:CreateAlias",
+      "kms:DeleteAlias",
+      "kms:DescribeKey",
+      "kms:DisableKey",
+      "kms:EnableKey",
+      "kms:GetKeyPolicy",
+      "kms:GetKeyRotationStatus",
+      "kms:GetPublicKey",
+      "kms:ListGrants",
+      "kms:ListKeyPolicies",
+      "kms:ListResourceTags",
+      "kms:PutKeyPolicy",
+      "kms:RevokeGrant",
+      "kms:ScheduleKeyDeletion",
+      "kms:TagResource",
+      "kms:UntagResource",
+      "kms:UpdateAlias",
+      "kms:UpdateKeyDescription",
+      "kms:Verify",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid = "OnlyTheApprovedWorkflowSigns"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_role.github_sign.arn]
+    }
+    actions   = ["kms:Sign"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:SigningAlgorithm"
+      values   = ["ED25519_SHA_512"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:MessageType"
+      values   = ["RAW"]
+    }
+  }
+}
+
 #trivy:ignore:AVD-AWS-0065 Asymmetric signing keys cannot be rotated automatically; rotate by making a new key.
 resource "aws_kms_key" "release_signing" {
   description              = "zta: release manifest signing (Ed25519)"
   customer_master_key_spec = "ECC_NIST_EDWARDS25519"
   key_usage                = "SIGN_VERIFY"
   deletion_window_in_days  = 7
+  policy                   = data.aws_iam_policy_document.release_signing.json
+}
+
+# The public half, which the app is told to trust (infra/session/app.tf).
+data "aws_kms_public_key" "release_signing" {
+  key_id = aws_kms_key.release_signing.arn
 }
 
 resource "aws_kms_alias" "release_signing" {

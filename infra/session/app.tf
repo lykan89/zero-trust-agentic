@@ -198,6 +198,15 @@ resource "aws_eks_pod_identity_association" "pod" {
   role_arn        = aws_iam_role.pod[each.key].arn
 }
 
+# --- Which release key the pods believe (ADR 0046) ---------------------------------------------------------------
+# The public key next to the manifest is only as good as the image it lies in. So the pods are told which key it has to
+# be, by the one that has the private half: AWS KMS.
+locals {
+  kms_release_key  = try(local.persistent.release_public_key, "")
+  release_key      = var.release_key_in_kms ? local.kms_release_key : ""
+  release_key_file = replace(file("${path.module}/../../manifests/release-signing.pub"), "/-----[A-Z ]+-----|\\s/", "")
+}
+
 # --- The app chart ----------------------------------------------------------------------------------------------
 resource "helm_release" "app" {
   name      = "zta"
@@ -214,6 +223,7 @@ resource "helm_release" "app" {
   values = [yamlencode({
     publicHost = local.public_host
     region     = var.region
+    releaseKey = local.release_key
     image = {
       repository = local.ecr_repository_url
       digest     = var.app_image_digest
@@ -282,6 +292,17 @@ resource "helm_release" "app" {
       realmJson = jsonencode(local.realm)
     })
   }]
+
+  lifecycle {
+    precondition {
+      condition     = !var.release_key_in_kms || local.kms_release_key != ""
+      error_message = "infra/persistent does not say yet which key AWS KMS signs with. Run infra/scripts/persistent.sh first."
+    }
+    precondition {
+      condition     = !var.release_key_in_kms || local.kms_release_key == local.release_key_file
+      error_message = "manifests/release-signing.pub is not the key in AWS KMS, so every pod would refuse this release. Sign it there first (infra/README.md, \"The release key\"), or start this session with -var=release_key_in_kms=false."
+    }
+  }
 
   depends_on = [
     helm_release.policies, # admission rules first, so no pod is ever admitted without them

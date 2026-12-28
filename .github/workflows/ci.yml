@@ -150,6 +150,9 @@ jobs:
           python -m services.eval.gate "$RUNNER_TEMP/attack-eval.json"
 
       - name: Signed release manifest (prompts, tools, agent cards, model files)
+        # The variable names the only key that counts (ADR 0046); until it is set, the key file in manifests/ does.
+        env:
+          RELEASE_TRUSTED_KEY: ${{ vars.RELEASE_TRUSTED_KEY }}
         run: python -m services.integrity verify
 
       - name: Service logs on failure

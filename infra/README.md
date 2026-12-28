@@ -63,8 +63,8 @@ Bedrock; api -> SSM, Bedrock, STS; mcp-code-runner -> Lambda; with web research 
 
 Images: one ECR repository, `zta/app`. Each push to main builds, scans (Trivy), makes an SBOM, pushes and signs
 (Cosign keyless) a new image; ECR keeps the 3 newest. Kyverno refuses any `zta/app` image in the `zta` namespace
-that the release workflow on main did not sign, and a built-in admission policy refuses any image not pinned by
-digest. Versions kept: 3 images, 3 previous versions of each state file, 3 old sandbox zips.
+that the release workflow on main did not sign, and a built-in admission policy refuses every image that is neither ours
+nor named in the app's chart, each with its digest. That holds for `kubectl debug` too: use the app's own image with it. Versions kept: 3 images, 3 previous versions of each state file, 3 old sandbox zips.
 
 ## The approval page: trust the certificate first
 
@@ -257,12 +257,51 @@ In the last two cases start the app over with empty disks. This deletes the sess
 infra/scripts/up.sh -replace=helm_release.app
 ```
 
+## The release key
+
+It signs the prompts, the tools, the Agent Cards and the model pins (`manifests/`). In AWS KMS nobody can copy it, and only
+the workflow `sign-release` may use it, after your approval ([ADR 0046](../docs/adr/0046-the-release-key-in-kms.md)).
+KMS already has the key. To move over, once:
+
+```bash
+infra/scripts/persistent.sh                    # who may sign, and how (type yes)
+terraform -chdir=infra/persistent output -json github_role_arns      # the "sign" value
+terraform -chdir=infra/persistent output -raw release_public_key     # the key's public half
+```
+
+1. GitHub -> Settings -> Environments -> New environment `release`. Switch on "Required reviewers" with yourself, switch off
+   "Allow administrators to bypass", and under "Deployment branches" allow only `main`.
+2. GitHub -> Settings -> Secrets and variables -> Actions -> Variables: `AWS_SIGN_ROLE_ARN` and `RELEASE_TRUSTED_KEY`, the two
+   values from above. From now on CI is red until the release signed in step 3 is merged.
+3. On a new branch from `main`, sign as below, and merge that branch. Then delete `.keys/release-signing.pem`: that key is worth nothing now.
+
+Until step 3 is merged, start a session with `infra/scripts/up.sh -var=release_key_in_kms=false`.
+
+To sign, after each intended change of a prompt, a tool or a model, on the branch with that change:
+
+```bash
+git push
+gh workflow run sign-release.yml -f commit="$(git rev-parse HEAD)"       # a new model: add -f pin_model=true
+gh run list --workflow sign-release.yml --limit 1                        # its number
+#    Open the run on GitHub, read "What gets signed", then Review deployments -> release -> Approve.
+rm -rf .local/signed && gh run download NUMBER -n signed-release -D .local/signed && cp -r .local/signed/. manifests/
+python -m services.integrity verify                                      # OK, with the new key's number
+```
+
+Then commit `manifests/` with your change. CI is red without it.
+
+* The job "Sign in AWS KMS" says `Not authorized to perform sts:AssumeRoleWithWebIdentity`: the environment isn't called
+  `release`, or the ids in `infra/persistent/github_oidc.tf` are not the repository's (step 2 of "Step by step").
+* The assistant stops every question with a failed integrity check: the image holds a release of another key. This names both:
+  `kubectl -n zta exec deploy/api -- python -m services.integrity verify`
+
 ## Switches (session stack variables)
 
 | Variable | Default | What it turns on |
 |---|---|---|
 | `enable_waf` | true | WAF on the ALB: AWS IP reputation, known bad inputs, common rule set, 100 sign-ins / 5 min / IP, 2,000 requests / 5 min / IP |
-| `enable_kyverno` | true | only images signed by the release workflow run (the digest rule stays on either way) |
+| `enable_kyverno` | true | our own image runs only with the release workflow's signature (the list of allowed images stays on either way) |
+| `release_key_in_kms` | true | the pods believe only a release signed with the key in AWS KMS; `false` until its first signature there ("The release key" above) |
 | `enable_falco` | true | Falco runtime detection |
 | `enable_bedrock_endpoint` | true | private VPC endpoint for Bedrock |
 | `enable_bedrock_guardrail` | true | Bedrock Guardrail as a second prompt-injection check on uploads |
@@ -282,7 +321,8 @@ infra/scripts/up.sh -replace=helm_release.app
 | The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
 | Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
 | Logging in to Vault | nothing to store: a pod shows the ten-minute token that Kubernetes makes for it (ADR 0045) | nowhere; Vault's root token is revoked at its first start |
-| Release signing | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
+| Signing the image | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
+| Signing prompts, tools, Agent Cards and model pins | made in AWS KMS (`alias/zta-release-signing`) | KMS only; nobody can read it. Until its first signature: `.keys/release-signing.pem` on your PC |
 
 The demo passwords in `keycloak/realm-zta.json` are for the local copy only. The cloud realm is made from that file
 with every password and both client secrets replaced, and the only redirect of each client is its own https URL.

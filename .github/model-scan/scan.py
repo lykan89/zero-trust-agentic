@@ -30,8 +30,11 @@ SAFE_TYPES = {".onnx", ".json", ".txt"}
 def verified_models() -> dict[str, dict]:
     folder = ROOT / "manifests"
     raw = (folder / "release.json").read_bytes()
-    signature = json.loads((folder / "release.json.sig").read_text(encoding="utf-8"))["signature"]
-    load_pem_public_key((folder / "release-signing.pub").read_bytes()).verify(base64.b64decode(signature), raw)
+    sig = json.loads((folder / "release.json.sig").read_text(encoding="utf-8"))
+    # What is signed, as in services/integrity.py `statement`: the file's digest, or before ADR 0046 the file.
+    digest = f"zta-release-manifest 2\nsha256 {hashlib.sha256(raw).hexdigest()}\n".encode()
+    key = load_pem_public_key((folder / "release-signing.pub").read_bytes())
+    key.verify(base64.b64decode(sig["signature"]), digest if sig.get("format") == 2 else raw)
     return json.loads(raw)["models"]
 
 

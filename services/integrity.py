@@ -17,7 +17,9 @@ key stays in .keys/release-signing.pem (git-ignored) on the machine that makes r
 - agents (iteration 8): each A2A Agent Card's SHA-256 and URL. `sign` also signs the cards themselves
   (manifests/agent-cards/); the support assistant checks a card's signature and pin before it delegates.
 
-The signature is checked first: a manifest edited without the private key is refused as a whole.
+The signature is checked first: a manifest edited without the private key is refused as a whole. Whoever can also
+replace the public key would pass that, so RELEASE_TRUSTED_KEY says which key it has to be. On AWS every pod gets it
+from Terraform, which asks AWS KMS.
 
     python -m services.integrity verify        # check everything, exit 1 on any problem
     python -m services.integrity sign          # after an intended prompt or tool change: re-pin and re-sign
@@ -25,7 +27,8 @@ The signature is checked first: a manifest edited without the private key is ref
     python -m services.integrity keygen        # a new release key pair (every copy then needs the new .pub)
 
 INTEGRITY_MODE=enforce (default) refuses; warn logs and audits, then carries on (for development only).
-In the cloud the private key moves to a KMS and CI signs; see docs/adr/0013-signed-release-manifest.md.
+`sign` needs the private key in .keys/. With the key in AWS KMS nobody has that file, and the workflow sign-release
+signs instead (services/release_signing.py). See docs/adr/0013 and docs/adr/0046.
 """
 from __future__ import annotations
 
@@ -37,7 +40,6 @@ import hashlib
 import importlib
 import json
 import sys
-import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -97,11 +99,40 @@ def file_sha256(path: Path) -> str:
 
 # ------------------------------------------------------------------ the signed manifest
 
+def trusted_key() -> Ed25519PublicKey | None:
+    """The key RELEASE_TRUSTED_KEY names (base64, as AWS KMS writes a public key), or None when it names none."""
+    text = config.env("RELEASE_TRUSTED_KEY")
+    if not text:
+        return None
+    try:
+        key = serialization.load_der_public_key(base64.b64decode(text, validate=True))
+    except ValueError as exc:
+        raise IntegrityError("RELEASE_TRUSTED_KEY is not a public key") from exc
+    if not isinstance(key, Ed25519PublicKey):
+        raise IntegrityError("RELEASE_TRUSTED_KEY is not an Ed25519 public key")
+    return key
+
+
 def _public_key() -> Ed25519PublicKey:
     key = serialization.load_pem_public_key(PUBLIC_KEY.read_bytes())
     if not isinstance(key, Ed25519PublicKey):
         raise IntegrityError(f"{PUBLIC_KEY.name} is not an Ed25519 public key")
+    trusted = trusted_key()
+    if trusted is not None and trusted != key:
+        raise IntegrityError(f"manifests/{PUBLIC_KEY.name} is key {key_id(key)}, and this system trusts only "
+                             f"{key_id(trusted)} (RELEASE_TRUSTED_KEY)")
     return key
+
+
+def as_file(body: dict[str, Any]) -> bytes:
+    """The manifest as manifests/release.json holds it."""
+    return (json.dumps(body, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
+
+
+def statement(raw: bytes) -> bytes:
+    """What the release key signs for a manifest: a short line with its digest, because AWS KMS signs at most 4,096
+    bytes (B-203). The first line keeps it apart from everything else this key signs (Agent Cards)."""
+    return b"zta-release-manifest 2\nsha256 " + sha256(raw).encode() + b"\n"
 
 
 def key_id(key: Ed25519PublicKey) -> str:
@@ -110,8 +141,9 @@ def key_id(key: Ed25519PublicKey) -> str:
 
 
 def _stamp() -> tuple:
-    return tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None
-                 for p in (MANIFEST, SIGNATURE, PUBLIC_KEY))
+    return (config.env("RELEASE_TRUSTED_KEY"),
+            *((p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None
+              for p in (MANIFEST, SIGNATURE, PUBLIC_KEY)))
 
 
 @lru_cache(maxsize=4)
@@ -125,8 +157,11 @@ def _load(stamp: tuple) -> dict[str, Any]:
     if sig.get("key_id") != key_id(key):
         raise IntegrityError(f"the manifest was signed with key {sig.get('key_id')}, not the release key "
                              f"{key_id(key)}")
+    signed = {1: raw, 2: statement(raw)}.get(sig.get("format", 1))   # 1: before ADR 0046, over the whole file
+    if signed is None:
+        raise IntegrityError(f"the manifest's signature has the format {sig['format']}, which this version can't read")
     try:
-        key.verify(base64.b64decode(sig["signature"]), raw)
+        key.verify(base64.b64decode(sig["signature"]), signed)
     except (InvalidSignature, KeyError, ValueError) as exc:
         raise IntegrityError("the manifest's signature is not valid: it was changed after signing") from exc
     return json.loads(raw)
@@ -290,7 +325,7 @@ def build(pin_model: bool = False) -> dict[str, Any]:
         "agent_tools": {t.name: agent_tool_digest(t) for t in sorted(TOOLS, key=lambda t: t.name)},
         "mcp_tools": asyncio.run(_served_mcp_tools()),
         "models": models,
-        "agents": {name: {"url": _card_url(card), "card_sha256": _cards().digest(card)}
+        "agents": {name: {"url": card_url(card), "card_sha256": _cards().digest(card)}
                    for name, card in ((n, _cards().build(n)) for n in _cards().AGENTS)},
     }
 
@@ -301,14 +336,15 @@ def _cards():
     return cards
 
 
-def _card_url(card: dict[str, Any]) -> str:
+def card_url(card: dict[str, Any]) -> str:
     return str(card["supportedInterfaces"][0]["url"])
 
 
 def _private_key() -> Ed25519PrivateKey:
     if not PRIVATE_KEY.exists():
-        raise SystemExit(f"No release private key at {PRIVATE_KEY}. Only the machine that makes releases has it; "
-                         "run `python -m services.integrity keygen` to start a new key pair instead.")
+        raise SystemExit(f"No release private key at {PRIVATE_KEY}. Only the machine that makes releases has it. "
+                         "If the key is in AWS KMS, sign with the workflow sign-release (infra/README.md, \"The "
+                         "release key\"). To start a new key pair instead: python -m services.integrity keygen")
     key = serialization.load_pem_private_key(PRIVATE_KEY.read_bytes(), password=None)
     if not isinstance(key, Ed25519PrivateKey):
         raise SystemExit(f"{PRIVATE_KEY} is not an Ed25519 private key")
@@ -316,21 +352,17 @@ def _private_key() -> Ed25519PrivateKey:
 
 
 def sign(body: dict[str, Any]) -> None:
+    """With the private key in .keys/. The key in AWS KMS signs in the workflow sign-release instead."""
+    from services import release_signing
+
     key = _private_key()
     if key_id(key.public_key()) != key_id(_public_key()):
-        raise SystemExit(f"{PRIVATE_KEY.name} does not belong to {PUBLIC_KEY.name}")
-    raw = (json.dumps(body, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
-    MANIFEST_DIR.mkdir(exist_ok=True)
-    cards = _cards()
-    cards.CARD_DIR.mkdir(parents=True, exist_ok=True)
-    for name in cards.AGENTS:
-        signed_card = cards.sign(cards.build(name), key, key_id(key.public_key()))
-        cards.path(name).write_text(json.dumps(signed_card, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    MANIFEST.write_bytes(raw)
-    SIGNATURE.write_text(json.dumps({"alg": "Ed25519", "key_id": key_id(key.public_key()), "signed_at":
-                                     time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                     "signature": base64.b64encode(key.sign(raw)).decode()}, indent=2) + "\n",
-                         encoding="utf-8")
+        raise SystemExit(f"{PRIVATE_KEY.name} does not belong to {PUBLIC_KEY.name}. With the release key in AWS KMS "
+                         "only the workflow sign-release can sign (docs/adr/0046).")
+    release = {"manifest": body, "cards": {name: _cards().build(name) for name in _cards().AGENTS}}
+    signatures = {name: base64.b64encode(key.sign(message)).decode()
+                  for name, message in release_signing.messages(release, key_id(key.public_key())).items()}
+    release_signing.write(release_signing.finish(release, signatures, key.public_key()), MANIFEST_DIR)
     _load.cache_clear()
 
 

@@ -351,6 +351,8 @@ class Settings(BaseSettings):
     A2A_WEB_RESEARCHER_URL: str = ""                                # services/a2a/cards.py
     A2A_WEB_RESEARCHER_MODEL: str = ""                              # services/a2a/researcher.py; empty: OPENAI_MODEL
     RELEASE_PUBLIC_KEY: str = ""                                    # services/integrity.py; empty: manifests/
+    # The release key's public half, as AWS KMS gives it (Ed25519, base64). Empty: the key file is believed (ADR 0046).
+    RELEASE_TRUSTED_KEY: str = Field("", pattern=r"^(MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=)?$")
 
     # ------------------------------------------------------------------ checks
     @field_validator("*", mode="before")

@@ -1,7 +1,8 @@
 # Kyverno admission control: in the zta namespace, a pod is only admitted if its app image carries a valid
 # keyless Cosign signature from this repository's release workflow on main (Sigstore: Fulcio certificate +
-# Rekor transparency log). Third-party images must be pinned by digest (a native ValidatingAdmissionPolicy that
-# works even when Kyverno is switched off). The policies live in deploy/policies and are installed before the app.
+# Rekor transparency log). The other images have to be the ones in the app's chart, digest and all (a native
+# ValidatingAdmissionPolicy that works even when Kyverno is switched off). The policies live in deploy/policies and are
+# installed before the app.
 
 locals {
   ecr_repository_url = local.persistent.ecr_repository_urls["zta/app"]
@@ -83,6 +84,8 @@ resource "helm_release" "policies" {
     namespace        = kubernetes_namespace_v1.zta.metadata[0].name
     verifySignatures = var.enable_kyverno
     imageGlob        = "${local.ecr_repository_url}*"
+    appImage         = local.ecr_repository_url
+    thirdPartyImages = values(yamldecode(file("${path.module}/../../deploy/chart/values.yaml")).images)
     signer = {
       issuer  = "https://token.actions.githubusercontent.com"
       subject = "https://github.com/${var.github_repository}/.github/workflows/release.yml@refs/heads/main"
