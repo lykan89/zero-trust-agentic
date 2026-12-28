@@ -72,8 +72,8 @@ jobs:
           PIN: ${{ inputs.pin_model }}
         run: |
           pin=(); if [ "$PIN" = true ]; then pin=(--pin-model); fi
-          python -m services.release_signing build --out "$RUNNER_TEMP/release.json" "${pin[@]}"
-          echo "release=$(cat "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+          python -m services.release_signing build "${pin[@]}"
+          echo "release=$(cat signing/release.json)" >> "$GITHUB_OUTPUT"
 
   check:
     name: What gets signed
@@ -118,10 +118,11 @@ jobs:
         run: |
           printf '## Sign this?\n\nCommit [%s](%s/%s/commit/%s)\n\n' "$COMMIT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$COMMIT" \
             >> "$GITHUB_STEP_SUMMARY"
-          printf '%s' "$RELEASE" > "$RUNNER_TEMP/release.json"
-          python -m services.release_signing messages --release "$RUNNER_TEMP/release.json" \
-            --out "$RUNNER_TEMP/messages.json" --summary "$GITHUB_STEP_SUMMARY"
-          echo "messages=$(cat "$RUNNER_TEMP/messages.json")" >> "$GITHUB_OUTPUT"
+          mkdir signing
+          printf '%s' "$RELEASE" > signing/release.json
+          python -m services.release_signing messages
+          cat signing/summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "messages=$(cat signing/messages.json)" >> "$GITHUB_OUTPUT"
 
   sign:
     name: Sign in AWS KMS
@@ -187,22 +188,23 @@ jobs:
           RELEASE: ${{ needs.build.outputs.release }}
           SIGNATURES: ${{ needs.sign.outputs.signatures }}
         run: |
-          printf '%s' "$RELEASE" > "$RUNNER_TEMP/release.json"
-          printf '%s' "$SIGNATURES" > "$RUNNER_TEMP/signatures.json"
-          python -m services.release_signing finish --release "$RUNNER_TEMP/release.json" \
-            --signatures "$RUNNER_TEMP/signatures.json" --out "$RUNNER_TEMP/signed"
+          mkdir signing
+          printf '%s' "$RELEASE" > signing/release.json
+          printf '%s' "$SIGNATURES" > signing/signatures.json
+          python -m services.release_signing finish
+
+      - name: Hand out the signed files
+        # Before the next step: that one runs the commit's own code, which could change them (B-267).
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: signed-release
+          path: signing/signed
+          if-no-files-found: error
+          retention-days: 7
 
       - name: The commit accepts it
         working-directory: commit
         run: |
-          cp -R "$RUNNER_TEMP/signed/." manifests/
+          cp -R ../signing/signed/. manifests/
           pip install --only-binary :all: --require-hashes -r requirements.lock
           python -m services.integrity verify
-
-      - name: Hand out the signed files
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
-        with:
-          name: signed-release
-          path: ${{ runner.temp }}/signed
-          if-no-files-found: error
-          retention-days: 7

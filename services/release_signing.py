@@ -9,6 +9,8 @@ split over jobs that hold as little as possible:
      code of this repository and no Python package.)
     finish     main's code, no rights: checks each signature and writes the signed files
 
+Every step reads and writes in one folder with fixed names, signing/ next to services/. No path is given to it (B-266).
+
 A signature is worth nothing by itself: the files still have to be committed, reviewed and merged, and every copy of
 the app checks them again. `python -m services.integrity sign` goes the same way with the key in .keys/.
 """
@@ -27,12 +29,13 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from services import integrity
+from services import config, integrity
 from services.a2a import cards
 
 MAX_MESSAGE = 4096   # AWS KMS signs at most this many bytes with Ed25519
 MAX_LINES = 200      # of changes, in the summary a person reads before approving
 MANIFEST = "release.json"
+WORK = config.REPO_ROOT / "signing"   # release.json, messages.json, summary.md, signatures.json and signed/
 
 
 class ReleaseRefused(Exception):
@@ -146,47 +149,43 @@ def summary(before: dict[str, Any], after: dict[str, Any]) -> str:
 
 # ------------------------------------------------------------------ the workflow's commands
 
-def _read(path: str) -> Any:
+def _read(name: str) -> Any:
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads((WORK / name).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ReleaseRefused(f"{WORK.name}/{name} is missing") from exc
     except ValueError as exc:
-        raise ReleaseRefused(f"{Path(path).name} is not JSON") from exc
+        raise ReleaseRefused(f"{WORK.name}/{name} is not JSON") from exc
 
 
-def _run(args: argparse.Namespace) -> None:
-    if args.command == "build":
-        Path(args.out).write_text(json.dumps(unsigned(args.pin_model)), encoding="utf-8")
+def _run(command: str, pin_model: bool) -> None:
+    WORK.mkdir(exist_ok=True)
+    if command == "build":
+        (WORK / MANIFEST).write_text(json.dumps(unsigned(pin_model)), encoding="utf-8")
         return
-    key, release = integrity.trusted_key(), _read(args.release)
+    key, release = integrity.trusted_key(), _read(MANIFEST)
     if key is None:
         raise ReleaseRefused("RELEASE_TRUSTED_KEY is empty: it names the key that has to sign "
                              "(terraform -chdir=infra/persistent output -raw release_public_key)")
-    if args.command == "messages":
-        said = messages(release, integrity.key_id(key))
-        Path(args.out).write_text(json.dumps({n: base64.b64encode(m).decode() for n, m in said.items()}),
-                                  encoding="utf-8")
+    if command == "messages":
+        said = {name: base64.b64encode(m).decode() for name, m in messages(release, integrity.key_id(key)).items()}
+        (WORK / "messages.json").write_text(json.dumps(said), encoding="utf-8")
         before = json.loads(integrity.MANIFEST.read_text(encoding="utf-8"))
-        with open(args.summary, "a", encoding="utf-8") as f:
-            f.write(summary(before, release["manifest"]))
+        (WORK / "summary.md").write_text(summary(before, release["manifest"]), encoding="utf-8")
         return
-    write(finish(release, _read(args.signatures), key), Path(args.out))
+    write(finish(release, _read("signatures.json"), key), WORK / "signed")
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m services.release_signing", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    build = sub.add_parser("build", help="what this folder's code is, unsigned")
+    build = sub.add_parser("build", help="what this folder's code is, unsigned: release.json")
     build.add_argument("--pin-model", action="store_true", help="also hash the files of the local models")
-    say = sub.add_parser("messages", help="the bytes to sign, and what changes")
-    say.add_argument("--summary", required=True, help="Markdown is added to the end of this file")
-    done = sub.add_parser("finish", help="check the signatures and write the signed files")
-    done.add_argument("--signatures", required=True)
-    for command in (say, done):
-        command.add_argument("--release", required=True, help="what build wrote")
-    for command in (build, say, done):
-        command.add_argument("--out", required=True)
+    sub.add_parser("messages", help="the bytes to sign, and what changes: messages.json and summary.md")
+    sub.add_parser("finish", help="check signatures.json and write the signed files: signed/")
+    args = parser.parse_args(argv)
     try:
-        _run(parser.parse_args(argv))
+        _run(args.command, getattr(args, "pin_model", False))
     except ReleaseRefused as exc:
         raise SystemExit(f"Not signed: {exc}") from exc
 

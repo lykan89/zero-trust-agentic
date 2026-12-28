@@ -112,6 +112,17 @@ def test_the_scan_of_the_models_reads_both_kinds_of_signature(unsigned, manifest
     integrity.MANIFEST.write_bytes(integrity.MANIFEST.read_bytes() + b" ")
     with pytest.raises(InvalidSignature):
         scan.verified_models()
+    # B-267: like the app, it can be told which key counts, whatever key lies next to the manifest.
+    ours = Ed25519PrivateKey.generate()
+    monkeypatch.setenv("RELEASE_TRUSTED_KEY", _der(ours))
+    _release(Ed25519PrivateKey.generate(), unsigned, manifests)
+    with pytest.raises(InvalidSignature):
+        scan.verified_models()
+    _release(ours, unsigned, manifests)
+    assert scan.verified_models() == unsigned["manifest"]["models"]
+    job = yaml.safe_load((ROOT / ".github/workflows/model-scan.yml").read_text(encoding="utf-8"))["jobs"]
+    [step] = [s for j in job.values() for s in j["steps"] if "scan.py" in s.get("run", "")]
+    assert step["env"]["RELEASE_TRUSTED_KEY"] == "${{ vars.RELEASE_TRUSTED_KEY }}"
 
 
 def test_a_signature_for_one_thing_is_none_for_another(unsigned):
@@ -225,7 +236,8 @@ def test_the_person_who_approves_sees_what_changes(unsigned):
     assert any(line.startswith("removed  models / ") for line in said)
     text = release_signing.summary(before, after)
     inside = text.split("```")
-    assert len(inside) == 3 and "# Approved" not in text.splitlines()       # nothing leaves the code block
+    assert len(inside) == 3                                      # nothing leaves the code block or starts a line
+    assert not [line for line in text.splitlines() if line.startswith("# Approved")]
     assert all(line.isprintable() and "`" not in line for line in inside[1].splitlines())
 
 
@@ -314,7 +326,7 @@ class Run:
                 for part in ("services", "manifests", "policy"):
                     shutil.copytree(ROOT / part, target / part, ignore=shutil.ignore_patterns("__pycache__"))
                 shutil.copy(ROOT / "requirements.lock", target)
-            if "run" not in step or "matrix" in step or step.get("if") == "inputs.pin_model":
+            if "run" not in step or step.get("if") == "inputs.pin_model":
                 continue
             out = work / "out"
             out.write_text("")
@@ -337,14 +349,30 @@ def test_the_workflow_signs_a_commit(tmp_path, manifests):
         done = run.job(name)
         assert done.returncode == 0, f"{name}: {done.stdout[-1500:]}{done.stderr[-1500:]}"
     assert len(run.calls.read_text().splitlines()) == 1 + len(cards.AGENTS)
-    signed = tmp_path / "finish" / "temp" / "signed"
+    signed = tmp_path / "finish" / "signing" / "signed"
     assert {str(p.relative_to(signed)) for p in signed.rglob("*") if p.is_file()} == {
         "release.json", "release.json.sig", "release-signing.pub", *(f"agent-cards/{n}.json" for n in cards.AGENTS)}
     shutil.copytree(signed, manifests, dirs_exist_ok=True)       # what the person does with the download
     assert integrity.verify_all() == [] and integrity.key_id(key.public_key()) == integrity.status()["key_id"]
     assert "a" * 40 in (tmp_path / "summary.md").read_text()
-    upload = next(s for s in JOBS["finish"]["steps"] if "upload-artifact" in s.get("uses", ""))
-    assert upload["with"]["path"].endswith("/signed") and upload is JOBS["finish"]["steps"][-1]
+
+
+def test_the_commits_code_runs_after_the_signed_files_are_handed_out():
+    """B-267: it ran between the check of the signatures and the upload, so it could have put other files there."""
+    steps = JOBS["finish"]["steps"]
+    [upload] = [n for n, s in enumerate(steps) if "upload-artifact" in s.get("uses", "")]
+    theirs = [n for n, s in enumerate(steps) if s.get("working-directory") == "commit"]
+    assert steps[upload]["with"]["path"] == "signing/signed" and steps[upload - 1]["run"].endswith("finish\n")
+    assert theirs == [upload + 1] and theirs[0] == len(steps) - 1
+
+
+@pytest.mark.parametrize("words", [["build", "--out", "/tmp/x"], ["messages", "--summary", "/tmp/x"],
+                                   ["finish", "--signatures", "/etc/passwd"], ["finish", "../elsewhere"]])
+def test_no_step_can_be_sent_to_another_file(words):
+    """B-266: the steps took the paths of their files from the command line, so they read and wrote wherever it said."""
+    with pytest.raises(SystemExit) as stopped:
+        release_signing.main(words)
+    assert stopped.value.code == 2                               # argparse: no such argument
 
 
 @pytest.mark.parametrize("rules", ["none", '{"protection_rules": []}',

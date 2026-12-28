@@ -14,6 +14,7 @@ __pycache__/
 .cache/
 .uploads/
 redteam/results/
+signing/
 
 # Local-only notes and raw eval output (see .local/README.md), and Claude's local settings
 .local/

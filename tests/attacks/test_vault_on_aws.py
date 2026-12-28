@@ -89,7 +89,7 @@ def test_vault_keeps_its_data_on_an_encrypted_disk_and_opens_itself(chart):
 
 
 def test_new_settings_start_vault_again(chart):
-    # Vault reads them only when it starts, so its pod carries a mark of all of them, not of two.
+    # Vault reads them only when it starts, so the mark on its pod has to cover the whole file.
     [text] = [d["data"]["vault.hcl"] for d in chart if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "vault"]
     [pod] = [d["spec"]["template"] for d in chart if d["kind"] == "StatefulSet" and d["metadata"]["name"] == "vault"]
     mark = hashlib.sha256(text.strip().encode()).hexdigest()
