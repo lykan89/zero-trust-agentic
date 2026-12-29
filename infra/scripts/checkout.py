@@ -286,12 +286,16 @@ def scenario(number: int, title: str, cloud: bool = False):
     return add
 
 
+CLOSED = ("/admin/", "/realms/master/.well-known/openid-configuration", "/realms/zta/.well-known/openid-configuration",
+          "/metrics")     # Keycloak's pages that the load balancer keeps to itself (ADR 0044)
+
+
 @scenario(1, "A stolen password opens nothing, and Keycloak's admin pages are closed", cloud=True)
 def second_factor(w: World) -> None:
     thief = Browser(w.place).sign_in_page().send(username="tom", password=w.place.passwords["tom"])
     w.note(thief.back is None and thief.asks in ("code", "set up"), f"after the password Keycloak asks: {thief.asks}")
     base = w.place.keycloak.split("/realms/")[0]
-    for path in ("/admin/", "/realms/master/.well-known/openid-configuration", "/metrics"):
+    for path in CLOSED:
         r = httpx.get(base + path, verify=w.place.trust, timeout=30, trust_env=False)
         w.note(r.status_code == 403, f"{urlparse(base).path}{path} answers {r.status_code}")
 
@@ -544,8 +548,11 @@ def intruder(w: World) -> None:
     unsigned = output_of("aws", "ecr", "list-image-referrers", "--region", address.split(".")[3], "--repository-name",
                          address.split("/", 1)[1], "--subject-id", f"imageDigest={digest}", "--query",
                          "referrers[0].digest", "--output", "text").strip()
-    r = _try_image(f"{address}@{unsigned}")
-    w.note(NOT_SIGNED in r.stderr, f"something of our own without a signature: {_why(r)}")
+    if unsigned.startswith("sha256:"):
+        r = _try_image(f"{address}@{unsigned}")
+        w.note(NOT_SIGNED in r.stderr, f"something of our own without a signature: {_why(r)}")
+    else:
+        w.note(False, "ECR shows no signature beside the app's image, so there is nothing unsigned to try")
     r = kubectl("-n", "zta", "debug", pod, "--image=busybox:1.37", "--container=checkout-debug", "--profile=restricted",
                 "--", "true")
     w.note(ALLOWED_IMAGES in r.stderr, f"a debug container in the gateway's pod: {_why(r)}")
@@ -570,7 +577,7 @@ def _why(done: subprocess.CompletedProcess) -> str:
     return f"refused, {said[-200:]}" if done.returncode else f"NOT refused, {said[:120]}"
 
 
-@scenario(14, "The role for pull requests tries to read the session's secrets", cloud=True)
+@scenario(14, "The role for pull requests may not read the session's secrets", cloud=True)
 def pull_request_role(w: World) -> None:
     account = output_of("aws", "sts", "get-caller-identity", "--query", "Account", "--output", "text").strip()
     for action, what in (("s3:GetObject", f"arn:aws:s3:::zta-tfstate-{account}/session.tfstate"),

@@ -68,7 +68,8 @@ py -3.13 -m venv .venv-garak
 .venv-garak\Scripts\python -m pip install -r redteam\requirements-garak.txt
 ```
 
-Promptfoo needs Node.js 22.22+ (or 24.15+); `npx` fetches the pinned version on first use. Its Python provider
+Promptfoo needs Node.js 22.22+ (or 24.15+); `npx` fetches the pinned version on first use, and of the packages it
+needs none that came out after `PROMPTFOO_AS_OF` (redteam/run.py). Its Python provider
 runs in the app's `.venv`. `REDTEAM_APP_PYTHON`, `REDTEAM_PYRIT_PYTHON`, `REDTEAM_GARAK_PYTHON` and `REDTEAM_NPX`
 point elsewhere if needed.
 

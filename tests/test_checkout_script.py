@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import fnmatch
 import importlib.util
 import io
 import json
@@ -110,7 +111,7 @@ def test_its_authenticator_shows_what_an_app_would():
 OURS = "123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/zta/app@sha256:"
 
 
-def _intruder(monkeypatch, known=("opa",), pod_security_first=False, stdin=None):
+def _intruder(monkeypatch, known=("opa",), pod_security_first=False, stdin=None, beside="sha256:2"):
     """What scenario 13 notes in a cluster that finds the `known` names and has both of our rules about images."""
     def kubectl(*command, timeout=120):
         if checkout.LOOK_UP in command:
@@ -123,7 +124,7 @@ def _intruder(monkeypatch, known=("opa",), pod_security_first=False, stdin=None)
         return subprocess.CompletedProcess(command, 1 if refusal else 0, "", refusal)
     monkeypatch.setattr(checkout, "kubectl", kubectl)
     monkeypatch.setattr(checkout, "output_of",
-                        lambda *command, **_: "sha256:2" if command[0] == "aws" else f"gateway-1 {OURS}1")
+                        lambda *command, **_: beside if command[0] == "aws" else f"gateway-1 {OURS}1")
     monkeypatch.setattr(sys, "stdin", stdin or io.StringIO())
     world = _world(cloud=True)
     checkout.intruder(world)
@@ -141,6 +142,11 @@ def test_only_our_own_rules_count_as_the_refusal_of_an_image(monkeypatch, pod_se
     """Pod Security refused both pods first, so the first run on AWS said nothing about our rules (B-291)."""
     seen = _intruder(monkeypatch, pod_security_first=pod_security_first)
     assert [ok for ok, _ in seen[:4]] == [not pod_security_first] * 4
+
+
+def test_an_image_without_a_signature_beside_it_does_not_pass(monkeypatch):
+    seen = _intruder(monkeypatch, beside="None")
+    assert [ok for ok, what in seen if "no signature beside" in what] == [False]
 
 
 def test_a_shell_is_only_opened_with_a_whole_terminal(monkeypatch):
@@ -191,10 +197,20 @@ def test_a_scenario_that_cannot_run_is_a_failure_and_the_next_one_still_runs(mon
     assert "| 4 | judges nothing | not judged |" in text
 
 
+def test_the_closed_pages_of_keycloak_are_those_that_the_load_balancer_does_not_let_through():
+    rules = (ROOT / "infra" / "session" / "alb.tf").read_text(encoding="utf-8")
+    open_paths = re.findall(r'^\s+"(/auth/[^"]+)",$', rules, re.M)
+    assert "/auth/realms/zta/login-actions/*" in open_paths
+    assert "/realms/zta/.well-known/openid-configuration" in checkout.CLOSED
+    assert not [page for page in checkout.CLOSED for path in open_paths if fnmatch.fnmatch("/auth" + page, path)]
+
+
 def test_the_page_lists_every_scenario_by_its_number_and_title():
     page = (ROOT / "docs" / "aws-checkout.md").read_text(encoding="utf-8")
-    rows = dict(re.findall(r"^\| (\d+) \| (.+?) \|", page, re.M))
-    assert {str(s.number): s.title for s in checkout.SCENARIOS}.items() <= rows.items()
+    listed, results = (dict(re.findall(r"^\| (\d+) \| (.+?) \|", part, re.M))
+                       for part in page.split("## The scenarios")[1].split("## What the first run showed"))
+    assert {str(s.number): s.title for s in checkout.SCENARIOS}.items() <= listed.items()
+    assert listed.keys() == results.keys()
 
 
 def test_the_names_it_uses_are_those_of_the_chart_and_the_roles():

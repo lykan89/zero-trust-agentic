@@ -366,6 +366,22 @@ def test_the_attacker_and_grader_get_the_models_extra_settings(monkeypatch, tmp_
         assert provider["config"]["showThinking"] is False   # else its thoughts stand before the JSON
 
 
+def test_promptfoo_and_the_packages_it_needs_are_older_than_a_fixed_day(monkeypatch, tmp_path):
+    """B-294: npx took a package that was one minute old, and its file wasn't there yet."""
+    seen = []
+    monkeypatch.setenv("OPENAI_MODEL", "some-model")
+    monkeypatch.setattr(run, "find_npx", lambda: "npx")
+    monkeypatch.setattr(run, "run", lambda _command, _log, env, **_kwargs: seen.append(env["npm_config_before"]) or 0)
+    monkeypatch.setattr(run, "summarize_promptfoo", lambda *_args: {})
+    run.promptfoo("full", tmp_path)
+    [install] = [step for step in yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["attack"]["steps"]
+                 if "npx" in step.get("run", "")]
+    assert seen == [run.PROMPTFOO_AS_OF] * 2
+    assert "import PROMPTFOO, PROMPTFOO_AS_OF as day;" in install["run"]
+    assert 'npm_config_before="$day" npx -y "$promptfoo"' in install["run"]
+    assert re.fullmatch(r"20\d\d-\d\d-\d\d", run.PROMPTFOO_AS_OF)
+
+
 def test_the_model_key_reaches_only_the_steps_that_need_it():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     holders = [step.get("name") for job in workflow["jobs"].values() for step in job["steps"]

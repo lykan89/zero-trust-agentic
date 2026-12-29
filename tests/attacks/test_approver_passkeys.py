@@ -23,7 +23,7 @@ from services.gateway import client
 from services.token_service import client as token_client
 from tests.attacks.test_security_review import _pods, _rendered_chart
 from tests.helpers import DEMO_USERS, act_as, bearer, security_context, someone, throwaway_accounts, with_ticket_of
-from tests.software_passkey import PAGE, PRESENT, SoftwarePasskey, parts
+from tests.software_passkey import MADE_BY_A_TEST, PAGE, PRESENT, SoftwarePasskey, parts
 
 TOM = security_context("tom", "foodcart", "manager")
 ALICE = security_context("alice", "foodcart", "developer")
@@ -32,14 +32,32 @@ EMAIL = {"to": "alice@foodcart.test", "subject": "Refunds", "body": "They take f
 CHAT = "http://localhost:8501"
 
 
+SET_ASIDE = "timestamptz '1970-01-01 00:00Z'"      # no real passkey was removed then
+
+
+def set_aside(conn) -> None:
+    conn.execute(f"UPDATE passkeys SET removed_at = {SET_ASIDE} WHERE username = ANY(%s) AND removed_at IS NULL",
+                 ([*DEMO_USERS],))
+
+
+def put_back(conn) -> None:
+    """The tests' own passkeys go, and people have theirs again, unless they have set up a new one since."""
+    made_by_tests = "(SELECT id FROM passkeys WHERE substring(credential_id FROM 1 FOR %s) = %s)"
+    for table, column in (("email_signatures", "passkey_id"), ("passkeys", "id")):
+        conn.execute(f"DELETE FROM {table} WHERE {column} IN {made_by_tests}", (len(MADE_BY_A_TEST), MADE_BY_A_TEST))
+    newest = ("SELECT DISTINCT ON (tenant, username) id FROM passkeys "
+              f"WHERE removed_at IS NULL OR removed_at = {SET_ASIDE} "
+              "ORDER BY tenant, username, removed_at IS NULL DESC, created_at DESC")
+    conn.execute(f"UPDATE passkeys SET removed_at = NULL WHERE removed_at = {SET_ASIDE} AND id IN ({newest})")
+
+
 @pytest.fixture(autouse=True)
 def passkeys_on(monkeypatch):
     """Signing is on, and nobody has a passkey yet. What the tests make is gone afterwards, what was there is back."""
     monkeypatch.setattr(config, "EMAIL_PASSKEYS", True)
-    names = [*DEMO_USERS]
     with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
-        before = [r[0] for r in conn.execute("UPDATE passkeys SET removed_at = now() WHERE username = ANY(%s) "
-                                             "AND removed_at IS NULL RETURNING id", (names,)).fetchall()]
+        put_back(conn)      # a run that was stopped halfway had no time for it
+        set_aside(conn)
         started = conn.execute("SELECT clock_timestamp()").fetchone()[0]
         yield
         conn.execute("DELETE FROM email_signatures WHERE passkey_id IN "
@@ -47,7 +65,7 @@ def passkeys_on(monkeypatch):
         conn.execute("DELETE FROM emails_to_sign WHERE created_at >= %s", (started,))
         conn.execute("DELETE FROM approval_queue WHERE created_at >= %s", (started,))
         conn.execute("DELETE FROM passkeys WHERE created_at >= %s", (started,))
-        conn.execute("UPDATE passkeys SET removed_at = NULL WHERE id = ANY(%s)", (before,))
+        put_back(conn)
 
 
 @pytest.fixture
@@ -130,6 +148,29 @@ class Call:
 
 
 unsigned = pytest.raises(client.ToolCallFailed, match="approval_unsigned")
+
+
+def test_a_run_that_is_stopped_halfway_costs_nobody_their_passkey():
+    first, second, of_tests = b"real passkey 1", b"real passkey 2", MADE_BY_A_TEST + b"1"
+    with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
+        def add(credential: bytes) -> None:
+            conn.execute("INSERT INTO passkeys (tenant, username, credential_id, public_key) "
+                         "VALUES ('foodcart', 'alice', %s, 'x')", (credential,))
+
+        def active() -> list[bytes]:
+            return [r[0] for r in conn.execute("SELECT credential_id FROM passkeys WHERE username = 'alice' "
+                                               "AND removed_at IS NULL").fetchall()]
+        add(first)
+        set_aside(conn)
+        add(of_tests)               # and here the run is stopped
+        put_back(conn)
+        assert active() == [first]
+        set_aside(conn)             # stopped again, and this time alice sets up a new one before the next run
+        add(second)
+        put_back(conn)
+        set_aside(conn)
+        put_back(conn)
+        assert active() == [second]
 
 
 # ------------------------------------------------------------------ the hole, and what closes it

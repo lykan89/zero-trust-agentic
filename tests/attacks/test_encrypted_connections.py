@@ -256,6 +256,7 @@ def test_the_mail_server_in_the_cluster_takes_nothing_in_clear(chart):
     [mailpit], [email] = pods["mailpit"]["containers"], pods["mcp-email"]["containers"]
     assert "--smtp-require-starttls" in mailpit["args"]
     assert not [arg for arg in mailpit["args"] if arg.startswith("--smtp-auth-allow-insecure")]
+    assert "--smtp-disable-rdns" in mailpit["args"]   # it may ask no name server, and waited 2 s for each email (B-295)
     # The email server trusts that one certificate, and holds the certificate only: not the mail server's key.
     env = {e["name"]: e.get("value") for e in email["env"]}
     assert env["SMTP_CA_FILE"] == "/var/run/zta/mail/tls.crt" and "SMTP_TLS" not in env

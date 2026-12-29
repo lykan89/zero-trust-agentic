@@ -1,5 +1,5 @@
 # Platform services from their official images: Redis (answer cache), OPA (policy), Mailpit (captures every email;
-# nothing is ever really sent), Portkey (model gateway: retries, fallback to Bedrock).
+# nothing is ever really sent; it may ask no name server, so it must not try to: B-295), Portkey (model gateway: retries, fallback to Bedrock).
 {{- $svcs := list
   (dict "name" "redis" "image" .Values.images.redis "port" 6379 "uid" 999 "cpu" "50m" "mem" "128Mi" "lim" "256Mi"
         "args" (list "redis-server" "--save" "" "--appendonly" "no" "--maxmemory" "128mb" "--maxmemory-policy" "allkeys-lru")
@@ -9,7 +9,7 @@
                      "--set=decision_logs.console=true" "--ignore=.*" "/policy")
         "probe" (dict "httpGet" (dict "path" "/health" "port" 8181)) "policy" true)
   (dict "name" "mailpit" "image" .Values.images.mailpit "port" 1025 "uid" 1000 "cpu" "20m" "mem" "64Mi" "lim" "128Mi"
-        "args" (list "--smtp-auth-accept-any" "--smtp-require-starttls"
+        "args" (list "--smtp-auth-accept-any" "--smtp-require-starttls" "--smtp-disable-rdns"
                      "--smtp-tls-cert" "/var/run/zta/tls/tls.crt" "--smtp-tls-key" "/var/run/zta/tls/tls.key")
         "probe" (dict "tcpSocket" (dict "port" 1025)) "extraPort" 8025 "tls" true)
   (dict "name" "portkey" "image" .Values.images.portkey "port" 8787 "uid" 1000 "cpu" "50m" "mem" "256Mi" "lim" "512Mi"
