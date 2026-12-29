@@ -134,7 +134,8 @@ class Browser:
 
 
 def one_time_code(key: str, now: int) -> str:
-    """What an authenticator app shows: RFC 6238, with the settings of our Keycloak (six digits, 30 seconds)."""
+    """What an authenticator app shows: RFC 6238, with the settings of our Keycloak (six digits, 30 seconds). The
+    key is what its form holds in totpSecret, as it is: only the text to type into a phone is Base32."""
     seal = hmac.digest(key.encode(), struct.pack(">Q", now // 30), "sha1")
     return f"{(struct.unpack_from('>I', seal, seal[-1] & 15)[0] & 0x7fffffff) % 10 ** 6:06d}"
 
@@ -407,10 +408,11 @@ def _put(name: str, spec: dict) -> None:
 
 
 def put_rules_back(session: str) -> bool:
-    """What a run changed that was stopped in the middle, too. Terraform would not notice a changed rule."""
+    """What a run changed that was stopped in the middle, too. Terraform would not notice a changed rule.
+    What is left of another session is thrown away: its cluster is gone."""
     kept = json.loads(TAKEN_OUT.read_text(encoding="utf-8")) if TAKEN_OUT.is_file() else {}
-    left = []
-    for name, spec in (kept["rules"] if kept.get("session") == session else {}).items():
+    rules, left = kept["rules"] if kept.get("session") == session else {}, []
+    for name, spec in rules.items():
         try:
             _put(name, spec)
         except (CheckoutError, subprocess.TimeoutExpired):
@@ -418,7 +420,7 @@ def put_rules_back(session: str) -> bool:
     if left:
         raise CheckoutError(f"could not put back the network rules {', '.join(left)}: start this script again")
     TAKEN_OUT.unlink(missing_ok=True)
-    return bool(kept)
+    return bool(rules)
 
 
 @contextlib.contextmanager
@@ -525,8 +527,9 @@ def intruder(w: World) -> None:
     w.note(r.returncode != 0 and "denied" in r.stderr, f"a debug container in the gateway's pod: {_why(r)}")
     r = kubectl("-n", "zta", "exec", pod, "--", "python", "-c", LOOK_UP, "opa")
     w.note("FOUND" in r.stdout, "the gateway finds the policy engine's name")
-    r = kubectl("-n", "zta", "exec", pod, "--", "python", "-c", LOOK_UP, f"{secrets.token_hex(8)}.example.com")
-    w.note(r.returncode != 0 and "FOUND" not in r.stdout, "a made-up name, which could carry data, is not looked up")
+    # A name that exists, because a made-up one is not found either when every name is allowed.
+    r = kubectl("-n", "zta", "exec", pod, "--", "python", "-c", LOOK_UP, "example.com")
+    w.note(r.returncode != 0 and "FOUND" not in r.stdout, "a name outside, which could carry data, is not looked up")
     r = kubectl("-n", "kube-system", "exec", "ds/cilium", "-c", "cilium-agent", "--", "cilium-dbg", "encrypt", "status")
     w.note("Wireguard" in r.stdout, f"between machines: {r.stdout.strip().splitlines()[0] if r.stdout else _why(r)}")
     if not sys.stdin.isatty():
@@ -606,11 +609,11 @@ def on_aws() -> Iterator[Place]:
     os.environ["KUBECONFIG"] = str(OUT / "kubeconfig")
     output_of(*out["kubeconfig_command"].split())
     forward, certificate = Forward(), out["certificate_pem"]
+    trust = ssl.create_default_context(cadata=certificate)     # this one certificate and no other
     try:
         with httpx.Client(base_url=f"http://127.0.0.1:{forward.port}", timeout=180, trust_env=False) as api:
             yield Place(api, out["app_url"] + "auth/realms/zta", out["app_url"], out["demo_logins"],
-                        ssl.create_default_context(cadata=certificate),
-                        hashlib.sha256(certificate.encode()).hexdigest()[:16], cloud=True, up=forward.up)
+                        trust, hashlib.sha256(certificate.encode()).hexdigest()[:16], cloud=True, up=forward.up)
     finally:
         forward.down()
 

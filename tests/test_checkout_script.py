@@ -3,14 +3,19 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import io
 import json
+import os
 import re
+import ssl
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+
+from tests.attacks.test_encrypted_connections import certificate
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("checkout_script", ROOT / "infra" / "scripts" / "checkout.py")
@@ -84,15 +89,14 @@ def test_one_policy_that_cannot_be_put_back_does_not_keep_the_other_one_changed(
     with pytest.raises(checkout.CheckoutError, match="put back"), checkout.without_deepseek("s1"):
         monkeypatch.setattr(checkout, "output_of", first_return_fails)
     assert len(put_back) == 2
-    assert cluster[checkout.WAY] == POLICIES[checkout.WAY]
-    assert cluster != POLICIES
+    assert sum(cluster[name] != POLICIES[name] for name in POLICIES) == 1
     assert checkout.put_rules_back("s1") and cluster == POLICIES       # what the next run does first
     assert not checkout.put_rules_back("s1")
 
 
 def test_rules_of_an_earlier_session_are_not_put_into_this_one(cluster):
     checkout.TAKEN_OUT.write_text(json.dumps({"session": "s0", "rules": {checkout.WAY: {"egress": []}}}))
-    checkout.put_rules_back("s1")
+    assert not checkout.put_rules_back("s1")       # and it doesn't say that it did
     assert cluster == POLICIES
 
 
@@ -100,6 +104,33 @@ def test_its_authenticator_shows_what_an_app_would():
     """The numbers of RFC 6238, appendix B, of which an app with six digits shows the last six."""
     shown = {59: "287082", 1111111109: "081804", 1234567890: "005924", 20000000000: "353130"}
     assert {now: checkout.one_time_code("12345678901234567890", now) for now in shown} == shown
+
+
+@pytest.mark.parametrize("known, kept_in", [({"opa"}, True), ({"opa", "example.com"}, False)])
+def test_a_cluster_that_looks_up_names_outside_does_not_pass(monkeypatch, known, kept_in):
+    """A made-up name is found nowhere, so asking for one proved nothing (B-287)."""
+    def kubectl(*command, timeout=120):
+        found = checkout.LOOK_UP in command and command[-1] in known
+        return subprocess.CompletedProcess(command, 0 if found else 1, "FOUND" if found else "", "")
+    monkeypatch.setattr(checkout, "kubectl", kubectl)
+    monkeypatch.setattr(checkout, "output_of", lambda *_, **__: "gateway-1")
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    world = _world(cloud=True)
+    checkout.intruder(world)
+    assert [ok for ok, what in world.seen if "outside" in what] == [kept_in]
+
+
+def test_it_talks_only_to_the_server_that_holds_the_sessions_certificate(cluster, monkeypatch, tmp_path):
+    """SonarQube missed the check of the certificate in a line that had it all along (B-286)."""
+    pem = certificate(tmp_path, "session")[0].read_text(encoding="utf-8")
+    out = {"app_url": "https://lb.example.test/", "certificate_pem": pem, "demo_logins": {},
+           "kubeconfig_command": "aws eks update-kubeconfig"}
+    monkeypatch.setattr(checkout, "output_of", lambda *_, **__: json.dumps({k: {"value": v} for k, v in out.items()}))
+    monkeypatch.setenv("KUBECONFIG", "another-cluster")
+    with checkout.on_aws() as place:
+        assert place.trust.verify_mode is ssl.CERT_REQUIRED and place.trust.check_hostname
+        assert place.trust.cert_store_stats()["x509"] == 1
+        assert os.environ["KUBECONFIG"] == str(tmp_path / "kubeconfig")
 
 
 def _world(cloud: bool = False):
