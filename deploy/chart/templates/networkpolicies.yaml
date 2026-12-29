@@ -1,7 +1,7 @@
 # Zero trust inside the cluster (Cilium enforces these). Nothing may talk to anything unless a flow below allows it:
 # default deny in and out, then one allow per flow (who -> whom : port). Internet access is per pod and per DNS name
-# (CiliumNetworkPolicy toFQDNs): only the model gateway may reach the model provider, and only the web tool server
-# (webResearch.enabled) may reach Firecrawl. Only the email server reaches the mail server, which takes mail from
+# (CiliumNetworkPolicy toFQDNs): only the model gateway may reach the model provider, only the web tool server
+# (webResearch.enabled) may reach Firecrawl, and only the trace collector (logfire.enabled) may reach Logfire. Only the email server reaches the mail server, which takes mail from
 # whoever does (B-162). A pod may ask the name server only for the names it may reach (B-165, ADR 0039).
 {{- $flows := list
   (list "api" "postgres" 5432) (list "api" "redis" 6379) (list "api" "opa" 8181) (list "api" "vault" 8200)
@@ -33,6 +33,15 @@
                    "postgres" "redis" "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey" "migrate" }}
 {{- $fromAlb := dict "ui" 8501 "keycloak" 8443 "approval-page" 8517 }}
 {{- if $web }}{{ $names = concat $names (list "mcp-web" "researcher") }}{{ end }}
+{{- if .Values.logfire.enabled }}
+{{- /* Every program of ours hands its traces to the collector (ADR 0049); the others make none. */}}
+{{- range $n := $names }}
+{{- if not (has $n (list "postgres" "redis" "opa" "mailpit" "vault" "vault-init" "keycloak" "portkey")) }}
+{{- $flows = append $flows (list $n "trace-collector" 4318) }}
+{{- end }}
+{{- end }}
+{{- $names = append $names "trace-collector" }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -75,7 +84,7 @@ spec:
         - {protocol: TCP, port: {{ index $f 2 }}}
     {{- end }}{{ end }}
 {{- end }}
-# AWS APIs, the model provider and Firecrawl, by DNS name. Each pod gets only the names it needs.
+# AWS APIs, the model provider, Firecrawl and Logfire, by DNS name. Each pod gets only the names it needs.
 {{- $fqdn := dict
   "api"             (list (printf "ssm.%s.amazonaws.com" .Values.region) (printf "bedrock-runtime.%s.amazonaws.com" .Values.region) (printf "sts.%s.amazonaws.com" .Values.region))
   "mcp-code-runner" (list (printf "lambda.%s.amazonaws.com" .Values.region))
@@ -85,6 +94,9 @@ spec:
 {{- if $web }}
 {{- $_ := set $fqdn "mcp-web" (list "api.firecrawl.dev" (printf "ssm.%s.amazonaws.com" .Values.region)) }}
 {{- $_ := set $fqdn "researcher" (list (printf "ssm.%s.amazonaws.com" .Values.region)) }}
+{{- end }}
+{{- if .Values.logfire.enabled }}
+{{- $_ := set $fqdn "trace-collector" (list (printf "logfire-%s.pydantic.dev" .Values.logfire.region) (printf "ssm.%s.amazonaws.com" .Values.region)) }}
 {{- end }}
 # What each pod may ask the name server: the services it calls and the names above, letter for letter. The name server
 # passes anything else on to the internet, so a free question is a way out: `<secret>.evil.test`. A pod that calls nobody

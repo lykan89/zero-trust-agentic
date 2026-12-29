@@ -141,6 +141,29 @@ variable "firecrawl_api_key_parameter" {
   default     = "/zta/firecrawl-api-key"
 }
 
+variable "enable_logfire" {
+  description = "Send the pods' traces to Pydantic Logfire (ADR 0049), an outside company, through one collector pod. Needs the token below. Off: traces are printed in the pods only."
+  type        = bool
+  default     = false
+}
+
+variable "logfire_region" {
+  description = "Where the Logfire project is: \"us\" or \"eu\". A write token begins with pylf_v1_us_ or pylf_v1_eu_."
+  type        = string
+  default     = "us"
+
+  validation {
+    condition     = contains(["us", "eu"], var.logfire_region)
+    error_message = "logfire_region must be \"us\" or \"eu\"."
+  }
+}
+
+variable "logfire_token_parameter" {
+  description = "SSM SecureString holding the Logfire project's write token. You create it by hand; Terraform never sees the value. Only used with enable_logfire."
+  type        = string
+  default     = "/zta/logfire-token"
+}
+
 variable "fallback_model_id" {
   description = "Bedrock model: answers when the primary model fails, and gets the confidential text the primary may not have (ADR 0032). Empty = neither."
   type        = string

@@ -22,9 +22,10 @@ by default.
   usernames become pseudonyms, URLs lose their query, SQL its literal values, exceptions the input they quote.
   What each field holds, and why, is listed in docs/logging-standard.md.
 
-Also traced: FastAPI requests, the UI's calls to the API (the trace id travels in the traceparent
-header, so one chat turn is one trace) and every SQL statement (statement text, never its parameters).
-Without LOGFIRE_TOKEN nothing leaves your machine: spans print to the console only.
+Also traced: FastAPI requests, the calls from one program to the next (the trace id travels in the traceparent
+header, so one chat turn is one trace, from the UI to the tool servers) and every SQL statement (statement text, never
+its parameters). Without LOGFIRE_TOKEN nothing leaves your machine: spans print to the console only. On AWS no pod has
+that token: the pods send their spans to the collector pod, which has it (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, ADR 0049).
 
 Import this module BEFORE anything that imports langchain or langgraph: LangChain only turns on its
 OpenTelemetry tracing if the LANGSMITH_* variables are set when it is first imported.
@@ -32,7 +33,7 @@ OpenTelemetry tracing if the LANGSMITH_* variables are set when it is first impo
 import os
 import re
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Any, Iterator
 
 from dotenv import load_dotenv
@@ -44,6 +45,7 @@ if os.getenv("TRACE_CONTENT", "off").strip().lower() == "on":
     os.environ.setdefault("LANGSMITH_TRACING", "true")
 
 import logfire  # noqa: E402
+from logfire.propagate import attach_context  # noqa: E402
 from opentelemetry.trace import SpanKind, get_current_span  # noqa: E402
 
 from services import config, log_privacy  # noqa: E402
@@ -71,8 +73,9 @@ def fastapi_options() -> dict[str, Any]:
     return {"capture_headers": False, "request_attributes_mapper": fastapi_request_attributes}
 
 
-def setup(service_name: str) -> None:
-    """Configure Logfire once per process. Safe to call on every Streamlit rerun."""
+def setup(service_name: str, continue_trace: bool = True) -> None:
+    """Configure Logfire once per process. Safe to call on every Streamlit rerun. continue_trace: whether a request may
+    name the trace it belongs to; not in a program that is open to the internet."""
     global _done
     if _done:
         return
@@ -84,6 +87,7 @@ def setup(service_name: str) -> None:
         environment=config.LOGFIRE_ENVIRONMENT,
         send_to_logfire="if-token-present",  # LOGFIRE_TOKEN in .env sends to the cloud; otherwise local only
         console=logfire.ConsoleOptions(verbose=True) if config.LOGFIRE_CONSOLE else False,
+        distributed_tracing=continue_trace,
         **logfire_options(),
     )
     log_privacy.guard_standard_logging()         # uvicorn's access log is not Logfire's: same rules
@@ -220,18 +224,33 @@ def trace_id() -> str | None:
     return f"{context.trace_id:032x}" if context.is_valid else None
 
 
+class ContinuesTrace:
+    """An ASGI app whose requests belong to the trace of whoever sent them. Only the trace's own header counts: a
+    caller's `baggage` would end up in our spans as text of its choice."""
+
+    def __init__(self, app: Any):
+        self.inner_app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        sent = next((v for k, v in scope.get("headers") or () if k.lower() == b"traceparent"), b"")
+        with attach_context({"traceparent": sent.decode("latin-1")}) if sent else nullcontext():
+            await self.inner_app(scope, receive, send)
+
+
 class Standalone:
     """An ASGI app that sets up tracing when a server process starts it (its first message is "lifespan"). The tool
     gateway, the MCP servers and the researcher usually run inside the API process, which has done that already; as
-    processes of their own (the cloud) they would otherwise log nothing. Importing the module sets up nothing."""
+    processes of their own (the cloud) they would otherwise log nothing. Importing the module sets up nothing.
+    continue_trace: as in setup()."""
 
-    def __init__(self, app: Any, service_name: str):
-        self.inner_app, self.service_name = app, service_name
+    def __init__(self, app: Any, service_name: str, continue_trace: bool = True):
+        self.inner_app, self.service_name, self.continue_trace = app, service_name, continue_trace
+        self._answer = ContinuesTrace(app) if continue_trace else app
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "lifespan":
-            setup(self.service_name)
-        await self.inner_app(scope, receive, send)
+            setup(self.service_name, self.continue_trace)
+        await self._answer(scope, receive, send)
 
     def __getattr__(self, name: str) -> Any:   # .router, .routes: as if the app were not wrapped
         return getattr(self.inner_app, name)

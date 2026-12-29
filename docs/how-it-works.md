@@ -353,7 +353,8 @@ agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-0
 
 ## Tracing (Pydantic Logfire)
 
-Both processes call `services/observability.py` at startup. One chat turn is one trace. Since
+Every program calls `services/observability.py` at startup. One chat turn is one trace, also when the gateway, the tool
+servers and the token service run on their own (ADR 0049). Since
 iteration 4 the agent's spans use the OpenTelemetry GenAI names and attributes
 (`gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.*`,
 `gen_ai.tool.name`, `gen_ai.conversation.id`):
@@ -389,6 +390,8 @@ ui: send chat message as u-3f9a1c2b4d5e@foodcart   Streamlit (zta-ui)
   project, open its Settings > Write tokens, create one and put it in `.env` as
   `LOGFIRE_TOKEN=...`. Restart the API and the UI. (Or run `logfire auth` then
   `logfire projects new` once, from this folder.)
+- On AWS no pod has that token. With `enable_logfire` they send their spans to one collector pod, which passes them on
+  ([ADR 0049](adr/0049-traces-leave-through-one-pod.md)).
 - Before iteration 4 prompts, tool arguments, tickets and salaries were recorded in full (fault F12, closed).
 - Tests configure Logfire with `send_to_logfire=False`, so they never send or print spans.
 - FastAPI is pinned to 0.165.2: 0.166 breaks Logfire 6.2's FastAPI instrumentation.

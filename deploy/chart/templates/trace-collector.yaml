@@ -1,0 +1,101 @@
+{{- if .Values.logfire.enabled }}
+# Takes the traces of all pods and passes them on to Pydantic Logfire (ADR 0049). It alone has the project's token and may
+# reach Logfire (networkpolicies.yaml), so no other pod needs a key or a way out for its traces. It calls nobody inside.
+# What is in a trace was cleaned before it left its pod (services/log_privacy.py).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zta-trace-collector
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trace-collector
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http: {endpoint: "0.0.0.0:4318"}
+    processors:
+      memory_limiter: {check_interval: 1s, limit_mib: 128, spike_limit_mib: 32}
+    exporters:
+      otlp_http:
+        endpoint: https://logfire-{{ .Values.logfire.region }}.pydantic.dev
+        headers: {Authorization: "Bearer ${file:/run/zta/logfire/token}"}
+        sending_queue: {batch: {flush_timeout: 2s}}
+    service:
+      telemetry:
+        logs: {level: warn}
+        metrics: {level: none}
+      pipelines:
+        traces: {receivers: [otlp], processors: [memory_limiter], exporters: [otlp_http]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trace-collector
+  labels: {{- include "zta.labels" "trace-collector" | nindent 4 }}
+spec:
+  selector: {{- include "zta.labels" "trace-collector" | nindent 4 }}
+  ports:
+    - {name: traces, port: 4318}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trace-collector
+  labels: {{- include "zta.labels" "trace-collector" | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "zta.labels" "trace-collector" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "zta.labels" "trace-collector" | nindent 8 }}
+    spec:
+      serviceAccountName: zta-trace-collector
+      {{- include "zta.podSecurity" . | nindent 6 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      initContainers:
+        # The write token: read from SSM Parameter Store with the pod's own AWS identity into a memory-only volume.
+        - name: logfire-key
+          image: {{ include "zta.image" . }}
+          {{- include "zta.containerSecurity" . | nindent 10 }}
+          command: ["python", "-c", "import boto3,os; v=boto3.client('ssm',region_name=os.environ['AWS_REGION']).get_parameter(Name=os.environ['PARAM'],WithDecryption=True)['Parameter']['Value']; open('/run/zta/logfire/token','w').write(v.strip())"]
+          env:
+            - {name: AWS_REGION, value: {{ .Values.region | quote }}}
+            - {name: PARAM, value: {{ .Values.logfire.tokenParameter | quote }}}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 256Mi, ephemeral-storage: 64Mi}
+          volumeMounts:
+            - {name: logfire-key, mountPath: /run/zta/logfire}
+      containers:
+        - name: trace-collector
+          image: {{ .Values.images.traceCollector }}
+          {{- include "zta.containerSecurity" . | nindent 10 }}
+          args: ["--config=/etc/zta/config.yaml"]
+          env:
+            - {name: GOMEMLIMIT, value: 160MiB}
+          ports:
+            - containerPort: 4318
+          readinessProbe:
+            tcpSocket: {port: 4318}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 32Mi}
+            limits: {memory: 192Mi, ephemeral-storage: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/zta, readOnly: true}
+            - {name: logfire-key, mountPath: /run/zta/logfire, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: trace-collector}
+        - name: logfire-key
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+{{- end }}

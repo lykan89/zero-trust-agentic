@@ -92,4 +92,8 @@ taken by nobody but Vault (ADR 0045). The setting, the mount and the volume go t
   value: "true"
 - name: LOGFIRE_ENVIRONMENT
   value: aws
+{{- if .Values.logfire.enabled }}
+- name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT   # the collector pod, which alone may reach Logfire (ADR 0049)
+  value: http://trace-collector:4318/v1/traces
+{{- end }}
 {{- end -}}

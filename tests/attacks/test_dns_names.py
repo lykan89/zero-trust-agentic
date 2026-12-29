@@ -14,9 +14,10 @@ from tests.attacks.test_web_researcher_chart import ON, _egress_names, _flows
 from tests.test_detection import shipper_chart
 
 INSIDE = ".zta.svc.cluster.local"
+EVERYTHING = (*ON, "--set", "logfire.enabled=true")
 
 
-@pytest.fixture(scope="module", params=[ON, ()], ids=["web research on", "web research off"])
+@pytest.fixture(scope="module", params=[EVERYTHING, ON, ()], ids=["everything on", "web research on", "both off"])
 def chart(request) -> list[dict]:
     return _rendered_chart("--namespace", "zta", *request.param)
 

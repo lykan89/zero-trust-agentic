@@ -18,6 +18,7 @@ images:
   vault: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
   keycloak: keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
   portkey: portkeyai/gateway:1.15.2@sha256:97f094d9c8a764cbfaa2a7138c0017b247ca923bb06db1b4c13b7f8a33b5200d
+  traceCollector: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
 
 model:
   provider: openai                 # "scripted" runs the app without any model
@@ -37,6 +38,13 @@ model:
 webResearch:
   enabled: false
   apiKeyParameter: /zta/firecrawl-api-key   # SSM SecureString; read by mcp-web's init container only
+
+# Traces to Pydantic Logfire (ADR 0049), an outside company. Off: no collector pod and no way out to Logfire; the pods
+# print their traces only.
+logfire:
+  enabled: false
+  region: us                                # where the project is: us or eu
+  tokenParameter: /zta/logfire-token        # SSM SecureString; read by the collector's init container only
 
 guardrail:
   id: ""
