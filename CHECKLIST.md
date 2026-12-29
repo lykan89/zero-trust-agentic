@@ -143,7 +143,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       B-276, ADR 0049, 2026-12-29)~~
 - [x] ~~Known holes: every package scanned on each pull request, our image and the images of others every Monday (B-277, B-278,
       2026-12-29)~~
+- [x] ~~A script that walks through the running app as the demo people would (docs/aws-checkout.md)~~
 - [ ] On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in Logfire
+- [ ] On AWS: the 15 scenarios of docs/aws-checkout.md, with the report and the traces kept as evidence
 
 ## Later: ready for real use (from about April 2027, or after the full teardown)
 

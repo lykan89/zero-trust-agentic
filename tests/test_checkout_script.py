@@ -1,0 +1,145 @@
+"""infra/scripts/checkout.py, without a cloud: what it changes in the cluster it puts back, and what it says is true."""
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("checkout_script", ROOT / "infra" / "scripts" / "checkout.py")
+checkout = importlib.util.module_from_spec(_spec)
+sys.modules["checkout_script"] = checkout      # dataclasses look their module up
+_spec.loader.exec_module(checkout)
+
+PROVIDER = {"matchName": "api.deepseek.com"}
+BEDROCK = {"matchName": "bedrock-runtime.ap-southeast-2.amazonaws.com"}
+POLICIES = {
+    checkout.NAMES: {"spec": {"egress": [{"toPorts": [{"rules": {"dns": [PROVIDER, BEDROCK]}}]}]}},
+    checkout.WAY: {"spec": {"egress": [{"toFQDNs": [PROVIDER, BEDROCK]}]}},
+}
+
+
+@pytest.fixture
+def cluster(monkeypatch, tmp_path):
+    """A cluster that knows two network policies."""
+    now = copy.deepcopy(POLICIES)
+
+    def answer(*command, timeout=120):
+        name = command[command.index("ciliumnetworkpolicy") + 1]
+        if "patch" in command:
+            now[name]["spec"] = json.loads(command[-1])[0]["value"]
+        return json.dumps(now[name])
+    monkeypatch.setattr(checkout, "output_of", answer)
+    monkeypatch.setattr(checkout, "OUT", tmp_path)
+    monkeypatch.setattr(checkout, "TAKEN_OUT", tmp_path / "network-rules.json")
+    monkeypatch.setattr(checkout.time, "sleep", lambda seconds: None)
+    return now
+
+
+def test_the_provider_is_gone_only_for_as_long_as_the_question_takes(cluster):
+    with checkout.without_deepseek("s1") as provider:
+        assert provider == PROVIDER["matchName"]
+        assert provider not in json.dumps(cluster)
+        assert json.dumps(cluster).count(BEDROCK["matchName"]) == 2      # the fallback stays reachable
+    assert cluster == POLICIES
+
+
+def test_the_provider_comes_back_when_the_question_fails(cluster):
+    with pytest.raises(RuntimeError), checkout.without_deepseek("s1"):
+        raise RuntimeError("the API is gone")
+    assert cluster == POLICIES
+
+
+def test_the_provider_comes_back_when_the_second_change_fails(cluster, monkeypatch):
+    whole, patched = checkout.output_of, []
+
+    def second_change_fails(*command, timeout=120):
+        if "patch" in command:
+            patched.append(command)
+            if len(patched) == 2:
+                raise checkout.CheckoutError("the connection broke")
+        return whole(*command)
+    monkeypatch.setattr(checkout, "output_of", second_change_fails)
+    with pytest.raises(checkout.CheckoutError), checkout.without_deepseek("s1"):
+        pytest.fail("not reached")
+    assert cluster == POLICIES
+
+
+def test_one_policy_that_cannot_be_put_back_does_not_keep_the_other_one_changed(cluster, monkeypatch):
+    whole, put_back = checkout.output_of, []
+
+    def first_return_fails(*command, timeout=120):
+        if "patch" in command and PROVIDER["matchName"] in command[-1]:
+            put_back.append(command)
+            if len(put_back) == 1:
+                raise checkout.CheckoutError("the connection broke")
+        return whole(*command)
+    with pytest.raises(checkout.CheckoutError, match="put back"), checkout.without_deepseek("s1"):
+        monkeypatch.setattr(checkout, "output_of", first_return_fails)
+    assert len(put_back) == 2
+    assert cluster[checkout.WAY] == POLICIES[checkout.WAY]
+    assert cluster != POLICIES
+    assert checkout.put_rules_back("s1") and cluster == POLICIES       # what the next run does first
+    assert not checkout.put_rules_back("s1")
+
+
+def test_rules_of_an_earlier_session_are_not_put_into_this_one(cluster):
+    checkout.TAKEN_OUT.write_text(json.dumps({"session": "s0", "rules": {checkout.WAY: {"egress": []}}}))
+    checkout.put_rules_back("s1")
+    assert cluster == POLICIES
+
+
+def test_its_authenticator_shows_what_an_app_would():
+    """The numbers of RFC 6238, appendix B, of which an app with six digits shows the last six."""
+    shown = {59: "287082", 1111111109: "081804", 1234567890: "005924", 20000000000: "353130"}
+    assert {now: checkout.one_time_code("12345678901234567890", now) for now in shown} == shown
+
+
+def _world(cloud: bool = False):
+    place = checkout.Place(None, "", "", {}, cloud=cloud, up=lambda api: None)
+    return checkout.World(place, checkout.Phones("test"))
+
+
+def test_a_scenario_that_cannot_run_is_a_failure_and_the_next_one_still_runs(monkeypatch):
+    def broken(world):
+        world.note(True, "the first step")
+        raise checkout.CheckoutError("Keycloak is gone")
+    monkeypatch.setattr(checkout, "SCENARIOS", [
+        checkout.Scenario(1, "breaks", broken, False),
+        checkout.Scenario(2, "works", lambda w: w.note(True, "x"), False),
+        checkout.Scenario(3, "needs AWS", lambda w: w.note(True, "x"), True),
+        checkout.Scenario(4, "judges nothing", lambda w: w.note(None, "x"), False)])
+    results = checkout.walk(_world(), set())
+    assert [(r["number"], r["passed"]) for r in results] == [(1, False), (2, True), (4, None)]
+    text = checkout.report(results, "this PC", datetime(2026, 12, 29, tzinfo=timezone.utc))
+    assert "| 1 | breaks | FAILED |" in text and "Keycloak is gone" in text
+    assert "| 4 | judges nothing | not judged |" in text
+
+
+def test_the_page_lists_every_scenario_by_its_number_and_title():
+    page = (ROOT / "docs" / "aws-checkout.md").read_text(encoding="utf-8")
+    rows = dict(re.findall(r"^\| (\d+) \| (.+?) \|", page, re.M))
+    assert {str(s.number): s.title for s in checkout.SCENARIOS}.items() <= rows.items()
+
+
+def test_the_names_it_uses_are_those_of_the_chart_and_the_roles():
+    chart = (ROOT / "deploy" / "chart" / "templates" / "networkpolicies.yaml").read_text(encoding="utf-8")
+    assert "name: names-{{ $n }}" in chart and "name: egress-fqdn-{{ $n }}" in chart
+    assert '"zta-github-plan"' in (ROOT / "infra" / "persistent" / "github_oidc.tf").read_text(encoding="utf-8")
+    realm = json.loads((ROOT / "keycloak" / "realm-zta.json").read_text(encoding="utf-8"))
+    assert realm["failureFactor"] < checkout.WRONG_PASSWORDS
+    alarm = (ROOT / "infra" / "detection" / "rules" / "failed-sign-ins.kql").read_text(encoding="utf-8")
+    assert f">= {checkout.WRONG_PASSWORDS}" in alarm
+
+
+def test_help_works_with_nothing_running():
+    done = subprocess.run([sys.executable, "infra/scripts/checkout.py", "--only", "99"], cwd=ROOT, capture_output=True,
+                          text=True, timeout=60, check=False)
+    assert done.returncode == 2 and "no scenario [99]" in done.stderr
