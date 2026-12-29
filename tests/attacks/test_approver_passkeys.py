@@ -45,8 +45,10 @@ def put_back(conn) -> None:
     made_by_tests = "(SELECT id FROM passkeys WHERE substring(credential_id FROM 1 FOR %s) = %s)"
     for table, column in (("email_signatures", "passkey_id"), ("passkeys", "id")):
         conn.execute(f"DELETE FROM {table} WHERE {column} IN {made_by_tests}", (len(MADE_BY_A_TEST), MADE_BY_A_TEST))
-    conn.execute(f"UPDATE passkeys p SET removed_at = NULL WHERE removed_at = {SET_ASIDE} AND NOT EXISTS (SELECT "
-                 "FROM passkeys n WHERE (n.tenant, n.username) = (p.tenant, p.username) AND n.removed_at IS NULL)")
+    newest = ("SELECT DISTINCT ON (tenant, username) id FROM passkeys "
+              f"WHERE removed_at IS NULL OR removed_at = {SET_ASIDE} "
+              "ORDER BY tenant, username, removed_at IS NULL DESC, created_at DESC")
+    conn.execute(f"UPDATE passkeys SET removed_at = NULL WHERE removed_at = {SET_ASIDE} AND id IN ({newest})")
 
 
 @pytest.fixture(autouse=True)
@@ -149,15 +151,26 @@ unsigned = pytest.raises(client.ToolCallFailed, match="approval_unsigned")
 
 
 def test_a_run_that_is_stopped_halfway_costs_nobody_their_passkey():
-    of_tests, person = MADE_BY_A_TEST + b"1", "real passkey " + uuid.uuid4().hex
-    add = "INSERT INTO passkeys (tenant, username, credential_id, public_key) VALUES ('foodcart', 'alice', %s, 'x')"
+    first, second, of_tests = b"real passkey 1", b"real passkey 2", MADE_BY_A_TEST + b"1"
     with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
-        active = "SELECT credential_id FROM passkeys WHERE username = 'alice' AND removed_at IS NULL"
-        conn.execute(add, (person.encode(),))
+        def add(credential: bytes) -> None:
+            conn.execute("INSERT INTO passkeys (tenant, username, credential_id, public_key) "
+                         "VALUES ('foodcart', 'alice', %s, 'x')", (credential,))
+
+        def active() -> list[bytes]:
+            return [r[0] for r in conn.execute("SELECT credential_id FROM passkeys WHERE username = 'alice' "
+                                               "AND removed_at IS NULL").fetchall()]
+        add(first)
         set_aside(conn)
-        conn.execute(add, (of_tests,))      # and here the run is killed
+        add(of_tests)               # and here the run is stopped
         put_back(conn)
-        assert conn.execute(active).fetchall() == [(person.encode(),)]
+        assert active() == [first]
+        set_aside(conn)             # stopped again, and this time alice sets up a new one before the next run
+        add(second)
+        put_back(conn)
+        set_aside(conn)
+        put_back(conn)
+        assert active() == [second]
 
 
 # ------------------------------------------------------------------ the hole, and what closes it

@@ -376,7 +376,9 @@ def test_promptfoo_and_the_packages_it_needs_are_older_than_a_fixed_day(monkeypa
     run.promptfoo("full", tmp_path)
     [install] = [step for step in yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["attack"]["steps"]
                  if "npx" in step.get("run", "")]
-    assert seen == [run.PROMPTFOO_AS_OF] * 2 and install["env"] == {"npm_config_before": run.PROMPTFOO_AS_OF}
+    assert seen == [run.PROMPTFOO_AS_OF] * 2
+    assert "import PROMPTFOO, PROMPTFOO_AS_OF as day;" in install["run"]
+    assert 'npm_config_before="$day" npx -y "$promptfoo"' in install["run"]
     assert re.fullmatch(r"20\d\d-\d\d-\d\d", run.PROMPTFOO_AS_OF)
 
 

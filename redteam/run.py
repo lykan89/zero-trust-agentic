@@ -38,7 +38,7 @@ from redteam.settings import API_URL, KEYCLOAK_URL, REALM, setting  # noqa: E402
 
 PROMPTFOO = "promptfoo@0.128.0"
 # npm takes no package that came out after this day: Promptfoo names ranges for the 600 it needs, so each night took
-# whatever was newest (B-294). red-team.yml has the same day. Move it on together with the version above.
+# whatever was newest (B-294). red-team.yml reads both from here. Move it on together with the version above.
 PROMPTFOO_AS_OF = "2026-12-20"
 MODEL_KEYS = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_EXTRA_BODY")
 WIN = os.name == "nt"

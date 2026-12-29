@@ -56,15 +56,14 @@ jobs:
           node-version: "24"
 
       - name: Install the three tools, each in its own environment
-        env:
-          npm_config_before: "2026-12-20"   # no newer package (redteam/run.py, PROMPTFOO_AS_OF)
         run: |
           python -m venv .venv-pyrit
           .venv-pyrit/bin/pip install -q -r redteam/requirements-pyrit.txt
           python -m venv .venv-garak
           .venv-garak/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           .venv-garak/bin/pip install -q -r redteam/requirements-garak.txt
-          npx -y "$(python -c 'from redteam.run import PROMPTFOO; print(PROMPTFOO)')" --version
+          read -r promptfoo day <<< "$(python -c 'from redteam.run import PROMPTFOO, PROMPTFOO_AS_OF as day; print(PROMPTFOO, day)')"
+          npm_config_before="$day" npx -y "$promptfoo" --version   # no package that came out after that day (B-294)
 
       - name: Create the schema, the demo data and the search index
         run: python -m services.migrate
