@@ -110,6 +110,9 @@ def check(owner: Any, session_with: Callable[[dict[str, str]], Any]) -> int:
         print(f"  {what:<36}{verdict}")
     good = set(verdicts.values()) == {"refused"}
     print("PASSED: the copied keys open nothing." if good else "FAILED: the copied keys are worth something.")
+    if "OPEN" in verdicts.values():
+        print("If infra/persistent was applied just now, run this again in a few minutes: AWS needs a moment until a "
+              "new rule counts everywhere.")
     return 0 if good else 1
 
 

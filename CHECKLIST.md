@@ -25,9 +25,9 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   docs/logging-standard.md), the web researcher (F33, ADR 0026) and the outside review (F34, ADR 0027). 2026-12-23: the second
   cloud session (B-66 to B-79), then topics 7 and 8 of the architecture review (F35, F36, ADR 0029). 2026-12-24: the
   outside source-code audit, its first two steps (B-122 to B-137, docs/security-audit-2026-12-24.md).
-- **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality"), then
-  sign with the key in AWS KMS (infra/README.md, "The release key"). Done: the review bot has a repository of its own
-  (finding 4, B-208, B-209, B-269, ADR 0047), signing in KMS behind an approval, and only
+- **NEXT STEP**: turn on the larger embedding model with a signed release (search this file for "Search quality").
+  Done: the sandbox's AWS keys open nothing (B-303, ADR 0050), the review bot has a repository of its own
+  (finding 4, B-208, B-209, B-269, ADR 0047), releases are signed in KMS behind an approval, and only
   known images in the cluster (B-203 to B-207, ADR 0046), Vault on AWS without fixed secrets (B-199 to B-202, ADR 0045),
   Keycloak for production with a second factor (B-194 to B-198, ADR 0044), the outside audit's smaller findings 9, 22,
   23, 25, 27 and 28 (B-183 to B-193, a daily limit for model use: ADR 0042, encryption between the machines: ADR 0043),
@@ -39,8 +39,8 @@ How we work: docs/development-model.md. Every issue and its fix: docs/issue-log.
   and approvals: the token service (ADR 0037) and the approvers' own signature on every email (ADR 0038). The cloud is
   ready: the first session (2026-12-22) needed three runs of `infra/scripts/up.sh`, the second (2026-12-23) one.
 - Faults closed: all, F1 to F36 (F10 when Vault is on).
-- Still open: none of the faults F1 to F36, but one issue of the outside audit (findings 5 and 6), rated High
-  (docs/security-audit-2026-12-24.md), and the gaps under "Second outside review" below. Password spraying from one
+- Still open: none of the faults F1 to F36, and nothing of the outside audit but finding 26, which stays on purpose
+  (docs/security-audit-2026-12-24.md). The open lines below are what is left. Password spraying from one
   address is slowed down on AWS by the firewall, not locally (xfail test). Residual risks: THREAT_MODEL.md, "Assumptions".
 - Last full test run (2026-12-26, cloud container, with the fixes B-122 to B-162; Docker services up, a new
   database without a superuser, Vault on, Keycloak, sandbox image, real embedding model): 1874 tests: 1853 passed, 1
@@ -70,8 +70,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~On the PC after the merge: `docker compose restart opa` (policy/ changed)~~
 - [x] ~~See on AWS what copied sandbox keys can do (2026-12-29): 7 of 8 calls refused, writing the sandbox's own log was
       open. The role may not do that any more either (B-303, ADR 0050)~~
-- [ ] Close the audit's last High finding, the sandbox's AWS keys (5 and 6, docs/security-audit-2026-12-24.md): apply
-      infra/persistent, then `python infra/scripts/sandbox_keys.py` has to say PASSED
+- [x] ~~Close the audit's last High finding, the sandbox's AWS keys (5 and 6, docs/security-audit-2026-12-24.md): applied
+      2026-12-29, and `python infra/scripts/sandbox_keys.py` says PASSED~~
 - [x] ~~Confidential text no longer reaches an outside model provider (B-143, B-144, ADR 0032, 2026-12-26): the policy engine
       is asked before each model call, and a trusted model takes over~~
 - [x] ~~On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)~~

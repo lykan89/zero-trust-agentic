@@ -90,7 +90,7 @@ code first.
   Checked with the function's code on Linux, not on AWS at the time. On 2026-12-22 it ran there with one function per
   person: a leftover process of one run was gone in the next. What works on Linux and not on AWS: closing the function's
   `/proc/<pid>/environ` to the program. Lambda refuses that call (B-58), so a program can read the function's AWS keys
-  there. Open: finding 5 in [security-audit-2026-12-24.md](security-audit-2026-12-24.md).
+  there. Since 2026-12-29 those keys open nothing, also when somebody copies them out (B-303, ADR 0050).
 - F29, F30: read from the Terraform files, `terraform validate` and `terraform console` at the time. Applied to AWS on
   2026-12-22: the release job signs in with the repository's ids; F30's deny has not been tried there.
 - F31: Keycloak refuses `http://localhost:8501/anything` and accepts `http://localhost:8501/`.

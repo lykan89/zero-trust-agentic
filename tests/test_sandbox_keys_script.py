@@ -78,6 +78,14 @@ def test_one_call_that_works_fails_the_check(capsys, call, code):
     assert "OPEN" in capsys.readouterr().out
 
 
+def test_an_open_call_says_that_a_fresh_change_takes_a_moment(capsys):
+    """B-306: seconds after a change AWS still answered by the old rule, and the check only said FAILED."""
+    script.check(Aws({}), lambda keys: Aws(VALID | {"logs.create_log_stream": None}))
+    assert "run this again" in capsys.readouterr().out
+    script.check(Aws({}), lambda keys: Aws(VALID))
+    assert "run this again" not in capsys.readouterr().out
+
+
 def test_an_answer_that_is_neither_yes_nor_no_is_not_a_pass(capsys):
     assert script.check(Aws({}), lambda keys: Aws(VALID | {"ec2.describe_subnets": "RequestLimitExceeded"})) == 1
     assert "RequestLimitExceeded" in capsys.readouterr().out

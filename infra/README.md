@@ -356,7 +356,7 @@ What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-l
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
   denies those keys everything, so the sandbox has no log on AWS ([ADR 0050](../docs/adr/0050-the-sandbox-writes-no-log.md)).
   `python infra/scripts/sandbox_keys.py` has a program copy the keys out and tries them from your computer. It needs no
-  session, only the persistent stack.
+  session, only the persistent stack. Right after an apply it can still see the old rule: wait a few minutes (B-306).
 * The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
 * The upload detector (ADR 0030) adds 650 MB to the image and 1.2 GB to the API's memory. On AWS's ARM processors it needs
   0.7 seconds for each chunk.
