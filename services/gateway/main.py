@@ -163,12 +163,25 @@ def _spend(server: mcp_servers.Server, caller: Caller, detail: dict) -> tuple[in
                                    "No tool ran.")
 
 
+def _without_a_tool(scope) -> tuple[int, dict, list[tuple[bytes, bytes]]] | None:
+    """The answer to a request that is no tool call (status, body, extra headers), or None: it is one."""
+    path, method = scope.get("path", ""), scope["method"]
+    if path == "/health" and method == "GET":
+        servers = {name: server.url or "in-process" for name, server in mcp_servers.SERVERS.items()}
+        return 200, {"status": "ok", "protocol": PROTOCOL_VERSION, "servers": servers}, []
+    if path != "/mcp":
+        return 404, _rpc_error(-32601, "Not found. The only endpoint is POST /mcp."), []
+    if method != "POST":  # stateless: no GET stream, no DELETE session
+        return 405, _rpc_error(-32601, "Only POST /mcp."), [(b"allow", b"POST")]
+    return None
+
+
 class Gateway:
     """A pure ASGI app in front of the tool servers: it decides on the headers, then hands the request, untouched,
     to the server of the tool named in Mcp-Name (in this process, or forwarded over HTTP)."""
 
     def __init__(self):
-        self.inner = {name: None for name in mcp_servers.SERVERS}
+        self.inner = dict.fromkeys(mcp_servers.SERVERS)
         self._stack: contextlib.AsyncExitStack | None = None
         self._http: httpx.AsyncClient | None = None
         self._checked: dict[str, tuple[float, dict[str, str]]] = {}  # server -> (when, {tool: problem})
@@ -186,8 +199,8 @@ class Gateway:
                     served = await manifests.fetch_in_process(self._app(server))
                 problems = manifests.compare(server.name, served, pins)
             except (integrity.IntegrityError, ValueError, httpx.HTTPError) as exc:
-                problems = {name: f"{server.name}: the tool manifest could not be checked ({exc})"
-                            for name in server.tools}
+                problems = dict.fromkeys(server.tools,
+                                         f"{server.name}: the tool manifest could not be checked ({exc})")
             self._checked[server.name] = (time.monotonic(), problems)
         problem = problems.get(tool)
         if problem is None:
@@ -246,20 +259,8 @@ class Gateway:
                                 (b"content-length", str(len(r.content)).encode())]})
         await send({"type": "http.response.body", "body": r.content})
 
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "lifespan":
-            return await self._lifespan(receive, send)
-        if scope["type"] != "http":
-            return
-        path = scope.get("path", "")
-        if path == "/health" and scope["method"] == "GET":
-            return await _send_json(send, 200, {"status": "ok", "protocol": PROTOCOL_VERSION,
-                                                "servers": {n: s.url or "in-process" for n, s in mcp_servers.SERVERS.items()}})
-        if path != "/mcp":
-            return await _send_json(send, 404, _rpc_error(-32601, "Not found. The only endpoint is POST /mcp."))
-        if scope["method"] != "POST":  # stateless: no GET stream, no DELETE session
-            return await _send_json(send, 405, _rpc_error(-32601, "Only POST /mcp."), [(b"allow", b"POST")])
-        headers = _headers(scope)
+    async def _decide(self, headers: dict[str, str]) -> tuple[int, dict]:
+        """Every check of one call, and its audit row. Returns (http status, response body) of a refusal, or (0, {})."""
         status, body, caller, detail = await anyio.to_thread.run_sync(_check, headers)
         server = mcp_servers.server_for(headers.get("mcp-name", ""))
         if not status and server is not None:
@@ -279,10 +280,24 @@ class Gateway:
         logfire.info("gateway {tool} -> {verdict}", tool=detail.get("tool", "?"),
                      verdict=detail.get("verdict", "unauthenticated"), rule=detail.get("rule"),
                      user=caller.user if caller else None, tenant=caller.tenant if caller else None)
+        return status, body
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            await self._lifespan(receive, send)
+        elif scope["type"] == "http":
+            await self._answer(scope, receive, send)
+
+    async def _answer(self, scope, receive, send):
+        if (reply := _without_a_tool(scope)) is not None:
+            return await _send_json(send, *reply)
+        headers = _headers(scope)
+        status, body = await self._decide(headers)
+        server = mcp_servers.server_for(headers.get("mcp-name", ""))
+        if not status and server is None:  # OPA only allows known tools, so this is a policy table without a server
+            status, body = 404, _rpc_error(-32601, "No tool server serves this tool.")
         if status:
             return await _send_json(send, status, body)
-        if server is None:  # OPA only allows known tools, so this is a policy table without a server
-            return await _send_json(send, 404, _rpc_error(-32601, "No tool server serves this tool."))
         if server.url:
             return await self._forward(server, scope, receive, send)
         return await self._app(server)(scope, receive, send)

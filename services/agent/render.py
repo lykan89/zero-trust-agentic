@@ -97,37 +97,19 @@ def safe_markdown(text: str, hosts: list[str]) -> tuple[str, list[dict]]:
         removed.append({"kind": CONTROL_REMOVED, "host": "", "count": dropped})
     defs = {m.group("ref").strip().lower(): m.group("url") for m in _REF_DEF.finditer(text)}
 
-    def image(m):
-        removed.append({"kind": "image", "host": _host(m.group("url"))})
-        return IMAGE_REMOVED
+    def drop(kind: str, url: str, instead: str) -> str:
+        removed.append({"kind": kind, "host": _host(url)})
+        return instead
 
-    def ref_image(m):
-        removed.append({"kind": "image", "host": _host(defs.get(m.group("ref").strip().lower(), ""))})
-        return IMAGE_REMOVED
+    def check(m: re.Match, instead: str) -> str:
+        """The link as it stands when its host is allowed, else `instead`."""
+        return m.group(0) if _allowed(m["url"], hosts) else drop("link", m["url"], instead)
 
-    def link(m):
-        if _allowed(m.group("url"), hosts):
-            return m.group(0)
-        removed.append({"kind": "link", "host": _host(m.group("url"))})
-        return f"{m.group('text')} {LINK_REMOVED}"
-
-    def ref_def(m):
-        if _allowed(m.group("url"), hosts):
-            return m.group(0)
-        removed.append({"kind": "link", "host": _host(m.group("url"))})
-        return ""
-
-    def bare(m):
-        if _allowed(m.group("url"), hosts):
-            return m.group(0)
-        removed.append({"kind": "link", "host": _host(m.group("url"))})
-        return LINK_REMOVED
-
-    out = _INLINE_IMAGE.sub(image, text)
-    out = _REF_IMAGE.sub(ref_image, out)
-    out = _AUTOLINK.sub(lambda m: bare(m), out)
-    out = _INLINE_LINK.sub(link, out)
-    out = _REF_DEF.sub(ref_def, out)
+    out = _INLINE_IMAGE.sub(lambda m: drop("image", m["url"], IMAGE_REMOVED), text)
+    out = _REF_IMAGE.sub(lambda m: drop("image", defs.get(m["ref"].strip().lower(), ""), IMAGE_REMOVED), out)
+    out = _AUTOLINK.sub(lambda m: check(m, LINK_REMOVED), out)
+    out = _INLINE_LINK.sub(lambda m: check(m, f"{m['text']} {LINK_REMOVED}"), out)
+    out = _REF_DEF.sub(lambda m: check(m, ""), out)
     # Bare URLs, outside the links kept above: protect kept links, rewrite the rest.
     kept: list[str] = []
 
@@ -136,7 +118,7 @@ def safe_markdown(text: str, hosts: list[str]) -> tuple[str, list[dict]]:
         return f"\x00{len(kept) - 1}\x00"
 
     out = _INLINE_LINK.sub(keep, out)
-    out = _BARE_URL.sub(bare, out)
+    out = _BARE_URL.sub(lambda m: check(m, LINK_REMOVED), out)
     out = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], out)
     out = out.replace("<", "&lt;")  # raw HTML shows as text
     if problems := _unsafe_tokens(out, hosts):

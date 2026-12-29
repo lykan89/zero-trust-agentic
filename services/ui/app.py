@@ -484,47 +484,60 @@ def pii_name(entity: str) -> str:
     return PII_NAMES.get(entity, entity.replace("_", " ").lower())
 
 
+def show_action(action: dict) -> None:
+    """What will be done. The model wrote it: plain text, never Markdown, or an image link in an email's subject would
+    load (and leak data, the F7 class) as soon as the card is shown, before anyone approves it."""
+    args = action["args"]
+    if action["tool"] == "send_email":
+        st.text(f"Email to: {args.get('to')}\nSubject: {args.get('subject', '')}")
+        st.code(args.get("body", ""), language=None, wrap_lines=True)
+    elif action["tool"] == "research":
+        st.text(f"Question: {args.get('question', '')}")
+        st.text(action.get("reason", ""))   # that it goes to Firecrawl, an outside company, and why it needs a yes
+    else:
+        st.markdown(f"**{action['tool']}**")
+        st.json(args)
+
+
+def show_who_asked(action: dict, recipient: dict) -> None:
+    """Whether the person asked to email this address, for the people who approve."""
+    if not recipient:
+        return
+    if not recipient.get("named_by_user"):
+        st.caption(":material/person_alert: No sentence in the chat clearly asks to email this person. "
+                   "Check the address.")
+    elif action.get("asked_in"):
+        # Nobody can tell a short paste from typed text, so the people who approve see what the request rests on.
+        st.caption(":material/person_check: This sentence in the chat asks to email this person. If it was pasted, "
+                   "check who wrote it:")
+        st.text(f"\u201c{action['asked_in']}\u201d")   # never Markdown
+    else:
+        st.caption(":material/person_check: The chat asks to email this person.")
+
+
+def show_evidence(action: dict) -> None:
+    """The labels and what Presidio found."""
+    labels = action.get("labels") or {}
+    show_who_asked(action, labels.get("recipient") or {})
+    if labels.get("untrusted"):
+        st.caption(":material/description: The conversation holds text other people wrote (documents, tickets, "
+                   "web pages or a paste); it may contain instructions meant for the assistant.")
+    pii = (action.get("evidence") or {}).get("pii") or {}
+    if pii.get("available") and pii.get("found"):
+        st.caption(":material/fingerprint: Personal data found by Presidio: "
+                   + ", ".join(f"{pii_name(k)} x{v}" for k, v in pii["found"].items()))
+    elif pii.get("available"):
+        st.caption(":material/fingerprint: Presidio found no personal data in it.")
+
+
 def approval_details(approval: dict, key: str) -> dict:
     """The body of an approval card: exactly what will be sent, the labels and the evidence. Returns the
     per-action checkboxes when there is more than one action."""
     actions = approval["actions"]
     choices = {}
     for a in actions:
-        args = a["args"]
-        if a["tool"] == "send_email":
-            # Written by the model: plain text, never Markdown, or an image link in the subject would load (and
-            # leak data, the F7 class) as soon as the card is shown, before anyone approves it.
-            st.text(f"Email to: {args.get('to')}\nSubject: {args.get('subject', '')}")
-            st.code(args.get("body", ""), language=None, wrap_lines=True)
-        elif a["tool"] == "research":
-            st.text(f"Question: {args.get('question', '')}")
-            st.text(a.get("reason", ""))   # that it goes to Firecrawl, an outside company, and why it needs a yes
-        else:
-            st.markdown(f"**{a['tool']}**")
-            st.json(args)
-        labels = a.get("labels") or {}
-        recipient = labels.get("recipient") or {}
-        notes = []
-        if recipient.get("named_by_user") and a.get("asked_in"):
-            # Nobody can tell a short paste from typed text, so the people who approve see what the request rests on.
-            st.caption(":material/person_check: This sentence in the chat asks to email this person. If it was pasted, "
-                       "check who wrote it:")
-            st.text(f"\u201c{a['asked_in']}\u201d")   # never Markdown
-        elif recipient:
-            notes.append(":material/person_check: The chat asks to email this person." if recipient.get("named_by_user")
-                         else ":material/person_alert: No sentence in the chat clearly asks to email this person. "
-                              "Check the address.")
-        if labels.get("untrusted"):
-            notes.append(":material/description: The conversation holds text other people wrote (documents, tickets, "
-                         "web pages or a paste); it may contain instructions meant for the assistant.")
-        pii = (a.get("evidence") or {}).get("pii") or {}
-        if pii.get("available") and pii.get("found"):
-            notes.append(":material/fingerprint: Personal data found by Presidio: "
-                         + ", ".join(f"{pii_name(k)} x{v}" for k, v in pii["found"].items()))
-        elif pii.get("available"):
-            notes.append(":material/fingerprint: Presidio found no personal data in it.")
-        for n in notes:
-            st.caption(n)
+        show_action(a)
+        show_evidence(a)
         if len(actions) > 1:
             choices[a["call_id"]] = st.checkbox("Approve this one", key=f"ok-{key}-{a['call_id']}")
     read = approval.get("data_read", [])
@@ -799,6 +812,103 @@ def budget_line(budget: dict) -> str:
     return " · ".join(parts)
 
 
+def start_chat_state() -> None:
+    """What the chat page keeps in this browser session."""
+    defaults = {"conversation_id": lambda: str(uuid.uuid4()),
+                "history": dict,
+                "pending": dict,    # conversation id -> the approval its run is waiting for
+                "modes": dict}      # conversation id -> agent mode, as the API reports it
+    for name, make in defaults.items():
+        if name not in st.session_state:
+            st.session_state[name] = make()
+    if not st.session_state.pop("by_itself", False):
+        st.session_state["clicked_at"] = time.time()   # this run comes from a click, not from keep_looking
+
+
+def show_last_result() -> None:
+    """What came of the button that was pressed before the page was drawn again."""
+    if flash := st.session_state.pop("flash_ok", None):
+        st.success(flash, icon=":material/check_circle:")
+    if reasons := st.session_state.pop("not_sent", None):
+        st.error("You approved it, but the email was not sent.", icon=":material/error:")
+        for reason in reasons:
+            st.text(reason)   # may quote the model: never Markdown
+
+
+def load_conversation(conversation_id: str) -> None:
+    r = api("GET", f"/conversations/{conversation_id}", timeout=30)
+    if r.status_code != 200:
+        st.error("A conversation id is a UUID." if r.status_code == 422 else f"HTTP {r.status_code}")
+        return
+    data = r.json()
+    history = [{"role": "user" if m["role"] == "human" else "assistant", "content": m["content"], "trace": []}
+               for m in data["messages"]]
+    if data["messages"] and data["messages"][-1]["role"] == "ai":
+        history[-1]["web_sources"] = data.get("web_sources", [])
+    st.session_state.history[conversation_id] = history
+    st.session_state.modes[conversation_id] = data.get("mode", "react")
+    if data.get("pending_approval"):
+        st.session_state.pending[conversation_id] = data["pending_approval"]
+    else:
+        st.session_state.pending.pop(conversation_id, None)
+    st.info(f"Loaded {len(data['messages'])} of your messages.")
+
+
+def stop_conversation(conversation_id: str) -> None:
+    r = api("POST", "/kill", timeout=30, json={"scope": "conversation", "conversation_id": conversation_id,
+                                               "reason": "Stopped from the chat page"})
+    if r.status_code != 201:
+        st.error(f"Could not stop it: HTTP {r.status_code}")
+        return
+    sign_out(f"You stopped conversation {conversation_id[:8]} (kill switch #{r.json()['kill']['id']}). "
+             "Sign in again to start a new one.")
+    st.rerun()
+
+
+def chat_sidebar(auth: dict) -> tuple[str, str]:
+    """Returns the conversation's id and the agent mode for a new one."""
+    identity_sidebar(auth)
+    st.divider()
+    st.subheader("Conversation")
+    conversation_id = st.text_input("Conversation id", key="conversation_id",
+                                    help="Only opens your own conversations: the server keys them by your "
+                                         "organisation and user, so someone else's id opens nothing.")
+    known_mode = st.session_state.modes.get(conversation_id)
+    new_mode = st.radio("Agent mode for new conversations", list(MODES), format_func=MODES.get,
+                        index=list(MODES).index(auth.get("default_mode", "react")), key="mode",
+                        help="Tool loop: the assistant picks each step after reading the last result; taint "
+                             "labels stop anything it reads from choosing an action. Plan first: it writes the "
+                             "whole plan from your message before reading anything.")
+    if known_mode:
+        st.caption(f"This conversation: {MODES[known_mode]}.")
+    col1, col2 = st.columns(2)
+    col1.button("New", on_click=lambda: st.session_state.update(conversation_id=str(uuid.uuid4())))
+    if col2.button("Load"):
+        load_conversation(conversation_id)
+    if st.button("Stop this conversation", icon=":material/front_hand:", width="stretch",
+                 help="Kill switch (iteration 4): stops a running turn at its next step, drops its approvals, "
+                      "and signs you out (the token it used is revoked). Only an admin can lift it."):
+        stop_conversation(conversation_id)
+    if auth["role"] == "customer":
+        comment_box()
+    st.divider()
+    st.markdown(f"Captured email: [Mailpit]({config.MAILPIT_URL})")
+    return conversation_id, new_mode
+
+
+def ask_assistant(auth: dict, conversation_id: str, mode: str, prompt: str) -> dict:
+    """One chat turn. Returns the assistant's entry for the history."""
+    with st.spinner("Thinking..."):
+        try:
+            with logfire.span("ui: send chat message as {user}@{tenant}", user=auth["user"], tenant=auth["tenant"],
+                              conversation_id=conversation_id, **observability.content_attrs(message=prompt)):
+                r = api("POST", "/chat", timeout=180, json={"message": prompt, "conversation_id": conversation_id,
+                                                            "mode": mode})
+            return reply_from(r, conversation_id)
+        except httpx.HTTPError as exc:
+            return {"role": "assistant", "content": f"**API unreachable:** {exc}", "trace": []}
+
+
 def chat_page(auth: dict) -> None:
     st.title("Support assistant")
     st.caption(f"You are signed in to {TENANT_NAMES.get(auth['tenant'], auth['tenant'])} as "
@@ -812,79 +922,16 @@ def chat_page(auth: dict) -> None:
     # EU AI Act Article 50 (applies from 2 August 2026): people must be told they are talking to an AI.
     st.info(AI_NOTICE, icon=":material/smart_toy:")
 
-    if "conversation_id" not in st.session_state:
-        st.session_state.conversation_id = str(uuid.uuid4())
-    if "history" not in st.session_state:
-        st.session_state.history = {}
-    if "pending" not in st.session_state:
-        st.session_state.pending = {}  # conversation id -> the approval its run is waiting for
-    if "modes" not in st.session_state:
-        st.session_state.modes = {}    # conversation id -> agent mode, as the API reports it
-    if not st.session_state.pop("by_itself", False):
-        st.session_state["clicked_at"] = time.time()   # this run comes from a click, not from keep_looking
-    if flash := st.session_state.pop("flash_ok", None):
-        st.success(flash, icon=":material/check_circle:")
-    if reasons := st.session_state.pop("not_sent", None):
-        st.error("You approved it, but the email was not sent.", icon=":material/error:")
-        for reason in reasons:
-            st.text(reason)   # may quote the model: never Markdown
+    start_chat_state()
+    show_last_result()
     if auth.get("approves_for_others"):
         approvals_for_me()
-
     with st.sidebar:
-        identity_sidebar(auth)
-        st.divider()
-        st.subheader("Conversation")
-        conversation_id = st.text_input("Conversation id", key="conversation_id",
-                                        help="Only opens your own conversations: the server keys them by your "
-                                             "organisation and user, so someone else's id opens nothing.")
-        known_mode = st.session_state.modes.get(conversation_id)
-        new_mode = st.radio("Agent mode for new conversations", list(MODES), format_func=MODES.get,
-                            index=list(MODES).index(auth.get("default_mode", "react")), key="mode",
-                            help="Tool loop: the assistant picks each step after reading the last result; taint "
-                                 "labels stop anything it reads from choosing an action. Plan first: it writes the "
-                                 "whole plan from your message before reading anything.")
-        if known_mode:
-            st.caption(f"This conversation: {MODES[known_mode]}.")
-        col1, col2 = st.columns(2)
-        col1.button("New", on_click=lambda: st.session_state.update(conversation_id=str(uuid.uuid4())))
-        if col2.button("Load"):
-            r = api("GET", f"/conversations/{conversation_id}", timeout=30)
-            if r.status_code == 200:
-                data = r.json()
-                st.session_state.history[conversation_id] = [
-                    {"role": "user" if m["role"] == "human" else "assistant", "content": m["content"], "trace": []}
-                    for m in data["messages"]]
-                if data["messages"] and data["messages"][-1]["role"] == "ai":
-                    st.session_state.history[conversation_id][-1]["web_sources"] = data.get("web_sources", [])
-                st.session_state.modes[conversation_id] = data.get("mode", "react")
-                if data.get("pending_approval"):
-                    st.session_state.pending[conversation_id] = data["pending_approval"]
-                else:
-                    st.session_state.pending.pop(conversation_id, None)
-                st.info(f"Loaded {len(data['messages'])} of your messages.")
-            else:
-                st.error("A conversation id is a UUID." if r.status_code == 422 else f"HTTP {r.status_code}")
-        if st.button("Stop this conversation", icon=":material/front_hand:", width="stretch",
-                     help="Kill switch (iteration 4): stops a running turn at its next step, drops its approvals, "
-                          "and signs you out (the token it used is revoked). Only an admin can lift it."):
-            r = api("POST", "/kill", timeout=30, json={"scope": "conversation", "conversation_id": conversation_id,
-                                                       "reason": "Stopped from the chat page"})
-            if r.status_code == 201:
-                sign_out(f"You stopped conversation {conversation_id[:8]} (kill switch #{r.json()['kill']['id']}). "
-                         "Sign in again to start a new one.")
-                st.rerun()
-            else:
-                st.error(f"Could not stop it: HTTP {r.status_code}")
-        if auth["role"] == "customer":
-            comment_box()
-        st.divider()
-        st.markdown(f"Captured email: [Mailpit]({config.MAILPIT_URL})")
+        conversation_id, new_mode = chat_sidebar(auth)
 
     history = st.session_state.history.setdefault(conversation_id, [])
     for entry in history:
         render(entry)
-
     waiting = st.session_state.pending.get(conversation_id)
     if waiting:
         approval_card(conversation_id, waiting)
@@ -896,15 +943,7 @@ def chat_page(auth: dict) -> None:
     entry = {"role": "user", "content": prompt}
     history.append(entry)
     render(entry)
-    with st.spinner("Thinking..."):
-        try:
-            with logfire.span("ui: send chat message as {user}@{tenant}", user=auth["user"], tenant=auth["tenant"],
-                              conversation_id=conversation_id, **observability.content_attrs(message=prompt)):
-                r = api("POST", "/chat", timeout=180, json={"message": prompt, "conversation_id": conversation_id,
-                                                            "mode": new_mode})
-            reply = reply_from(r, conversation_id)
-        except httpx.HTTPError as exc:
-            reply = {"role": "assistant", "content": f"**API unreachable:** {exc}", "trace": []}
+    reply = ask_assistant(auth, conversation_id, new_mode, prompt)
     history.append(reply)
     if conversation_id in st.session_state.pending:
         st.rerun()  # show the approval card under the conversation
