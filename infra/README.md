@@ -212,6 +212,9 @@ Every later session is just `infra/scripts/up.sh` ... work ... `infra/scripts/do
 signed image; to pin another: `APP_IMAGE_DIGEST=sha256:... infra/scripts/up.sh`.
 To change a running session, run `up.sh` again with the switch, e.g. `infra/scripts/up.sh -var=enable_web_research=true`.
 The plan it prints is long; share only the lines from `Plan:` down.
+To see that all of it works, walk through it: `python infra/scripts/checkout.py`, described in
+[docs/aws-checkout.md](../docs/aws-checkout.md).
+
 If a start fails or a pod is not ready, run `infra/scripts/diag.sh`. It saves pod states, events and logs in
 `.local/diag` (git-ignored, secrets replaced by `***`); start with `pods.txt` and `events.txt`. Run it before `down.sh`
 too if you want to keep the logs.

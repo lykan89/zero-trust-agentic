@@ -107,6 +107,7 @@ The full lists: [THREAT_MODEL.md](THREAT_MODEL.md) and [CHECKLIST.md](CHECKLIST.
 | [Setup](docs/setup.md), [layout](docs/layout.md) | Settings, ports, tests, the check before each commit; what each file is for |
 | [Decisions](docs/adr/README.md) | Why it is built this way |
 | [Issues](docs/issue-log.md), [break-it log](docs/break-it-log.md) | Everything that went wrong, its fix and the proof |
+| [Checkout of the AWS session](docs/aws-checkout.md) | One walk through every service and every guard in the cloud, mostly by a script |
 | [Kill switch](docs/kill-switch.md), [alarms](docs/alerts.md), [logging](docs/logging-standard.md) | When something goes wrong, and what may be written down |
 | [Burp Suite test](docs/burp-suite-test.md), [code scanning](docs/code-scanning.md), [red team](redteam/README.md) | How it is tested |
 | [Knowledge base access](docs/knowledge-base-access.md), [search tuning](docs/kb-similarity-tuning.md) | Who reads which section, and how the search was measured |
