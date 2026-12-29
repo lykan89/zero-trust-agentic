@@ -104,6 +104,7 @@ def test_a_program_that_broke_off_does_not_put_its_output_into_the_error():
     assert "made-up" not in str(failed.value)
 
 
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc, which only Linux has; the sandbox runs on Linux")
 def test_the_program_finds_the_keys_of_the_process_above_it():
     """The same start as in services/sandbox_lambda/handler.py: a clean environment, a parent that has the keys."""
     parent = ("import subprocess, sys; print(subprocess.run([sys.executable, '-I', '-'], input=sys.stdin.read(), "
