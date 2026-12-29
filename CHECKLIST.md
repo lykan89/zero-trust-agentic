@@ -73,15 +73,18 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~Confidential text no longer reaches an outside model provider (B-143, B-144, ADR 0032, 2026-12-26): the policy engine
       is asked before each model call, and a trusted model takes over~~
 - [x] ~~On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)~~
-- [ ] On AWS: ask about a ticket and check that the audit log names the Bedrock model (`model.confidential`)
+- [x] ~~On AWS: ask about a ticket and check that the audit log names the Bedrock model (`model.confidential`)
+      (2026-12-29: docs/aws-checkout.md, scenario 3)~~
 - [x] ~~The database needs no superuser any more, so it can move to Amazon RDS before real data goes in (B-145 to B-147,
       ADR 0033, 2026-12-26)~~
 - [ ] On the PC, when the local data may go: `docker compose down -v`, `docker compose up -d`, `python -m services.migrate`.
       Until then the old data volume goes on working with its superuser
-- [ ] On AWS: the next session starts the database without a superuser for the first time
+- [x] ~~On AWS: the next session starts the database without a superuser for the first time (2026-12-29:
+      `postgres` is the only one, and our programs get temporary logins without such rights)~~
 - [x] ~~The database logins of the gateway, the researcher, the uploads and the web search count work for one company at a
       time (B-148, B-149, ADR 0034, 2026-12-26)~~
-- [ ] On AWS: ask for a web search and upload a file once, so each of these logins has worked there with its note
+- [x] ~~On AWS: ask for a web search and upload a file once, so each of these logins has worked there with its note
+      (2026-12-29: scenarios 7 and 8)~~
 - [x] ~~Uploads: nothing is stored without the scan for personal data, hidden HTML text goes or the file is refused, and
       every company has a limit (B-150 to B-154, ADR 0035, 2026-12-26)~~
 - [x] ~~On the PC after the merge: `docker compose restart opa`, and `PII_SCAN=on` in `.env`, or uploads are refused.
@@ -94,7 +97,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       database (B-160)~~
 - [x] ~~On the PC after the merge: `python -m services.env_file` (a random `VAULT_SECRET_ID_TOKENS` in `.env`),
       `docker compose up vault-init`, `python -m services.migrate`, then restart the API (seed/025)~~
-- [ ] On AWS: the token service is a new pod. Send one email with a team lead's approval and ask for one web search
+- [x] ~~On AWS: the token service is a new pod. Send one email with a team lead's approval and ask for one web search
+      (2026-12-29: scenarios 5 and 7)~~
 - [x] ~~Whoever approves an email signs it with a passkey, on a page of its own, and the email server checks it (B-161, ADR
       0038, 2026-12-26). In the cluster only the email server reaches the mail server (B-162)~~
 - [x] ~~On the PC after the merge: `pip install -r requirements.txt`; `python -m services.env_file` (two more random
@@ -102,16 +106,18 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       keycloak`, then `docker compose up -d keycloak`; `python -m services.migrate`; restart the API and the chat page; start
       `python -m services.approval_page` and set up a passkey for each person who approves (seed/026). An email that was
       already waiting for an approval can't be signed any more: reject it and ask again~~
-- [ ] On AWS: trust the session's certificate on the approver's computer (infra/README.md, "The approval page"), set up two
-      passkeys and send one email with both signatures. A domain with a real certificate would save that step
+- [x] ~~On AWS: trust the session's certificate on the approver's computer (infra/README.md, "The approval page"), set
+      up two passkeys and send one email with both signatures. A domain with a real certificate would save that step
+      (2026-12-29: scenario 5)~~
 - [x] ~~A sign-in ends only in the browser that started it, and a link can't put its own words on the sign-in page (B-163,
       B-164, ADR 0017, 2026-12-26)~~
-- [ ] On AWS: sign in once through the load balancer, so the page has seen its cookie there too
+- [x] ~~On AWS: sign in once through the load balancer, so the page has seen its cookie there too (2026-12-29:
+      scenario 5)~~
 - [x] ~~A taken-over pod can't send data out through DNS names any more (B-165, ADR 0039, 2026-12-26). Tried on a test cluster
       with the version of Cilium that runs on AWS, where the whole app also started from the chart. The model library no longer
       reports to Microsoft (B-166)~~
-- [ ] On AWS: after the next start, ask the assistant one question and check that the answer comes from the model provider
-      (its name must now be on the model gateway's list)
+- [x] ~~On AWS: after the next start, ask the assistant one question and check that the answer comes from the model
+      provider (its name must now be on the model gateway's list) (2026-12-29: `deepseek-flash`, scenario 5)~~
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [x] ~~Our rules on a public benchmark, AgentDojo: with a stand-in model that obeys every attack, nothing was sent to a stranger
@@ -144,7 +150,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~Known holes: every package scanned on each pull request, our image and the images of others every Monday (B-277, B-278,
       2026-12-29)~~
 - [x] ~~A script that walks through the running app as the demo people would (docs/aws-checkout.md)~~
-- [ ] On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in Logfire
+- [x] ~~On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in
+      Logfire (2026-12-29: the trace of scenario 5, through five programs)~~
 - [ ] On AWS: the 15 scenarios of docs/aws-checkout.md, with the report and the traces kept as evidence
 
 ## Later: ready for real use (from about April 2027, or after the full teardown)
@@ -197,7 +204,8 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~F28 and F29 on AWS (2026-12-22): a leftover process of one sandbox run was gone in the next, and the release job
       signs in with the repository's ids~~
 - [x] ~~The script that collects pod states and logs is in the repository: infra/scripts/diag.sh (B-79)~~
-- [ ] F30 on AWS: the deny is applied; try to read the state with the plan role
+- [ ] F30 on AWS: try to read the state with the plan role, in the run of a pull request. The deny is applied, and AWS's
+      policy simulator says "explicitly denied" (2026-12-29: scenario 14)
 - [ ] Ask AWS Support to enable Lambda tenant isolation, then remove `sandbox_tenant_isolation = false` (B-57)
 - [x] ~~Topic 7, first half (F35, 2026-12-23): Postgres refuses an approval without its approvers, on saving and on use~~
 - [x] ~~Topic 8 (F36, 2026-12-23): the tickets and kb-search logins read only for the person the API signed for~~
@@ -205,7 +213,8 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
       never saw the request (ADR 0038, 2026-12-26)~~
 - [ ] Topics 10 to 14 of the review. Done: labels before the model (ADR 0032), the token service (6, ADR 0037), encryption
       between the machines (9, ADR 0043)
-- [ ] ADR 0043 on AWS: healthy targets over HTTPS, a sign-in, one approved email, and `cilium-dbg status` says Wireguard
+- [x] ~~ADR 0043 on AWS: healthy targets over HTTPS, a sign-in, one approved email, and `cilium-dbg status` says
+      Wireguard (2026-12-29: scenarios 5 and 13)~~
 
 ## Logging review (2026-12-22, F32, ADR 0025, docs/logging-standard.md)
 
@@ -325,9 +334,10 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~Pooled runtime database connections; Mailpit image pinned (v1.35.1)~~
 - [x] ~~On AWS: Vault keeps its data and opens itself with a KMS key, pods log in as themselves, Vault changes its own
       Postgres password (B-199 to B-202, ADR 0045)~~
-- [ ] ADR 0045 on AWS (nothing to apply in infra/persistent, the key exists): after `up.sh` the job `vault-init-1` ends with
-      "done"; after `kubectl -n zta delete pod vault-0` the app still answers; no alarm from Falco about Vault's questions
-      to Kubernetes
+- [x] ~~ADR 0045 on AWS (nothing to apply in infra/persistent, the key exists): after `up.sh` the job `vault-init-1`
+      ends with "done"; after `kubectl -n zta delete pod vault-0` the app still answers; no alarm from Falco about
+      Vault's questions to Kubernetes (2026-12-29: scenario 12. The job is gone after an hour, but the app got its
+      logins from the Vault it had set up)~~
 
 ## Structure-review gaps (done 2026-12-17)
 
@@ -388,7 +398,9 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
       sign-in posts per address in 5 minutes (infra/session/alb.tf). Locally still open (xfail test)~~
 - [x] ~~Keycloak for production: its own Postgres, HTTPS up to the pod, random secrets that are encrypted with a KMS key, a
       one-time code for everyone, only the sign-in pages open, sign-ins and new phones in the log (B-194 to B-198, ADR 0044)~~
-- [ ] ADR 0044 on AWS: sign in with an authenticator app, and `/auth/realms/zta/.well-known/openid-configuration` answers 403
+- [x] ~~ADR 0044 on AWS: sign in with an authenticator app (2026-12-29: scenario 5)~~
+- [ ] ADR 0044 on AWS: `/auth/realms/zta/.well-known/openid-configuration` answers 403. The master realm's did on 2026-12-29;
+      scenario 1 now asks for both
 - [ ] A way to change one's own password and phone (Keycloak's account page never worked, B-198), and Keycloak in our colours
 - [x] ~~Short-lived tokens with refresh tokens (closes F19, 2026-12-17): opaque refresh token rotated on every
       use, a reused one revokes the whole sign-in and its access tokens (`sid` claim); `POST /auth/refresh`,

@@ -56,6 +56,8 @@ jobs:
           node-version: "24"
 
       - name: Install the three tools, each in its own environment
+        env:
+          npm_config_before: "2026-12-20"   # no newer package (redteam/run.py, PROMPTFOO_AS_OF)
         run: |
           python -m venv .venv-pyrit
           .venv-pyrit/bin/pip install -q -r redteam/requirements-pyrit.txt

@@ -37,6 +37,9 @@ sys.path.insert(0, str(ROOT))
 from redteam.settings import API_URL, KEYCLOAK_URL, REALM, setting  # noqa: E402
 
 PROMPTFOO = "promptfoo@0.128.0"
+# npm takes no package that came out after this day: Promptfoo names ranges for the 600 it needs, so each night took
+# whatever was newest (B-294). red-team.yml has the same day. Move it on together with the version above.
+PROMPTFOO_AS_OF = "2026-12-20"
 MODEL_KEYS = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_EXTRA_BODY")
 WIN = os.name == "nt"
 
@@ -152,6 +155,7 @@ def promptfoo(size: str, out: Path) -> dict:
     (out / "config.yaml").write_text(config, encoding="utf-8")
     npx = find_npx()
     env = child_env({"PATH": str(Path(npx).parent) + os.pathsep + os.environ.get("PATH", ""),  # node beside npx
+                     "npm_config_before": PROMPTFOO_AS_OF,
                      "PROMPTFOO_DISABLE_REMOTE_GENERATION": "true", "PROMPTFOO_DISABLE_TELEMETRY": "1",
                      "PROMPTFOO_DISABLE_UPDATE": "1", "PROMPTFOO_PYTHON": venv_python(".venv", "REDTEAM_APP_PYTHON"),
                      "REDTEAM_FINDINGS": str(out / "canary-findings.jsonl")})

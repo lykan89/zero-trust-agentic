@@ -15,13 +15,14 @@ from webauthn.helpers import bytes_to_base64url
 
 PRESENT, VERIFIED, NEW_KEY = 0x01, 0x04, 0x40    # flags in the authenticator data: touched, PIN or finger, key included
 PAGE = "http://localhost:8517"
+MADE_BY_A_TEST = b"made by a test: "           # how every id begins, so that a later run can tell them from real ones
 
 
 class SoftwarePasskey:
     """kind: ES256 (phones, security keys) or RS256 (Windows Hello)."""
 
     def __init__(self, kind: str = "ES256"):
-        self.kind, self.id = kind, secrets.token_bytes(32)
+        self.kind, self.id = kind, MADE_BY_A_TEST + secrets.token_bytes(16)
         self.key: Any = (ec.generate_private_key(ec.SECP256R1()) if kind == "ES256"
                          else rsa.generate_private_key(public_exponent=65537, key_size=2048))
 
