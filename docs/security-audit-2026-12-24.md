@@ -17,8 +17,8 @@ than the audit does, and two that it left unrated (13 and 18) as high.
 | 2 | Tool tokens are made for old sign-ins and old roles | True. The database stops an email from a disabled account, not from a demoted one | High | High | Ran | Fixed (B-126) |
 | 3 | Data can leave the cluster through DNS names | True. Needs a taken-over pod. Two rules have to change: `allow-dns` opens port 53 for every pod, and by Cilium's documentation such a rule cancels the name filter of the other one | High | Medium | Read, then ran on a test cluster (2026-12-26) | Fixed (B-165, ADR 0039) |
 | 4 | The review bot runs the pull request's own code with the model key | True, but only for people who may push to the repository. Running it from `main` is not enough, because the same pull request can change the workflow; a repository of its own is | High | Low | Read, then ran (2026-12-26) | Fixed (B-208, ADR 0047) |
-| 5 | A sandbox program can read the AWS keys of its Lambda function | True, seen in AWS's own Python image with made-up keys. The keys open no customer data: the role can write its own log and manage network interfaces. A copied key may escape the deny rule, which AWS applies to calls from inside the function | Critical | High | Ran, not on AWS | Open, needs a test on AWS |
-| 6 | "The sandbox holds no secrets" is not true on Lambda | The same issue as 5 | Critical | See 5 | Ran, not on AWS | See 5 |
+| 5 | A sandbox program can read the AWS keys of its Lambda function | True, seen in AWS's own Python image with made-up keys. The keys open no customer data: the role can write its own log and manage network interfaces. A copied key may escape the deny rule, which AWS applies to calls from inside the function | Critical | High | Ran, on AWS 2026-12-29 | The deny rule holds for copied keys too. Only writing the log was open: closed (B-303, ADR 0050), on AWS once infra/persistent is applied |
+| 6 | "The sandbox holds no secrets" is not true on Lambda | The same issue as 5 | Critical | See 5 | Ran, on AWS 2026-12-29 | See 5 |
 | 7 | The gateway's and the researcher's database logins may name any company | True, known since ADR 0029. The upload login and the web logins may too, which the audit missed | High | Medium | Ran | Fixed (B-148, ADR 0034) |
 | 8 | A small DOCX unpacks to gigabytes before its size is checked | True: 1 MB used 2 GB of memory | High | High | Ran | Fixed (B-129) |
 | 9 | The Lambda sandbox collects all output before cutting it | True, but it ends only that person's own call; the next one worked | High | Low | Ran, not on AWS | Fixed (B-183), on AWS once infra/persistent is applied |
@@ -62,6 +62,6 @@ Found by our own review of the same day.
 
 1. The sign-in (B-122 to B-124).
 2. The quick fixes: 1, 2, 8, 13, 14, 18 (B-125 to B-130).
-3. The sandbox's keys: 5 and 6, after a test on AWS.
+3. The sandbox's keys: 5 and 6 (tried on AWS 2026-12-29, B-303).
 4. Before real customer data: labels before the model (done, B-143); the superuser (done, B-145); 7 and 21 (done, B-148); uploads: 16, 17, 19 (done, B-150 to B-153).
 5. After that: approvals and token signing: 10, 12, 15 (done, B-155 to B-157), 11 (done, B-159 and B-161). The browser sign-in: 24 (done, B-163). DNS: 3 (done, B-165). The researcher's pod: 20 (done, B-167). The small ones: 9, 22, 27, 28 (done, B-183 to B-186), 23 (done, B-188), 25 (done, B-190 to B-192). Next: 4.

@@ -8,7 +8,7 @@ does exactly that: a program in the sandbox prints the keys, and they are tried 
 
 The keys stay in this script's memory. They are not printed, not written to a file and not passed on a command line. Two
 calls would change something if they were allowed: the network interface is only asked about (dry run), and an empty log
-stream called "sandbox-keys-check" would stay in the function's own log for its seven days.
+stream called "sandbox-keys-check" would stay in the function's own log.
 """
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ REGION = "ap-southeast-2"
 FUNCTIONS = "zta-sandbox"
 LOG = "/aws/lambda/zta-sandbox"
 REFUSED = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation"}
-WORKED = {"DryRunOperation"}      # EC2: "the request would have succeeded, but the dry run flag is set"
+# EC2: "the request would have succeeded, but the dry run flag is set". Logs: an earlier run has made the stream.
+WORKED = {"DryRunOperation", "ResourceAlreadyExistsException"}
 
 PROGRAM = """
 import glob, json

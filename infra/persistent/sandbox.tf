@@ -4,8 +4,8 @@
 #
 #   - its own VPC with one subnet, no internet gateway, no NAT, no endpoints: there is nowhere to send anything
 #   - a security group with no outbound rule at all (not even DNS)
-#   - an execution role that may only create the function's network interface and write its log. Code inside the
-#     function gets the same keys, so everything but the log is denied to calls that come from the function
+#   - an execution role with which Lambda creates the function's network interface, and nothing else. Code inside the
+#     function gets the same keys, so every call that comes from the function is denied, writing its log too (ADR 0050)
 #   - signed: the zip is signed by AWS Signer (signer.tf) and the code signing config makes Lambda refuse any other
 #   - tenant isolation: Lambda never reuses an environment for another tenant id, and services/sandbox.py sends one
 #     id per person. AWS sets this only when a function is created: changing it later replaces the function
@@ -106,6 +106,7 @@ resource "aws_iam_role_policy_attachment" "sandbox_vpc" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+# Gets nothing new: the role may not write into it (ADR 0050). infra/scripts/sandbox_keys.py tries to.
 resource "aws_cloudwatch_log_group" "sandbox" {
   name              = "/aws/lambda/zta-sandbox"
   retention_in_days = 7
@@ -127,11 +128,11 @@ data "aws_iam_policy_document" "sandbox_code" {
     sid    = "CodeMayDoNothing"
     effect = "Deny"
 
-    not_actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources   = ["*"]
+    actions   = ["*"]
+    resources = ["*"]
 
-    # Set on every call made with the function's keys from inside it, and on the log calls Lambda makes for it; not on
-    # Lambda's own calls for the network interface (AWS: "Using source function ARN").
+    # AWS ties this to the function's keys, so it also holds when they are used from somewhere else (tried on AWS,
+    # 2026-12-29). Lambda's own calls for the network interface don't have it (AWS: "Using source function ARN").
     condition {
       test     = "ArnLike"
       variable = "lambda:SourceFunctionArn"
@@ -140,11 +141,12 @@ data "aws_iam_policy_document" "sandbox_code" {
   }
 
   statement {
-    sid    = "OnlyItsOwnLog"
+    sid    = "NoLog"
     effect = "Deny"
 
-    actions       = ["logs:*"]
-    not_resources = [aws_cloudwatch_log_group.sandbox.arn, "${aws_cloudwatch_log_group.sandbox.arn}:*"]
+    # Lambda writes a function's log with the function's own keys, so whoever copies them could write into it too.
+    actions   = ["logs:*"]
+    resources = ["*"]
   }
 }
 
