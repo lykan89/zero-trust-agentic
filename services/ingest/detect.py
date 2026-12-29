@@ -45,35 +45,27 @@ def kind_from_name(filename: str) -> str:
     raise Refused("upload_kind", "Only .pdf, .docx and .md files are accepted.")
 
 
-def sniff(data: bytes) -> str:
-    """The kind the bytes say, or Refused."""
-    if not data:
-        raise Refused("upload_empty", "The file is empty.")
-    if data.startswith(b"%PDF-"):
-        return "pdf"
-    if data.startswith(b"PK\x03\x04"):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                names = set(z.namelist())
-                if "word/document.xml" not in names or "[Content_Types].xml" not in names:
-                    raise Refused("upload_kind", "This zip file is not a Word document.")
-                if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:   # zip bomb
-                    raise Refused("upload_size", f"The document expands to more than {MAX_UNPACKED // 1024 ** 2} MB.")
-                if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
-                    # Word uses nothing else, and older Python versions unpack bzip2 and LZMA without any limit
-                    raise Refused("upload_kind", "The file is packed in a way that Word doesn't use.")
-                with z.open("[Content_Types].xml") as part:
-                    head = part.read(MAX_TYPES + 1)
-                if len(head) > MAX_TYPES:
-                    raise Refused("upload_size", "The document's list of parts is too long for a Word document.")
-                types = head.decode("utf-8", "replace")
-                if "macroEnabled" in types or any(n.lower().endswith("vbaproject.bin") for n in names):
-                    raise Refused("upload_macro", "Macro-enabled Word files are not accepted.")
-        except Refused:
-            raise
-        except Exception as exc:  # noqa: BLE001 - damaged, locked or strange: zipfile raises many kinds of errors
-            raise Refused("upload_kind", "The file is a damaged zip archive.") from exc
-        return "docx"
+def _check_word(data: bytes) -> None:
+    """Refused, unless this zip file is a Word document without macros that unpacks to a sane size."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = set(z.namelist())
+        if "word/document.xml" not in names or "[Content_Types].xml" not in names:
+            raise Refused("upload_kind", "This zip file is not a Word document.")
+        if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:   # zip bomb
+            raise Refused("upload_size", f"The document expands to more than {MAX_UNPACKED // 1024 ** 2} MB.")
+        if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
+            # Word uses nothing else, and older Python versions unpack bzip2 and LZMA without any limit
+            raise Refused("upload_kind", "The file is packed in a way that Word doesn't use.")
+        with z.open("[Content_Types].xml") as part:
+            head = part.read(MAX_TYPES + 1)
+    if len(head) > MAX_TYPES:
+        raise Refused("upload_size", "The document's list of parts is too long for a Word document.")
+    if "macroEnabled" in head.decode("utf-8", "replace") or any(n.lower().endswith("vbaproject.bin") for n in names):
+        raise Refused("upload_macro", "Macro-enabled Word files are not accepted.")
+
+
+def _check_text(data: bytes) -> None:
+    """Refused, unless this is UTF-8 text and no web page."""
     if b"\x00" in data[:8192]:
         raise Refused("upload_kind", "Binary files are not accepted.")
     try:
@@ -82,6 +74,23 @@ def sniff(data: bytes) -> str:
         raise Refused("upload_kind", "Markdown files must be UTF-8 text.") from exc
     if _PAGE.match(_start_of(text)):
         raise Refused("upload_kind", "HTML, SVG and XML files are not accepted.")
+
+
+def sniff(data: bytes) -> str:
+    """The kind the bytes say, or Refused."""
+    if not data:
+        raise Refused("upload_empty", "The file is empty.")
+    if data.startswith(b"%PDF-"):
+        return "pdf"
+    if data.startswith(b"PK\x03\x04"):
+        try:
+            _check_word(data)
+        except Refused:
+            raise
+        except Exception as exc:  # noqa: BLE001 - damaged, locked or strange: zipfile raises many kinds of errors
+            raise Refused("upload_kind", "The file is a damaged zip archive.") from exc
+        return "docx"
+    _check_text(data)
     return "markdown"
 
 

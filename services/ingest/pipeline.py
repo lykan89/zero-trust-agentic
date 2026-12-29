@@ -145,8 +145,8 @@ def ingest(ctx, filename: str, data: bytes, space: str) -> Result:
                 span.set_attribute("status", "unchanged")
                 title, tier, chunks, quarantined = existing[0]
                 return Result(doc_id, title, space, tier, "unchanged", chunks, quarantined, {})
-            result = _process(ctx, doc_id, detect.title_from(filename), space, kind, data, sha256, decision.trust_tier,
-                              decision.quarantine_threshold, new=True)
+            result = _process(ctx, Upload(doc_id, detect.title_from(filename), space, kind, data, sha256,
+                                          decision.trust_tier, decision.quarantine_threshold, new=True))
         except IngestRefused as exc:
             _rejected(ctx, space, exc.rule, len(data))
             raise
@@ -167,13 +167,27 @@ def reingest(ctx, doc_id: str) -> Result:
     if hashlib.sha256(data).hexdigest() != sha256:
         raise IngestRefused("raw_changed", "The stored file no longer matches its SHA-256.", 409)
     decision = _allowed(ctx, space, kind, len(data), _stored(partial(db.scoped_rows, ctx), ctx, str(doc_id)))
-    return _process(ctx, str(doc_id), title, space, kind, data, sha256, tier, decision.quarantine_threshold)
+    return _process(ctx, Upload(str(doc_id), title, space, kind, data, sha256, tier, decision.quarantine_threshold))
 
 
-def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, sha256: str, tier: str,
-             threshold: float, new: bool = False) -> Result:
+@dataclass(frozen=True)
+class Upload:
+    """What the pipeline knows about a file before it is read."""
+    doc_id: str
+    title: str
+    space: str
+    kind: str
+    data: bytes
+    sha256: str
+    trust_tier: str
+    threshold: float       # an instruction score from here on keeps a chunk out
+    new: bool = False      # False: read again from the stored file
+
+
+def _read(upload: Upload) -> cleaning.Cleaned:
+    """Step 4, or why the file can't be read."""
     try:
-        cleaned = reader.read(kind, data, MAX_TEXT)
+        return reader.read(upload.kind, upload.data, MAX_TEXT)
     except cleaning.TooLong as exc:
         raise IngestRefused("upload_length", f"The text is longer than {MAX_TEXT:,} characters (about 200 pages). "
                                              "Upload it in parts.", 413) from exc
@@ -183,18 +197,29 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
                             "hidden text ends. Remove it, or close it. If it is an example, put it in backticks.",
                             422) from exc
     except reader.ReadRefused as exc:
-        logfire.warn("upload not read: {rule} ({error})", rule=exc.rule, error=exc.log or exc.rule, size=len(data))
+        logfire.warn("upload not read: {rule} ({error})", rule=exc.rule, error=exc.log or exc.rule,
+                     size=len(upload.data))
         raise IngestRefused(exc.rule, str(exc), exc.status) from exc
-    findings: Counter = cleaned.findings
+
+
+def _mask(ctx, title: str, text: str, findings: Counter) -> tuple[str, str]:
+    """Step 5: the title and the text without personal data."""
     try:
-        text = screening.mask_pii(cleaned.text, ctx.tenant, findings)
+        text = screening.mask_pii(text, ctx.tenant, findings)
         title = screening.mask_pii(title, ctx.tenant, findings)[:200]
-        title = re.sub(r"<[^<>]*\Z", "", title)   # half of a "<US_BANK_NUMBER>" at the cut (B-228)
     except screening.ScanUnavailable as exc:
         logfire.error("upload refused, no scan for personal data: {error}", error=log_privacy.safe_error(exc))
         raise IngestRefused("pii_scan", "The file can't be checked for personal data just now, so it isn't stored. "
                                         "Try again later, or tell your administrator.", 503) from exc
-    chunks = chunking.split(text, ctx.tenant, doc_id)
+    return re.sub(r"<[^<>]*\Z", "", title), text   # half of a "<US_BANK_NUMBER>" at the cut (B-228)
+
+
+Scored = list[tuple[chunking.Chunk, screening.Screened]]
+
+
+def _screen(ctx, title: str, chunks: list[chunking.Chunk], threshold: float,
+            findings: Counter) -> tuple[str, Scored, Scored]:
+    """Step 7: (the title, the chunks to index, the chunks to hold for review)."""
     keep, held = [], []
     try:
         screened = screening.score(title)
@@ -210,33 +235,51 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
     except detector.DetectorRefused as exc:
         audit.record(ctx, "integrity.model_refused", {"model": config.INJECTION_MODEL_NAME}, required=False)
         raise IngestRefused("injection_model_refused", str(exc), 503) from exc
-    vectors = embeddings.embed_documents([f"{title}\n{c.text}" for c, _ in keep])
-    readers = _readers(ctx, space)
-    model = embeddings.model_id()
-    total = len(chunks)
+    return title, keep, held
+
+
+def _add_document(conn, ctx, upload: Upload, title: str) -> None:
+    """The document's own row, after a second look at the company's room for it: uploads of one company wait for each
+    other here."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"upload:{ctx.tenant}",))
+    _allowed(ctx, upload.space, upload.kind, len(upload.data),
+             _stored(lambda query, values: conn.execute(query, values).fetchall(), ctx, upload.doc_id))
+    # Deleted before: then it belongs to whoever uploads it now.
+    conn.execute("INSERT INTO kb_documents (doc_id, tenant, space, uploader, title, kind, size_bytes, sha256, "
+                 "trust_tier, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'indexed') "
+                 "ON CONFLICT (doc_id) DO UPDATE SET status = 'indexed', deleted_at = NULL, deleted_by = NULL, "
+                 "uploader = CASE kb_documents.status WHEN 'deleted' THEN EXCLUDED.uploader "
+                 "ELSE kb_documents.uploader END, title = EXCLUDED.title, trust_tier = EXCLUDED.trust_tier, "
+                 "created_at = clock_timestamp()",
+                 (upload.doc_id, ctx.tenant, upload.space, ctx.user, title, upload.kind, len(upload.data),
+                  upload.sha256, upload.trust_tier))
+
+
+def _index_chunk(conn, ctx, chunk_id: str, *, space: str, title: str, text: str, readers: list[str], doc_id: str,
+                 ordinal: int, trust_tier: str, sha256: str, vector: list[float]) -> None:
+    """One chunk as a row of the knowledge base."""
+    conn.execute("INSERT INTO kb_articles (id, tenant, space, title, body, visible_to, doc_id, chunk_ordinal, "
+                 "trust_tier, source_sha256, ingested_at, embedding, embedding_model) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s::vector, %s)",
+                 (chunk_id, ctx.tenant, space, title, text, readers, doc_id, ordinal, trust_tier, sha256,
+                  embeddings.to_pgvector(vector), embeddings.model_id()))
+
+
+def _store(ctx, upload: Upload, title: str, keep: Scored, held: Scored, findings: Counter) -> None:
+    """Step 8, in one transaction. The document's older chunks go first."""
+    vectors = embeddings.embed_documents([f"{title}\n{chunk.text}" for chunk, _ in keep])
+    readers = _readers(ctx, upload.space)
+    doc_id, total = upload.doc_id, len(keep) + len(held)
     with _writer(ctx) as conn:
-        if new:
-            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"upload:{ctx.tenant}",))
-            _allowed(ctx, space, kind, len(data),
-                     _stored(lambda query, values: conn.execute(query, values).fetchall(), ctx, doc_id))
-            # Deleted before: then it belongs to whoever uploads it now.
-            conn.execute("INSERT INTO kb_documents (doc_id, tenant, space, uploader, title, kind, size_bytes, sha256, "
-                         "trust_tier, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'indexed') "
-                         "ON CONFLICT (doc_id) DO UPDATE SET status = 'indexed', deleted_at = NULL, deleted_by = NULL, "
-                         "uploader = CASE kb_documents.status WHEN 'deleted' THEN EXCLUDED.uploader "
-                         "ELSE kb_documents.uploader END, title = EXCLUDED.title, trust_tier = EXCLUDED.trust_tier, "
-                         "created_at = clock_timestamp()",
-                         (doc_id, ctx.tenant, space, ctx.user, title, kind, len(data), sha256, tier))
+        if upload.new:
+            _add_document(conn, ctx, upload, title)
         conn.execute("DELETE FROM kb_articles WHERE tenant = %s AND doc_id = %s", (ctx.tenant, doc_id))
         conn.execute("UPDATE ingest_quarantine SET status = 'discarded', reviewed_by = 'reingest', "
                      "reviewed_at = now() WHERE doc_id = %s AND status = 'held'", (doc_id,))
-        for (chunk, _), vector in zip(keep, vectors):
-            conn.execute(
-                "INSERT INTO kb_articles (id, tenant, space, title, body, visible_to, doc_id, chunk_ordinal, "
-                "trust_tier, source_sha256, ingested_at, embedding, embedding_model) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s::vector, %s)",
-                (chunk.chunk_id, ctx.tenant, space, f"{title} (part {chunk.ordinal + 1} of {total})", chunk.text,
-                 readers, doc_id, chunk.ordinal, tier, sha256, embeddings.to_pgvector(vector), model))
+        for (chunk, _), vector in zip(keep, vectors, strict=True):
+            _index_chunk(conn, ctx, chunk.chunk_id, space=upload.space, text=chunk.text, readers=readers,
+                         title=f"{title} (part {chunk.ordinal + 1} of {total})", doc_id=doc_id, ordinal=chunk.ordinal,
+                         trust_tier=upload.trust_tier, sha256=upload.sha256, vector=vector)
         for chunk, screened in held:
             conn.execute("INSERT INTO ingest_quarantine (tenant, doc_id, chunk_id, ordinal, text, text_sha256, score, "
                          "reasons) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
@@ -247,25 +290,35 @@ def _process(ctx, doc_id: str, title: str, space: str, kind: str, data: bytes, s
                          (ctx.tenant, doc_id, rule, count))
         conn.execute("UPDATE kb_documents SET title = %s, chunks = %s, quarantined = %s WHERE doc_id = %s",
                      (title, len(keep), len(held), doc_id))
-        if new:   # last: if the disk refuses, the rows go too
+        if upload.new:   # last: if the disk refuses, the rows go too
             path = _raw_path(ctx.tenant, doc_id)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-    result = Result(doc_id, title, space, tier, "indexed", len(keep), len(held), dict(sorted(findings.items())),
-                    accepted=[{"ordinal": c.ordinal, "words": len(c.text.split()), "preview": _preview(c.text)}
-                              for c, _ in keep],
-                    held=[{"ordinal": c.ordinal, "score": s.score, "reasons": list(s.reasons),
-                           "threshold": threshold} for c, s in held])
-    audit.record(ctx, "document.ingested", {"doc_id": doc_id, "sha256": sha256, "space": space, "trust_tier": tier,
-                                            "chunks": len(keep), "quarantined": len(held),
-                                            "findings": dict(sorted(findings.items()))})
+            path.write_bytes(upload.data)
+
+
+def _process(ctx, upload: Upload) -> Result:
+    """Steps 4 to 9."""
+    cleaned = _read(upload)
+    findings: Counter = cleaned.findings
+    title, text = _mask(ctx, upload.title, cleaned.text, findings)
+    chunks = chunking.split(text, ctx.tenant, upload.doc_id)
+    title, keep, held = _screen(ctx, title, chunks, upload.threshold, findings)
+    _store(ctx, upload, title, keep, held, findings)
+    counts = dict(sorted(findings.items()))
+    audit.record(ctx, "document.ingested", {"doc_id": upload.doc_id, "sha256": upload.sha256, "space": upload.space,
+                                            "trust_tier": upload.trust_tier, "chunks": len(keep),
+                                            "quarantined": len(held), "findings": counts})
     if held:
-        audit.record(ctx, "document.quarantined", {"doc_id": doc_id, "chunks": [c.chunk_id for c, _ in held],
+        audit.record(ctx, "document.quarantined", {"doc_id": upload.doc_id, "chunks": [c.chunk_id for c, _ in held],
                                                    "scores": [s.score for _, s in held],
                                                    "reasons": sorted({r for _, s in held for r in s.reasons})})
-    logfire.info("ingest: {doc_id} -> {chunks} chunk(s), {held} quarantined", doc_id=doc_id, chunks=len(keep),
+    logfire.info("ingest: {doc_id} -> {chunks} chunk(s), {held} quarantined", doc_id=upload.doc_id, chunks=len(keep),
                  held=len(held), findings=dict(findings))
-    return result
+    return Result(upload.doc_id, title, upload.space, upload.trust_tier, "indexed", len(keep), len(held), counts,
+                  accepted=[{"ordinal": c.ordinal, "words": len(c.text.split()), "preview": _preview(c.text)}
+                            for c, _ in keep],
+                  held=[{"ordinal": c.ordinal, "score": s.score, "reasons": list(s.reasons),
+                         "threshold": upload.threshold} for c, s in held])
 
 
 def _preview(text: str, limit: int = 240) -> str:
@@ -350,17 +403,14 @@ def review(ctx, item_id: int, action: str) -> dict:
         if not decided:   # somebody else was quicker
             raise IngestRefused("not_found", "No such held chunk.", 404)
         if action == "restore":
-            doc = conn.execute("SELECT title, trust_tier, sha256, chunks + quarantined FROM kb_documents "
-                               "WHERE doc_id = %s", (item["doc_id"],)).fetchone()
-            vector = embeddings.embed_documents([f"{doc[0]}\n{item['text']}"])[0]
-            conn.execute(
-                "INSERT INTO kb_articles (id, tenant, space, title, body, visible_to, doc_id, chunk_ordinal, "
-                "trust_tier, source_sha256, ingested_at, embedding, embedding_model) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s::vector, %s)",
-                (chunking.chunk_id(ctx.tenant, item["doc_id"], item["ordinal"]), ctx.tenant, item["space"],
-                 f"{doc[0]} (part {item['ordinal'] + 1} of {doc[3]})", item["text"], _readers(ctx, item["space"]),
-                 item["doc_id"], item["ordinal"], doc[1], doc[2], embeddings.to_pgvector(vector),
-                 embeddings.model_id()))
+            title, tier, sha256, total = conn.execute(
+                "SELECT title, trust_tier, sha256, chunks + quarantined FROM kb_documents WHERE doc_id = %s",
+                (item["doc_id"],)).fetchone()
+            _index_chunk(conn, ctx, chunking.chunk_id(ctx.tenant, item["doc_id"], item["ordinal"]),
+                         space=item["space"], title=f"{title} (part {item['ordinal'] + 1} of {total})",
+                         text=item["text"], readers=_readers(ctx, item["space"]), doc_id=item["doc_id"],
+                         ordinal=item["ordinal"], trust_tier=tier, sha256=sha256,
+                         vector=embeddings.embed_documents([f"{title}\n{item['text']}"])[0])
             conn.execute("UPDATE kb_documents SET chunks = chunks + 1, quarantined = quarantined - 1 WHERE doc_id = %s",
                          (item["doc_id"],))
     audit.record(ctx, "ingest.restored" if action == "restore" else "ingest.discarded",

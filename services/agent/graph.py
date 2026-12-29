@@ -46,6 +46,8 @@ from typing import Annotated
 import logfire
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
@@ -71,7 +73,7 @@ SYSTEM_PROMPT = (
 )
 
 
-def _merge(old: dict | None, new: dict | None) -> dict:
+def merge(old: dict | None, new: dict | None) -> dict:
     return {**(old or {}), **(new or {})}
 
 
@@ -90,7 +92,7 @@ class State(MessagesState):
     run: Annotated[dict, supervisor.run_reducer]        # limits (frozen), usage (adds up), status
     taint: Annotated[dict, raise_only]                  # untrusted, sources
     pending: dict                                       # this pass: call id -> OPA verdict, rule, reason
-    evidence: Annotated[dict, _merge]                   # Presidio counts: input, output
+    evidence: Annotated[dict, merge]                   # Presidio counts: input, output
 
 
 def decide(ctx: SecurityContext, call: dict, messages) -> policy.Decision:
@@ -143,271 +145,305 @@ def cacheable(state) -> bool:
     if len(messages) != 2 or not isinstance(messages[0], HumanMessage) or not isinstance(messages[1], AIMessage):
         return False
     last = messages[1]
-    return (not last.tool_calls and not last.additional_kwargs.get("cache") and not last.additional_kwargs.get("no_cache")
-            and not (state.get("taint") or {}).get("untrusted"))
+    return (not last.tool_calls and not last.additional_kwargs.get("cache")
+            and not last.additional_kwargs.get("no_cache") and not (state.get("taint") or {}).get("untrusted"))
 
 
-def _turn(messages) -> list:
-    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
-    return messages[start:]
+# ------------------------------------------------------------------ 1. open_run
+
+def open_run(state: State, runtime: Runtime[SecurityContext]):
+    return {**supervisor.open_run(runtime.context, "react", state["messages"], SYSTEM_PROMPT), "approvals": None}
+
+
+def after_open(state: State):
+    return "close_run" if state["run"].get("status") in ("killed", "integrity") else "screen_input"
+
+
+# ------------------------------------------------------------------ 2. screen_input
+
+def screen_input(state: State):
+    """Evidence only: PII counts in the person's message. Nothing here can block or change it."""
+    asked = next((str(m.content) for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
+    return {"evidence": {"input_pii": evidence.scan(asked)}}
+
+
+# ------------------------------------------------------------------ 3. supervisor_gate (the hub)
+
+def supervisor_gate(state: State, runtime: Runtime[SecurityContext]):
+    stop = supervisor.check(runtime.context, state.get("run") or {})
+    return {"run": stop} if stop else {}
+
+
+def after_supervisor(state: State):
+    return "close_run" if supervisor.stopped(state) else "planner"
+
+
+# ------------------------------------------------------------------ 4. planner (the model call)
+
+def cached_answer(ctx: SecurityContext, messages: list[BaseMessage]) -> AIMessage | None:
+    """Semantic cache: only for a conversation's first message, before anything was called or read."""
+    if len(messages) != 1 or not isinstance(messages[0], HumanMessage) or not cache.enabled():
+        return None
+    hit = cache.lookup(ctx, str(messages[0].content), prompt_digest(ctx))
+    if hit is None:
+        return None
+    logfire.info("semantic cache hit ({similarity})", similarity=hit["similarity"], tenant=ctx.tenant, role=ctx.role)
+    audit.record(ctx, "cache.hit", {"entry": hit["entry"], "similarity": hit["similarity"]},
+                 thread_id=supervisor.thread_id())
+    return AIMessage(content=hit["answer"], additional_kwargs={
+        "cache": {"hit": True, "similarity": hit["similarity"], "entry": hit["entry"]}})
+
+
+def offered_tools(ctx: SecurityContext) -> list[BaseTool]:
+    """Only the tools OPA lists for this role; each tool checks again. One whose definition differs from the signed
+    manifest is withheld from the model (F11)."""
+    offered, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in policy.tools_for(ctx.role)
+                                                 and not tools.switched_off(t.name)])
+    if withheld:
+        audit.record(ctx, "integrity.tool_withheld", {"tools": withheld, "enforced": integrity.enforcing()},
+                     thread_id=supervisor.thread_id())
+    return offered
+
+
+def ask_model(model: Runnable, prompt: str, messages: list[BaseMessage], names: list[str], span) -> AIMessage:
+    """The model's reply. When the provider refuses it because the model called a tool that it was not offered, asks
+    once more with the real tool names in the system prompt (that note is not kept in the conversation)."""
+    try:
+        return model.invoke([SystemMessage(prompt), *messages])
+    except Exception as exc:
+        bad_tool = tool_errors.invalid_tool_call(exc)
+        if bad_tool is None:
+            raise
+    logfire.warn("model called a tool it does not have: {bad_tool}; asking again", bad_tool=bad_tool,
+                 tools_offered=names)
+    span.set_attribute("zta.invalid_tool_call", bad_tool)
+    try:
+        return model.invoke([SystemMessage(prompt + tool_errors.retry_note(bad_tool, names)), *messages])
+    except Exception as exc:
+        bad_again = tool_errors.invalid_tool_call(exc)
+        if bad_again is None:
+            raise
+    logfire.error("model called a tool it does not have again: {bad_tool}; giving up", bad_tool=bad_again,
+                  tools_offered=names)
+    return AIMessage(content=tool_errors.give_up_answer(bad_again), additional_kwargs={"no_cache": True})
+
+
+def plan_next_step(models: Models, state: State, ctx: SecurityContext) -> dict:
+    messages = state["messages"]
+    if (cached := cached_answer(ctx, messages)) is not None:
+        return {"messages": [cached]}
+    offered = offered_tools(ctx)
+    names = [t.name for t in offered]
+    # The whole conversation goes to the model, so everything it has read so far counts (ADR 0032).
+    chosen, stop = models.for_text(ctx, labels.confidential(labels.data_read(messages)))
+    if chosen is None:
+        return {"run": stop}
+    prompt = SYSTEM_PROMPT.format(
+        tenant=ctx.tenant, user=ctx.user, name=ctx.display_name, role=ctx.role,
+        tools=tool_errors.tool_list(names), contacts=contacts.known(ctx.tenant))
+    messages_in = [SystemMessage(prompt), *messages]
+    bound = chosen.model.bind_tools(offered)
+    with observability.chat_span(ctx, "planner", chosen.name) as span:
+        span.set_attribute("zta.tools_offered", names)
+        response = ask_model(bound, prompt, messages, names, span)
+        used = supervisor.usage(messages_in, response)
+        observability.record_chat(span, messages_in, response, used, chosen.name)
+    return {"messages": [response], "run": supervisor.charge_model_call(ctx, used)}
+
+
+def after_planner(state: State):
+    if supervisor.stopped(state):
+        return "close_run"
+    last = state["messages"][-1]
+    return "authorize_tools" if isinstance(last, AIMessage) and last.tool_calls else "screen_output"
+
+
+# ------------------------------------------------------------------ 5. authorize_tools
+
+def verdict_for(ctx: SecurityContext, call: dict, context: dict, over: dict[str, str],
+                withheld: dict[str, str]) -> policy.Decision:
+    """What our own checks refuse (budget, a changed tool, one that is switched off), or else OPA's verdict."""
+    if call["id"] in over:
+        return policy.Decision("deny", "budget", f"Refused by the run's budget: {over[call['id']]}.")
+    if call["name"] in withheld:
+        return policy.Decision("deny", "tool_integrity", f"Refused: {withheld[call['name']]}.")
+    if off := tools.switched_off(call["name"]):
+        return policy.Decision("deny", "switched_off", off)
+    return policy.decide(tenant=ctx.tenant, role=ctx.role, user=ctx.user, tool=call["name"], args=call["args"],
+                         context=context)
+
+
+def waits_for_approval(pending: dict[str, dict], answered: dict[str, str]) -> bool:
+    return any(p["verdict"] == "approve" and call_id not in answered for call_id, p in pending.items())
+
+
+def all_refused(pending: dict[str, dict]) -> bool:
+    return all(p["verdict"] == "deny" for p in pending.values())
+
+
+def authorize_tools(state: State, runtime: Runtime[SecurityContext]):
+    """OPA's verdict for every tool call (with the taint labels) and the tool budget. No side effects
+    but the audit rows: this node never re-runs on resume (approval_gate does)."""
+    ctx = runtime.context
+    messages = state["messages"]
+    calls = messages[-1].tool_calls
+    over = supervisor.tool_budget(state.get("run") or {}, calls)
+    _, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in {c["name"] for c in calls}])
+    pending: dict[str, dict] = {}
+    for call in calls:
+        context = labels.context_for(ctx.tenant, call, messages)
+        decision = verdict_for(ctx, call, context, over, withheld)
+        pending[call["id"]] = {"verdict": decision.verdict, "rule": decision.rule, "reason": decision.reason,
+                               "approvers": list(decision.approvers), "context": context}
+        logfire.info("policy: {tool} for {user} ({role}) -> {verdict}", tool=call["name"], user=ctx.user,
+                     role=ctx.role, tenant=ctx.tenant, verdict=decision.verdict, rule=decision.rule,
+                     untrusted=context.get("untrusted"))
+        audit.record(ctx, "tool.decision", {"call_id": call["id"], "tool": call["name"],
+                                            "verdict": decision.verdict, "rule": decision.rule,
+                                            "args": digest(repr(sorted(call["args"].items()))),
+                                            "untrusted": bool(context.get("untrusted"))},
+                     thread_id=supervisor.thread_id(), required=decision.verdict != "deny")
+    update: dict = {"pending": pending, "run": supervisor.charge_tools(calls)}
+    if waits_for_approval(pending, state.get("approvals") or {}):
+        update["run"] |= {"paused_at": time.time()}
+    elif all_refused(pending):
+        # Nothing may run: the model is told why, and the loop goes back to the hub.
+        names = {c["id"]: c["name"] for c in calls}
+        update["messages"] = [ToolMessage(f"Refused by policy ({p['rule']}): {p['reason']}", tool_call_id=call_id,
+                                          name=names[call_id], status="error") for call_id, p in pending.items()]
+    return update
+
+
+def after_authorize(state: State):
+    pending = state.get("pending") or {}
+    if waits_for_approval(pending, state.get("approvals") or {}):
+        return "approval_gate"
+    return "supervisor_gate" if all_refused(pending) else "execute_tools"
+
+
+# ------------------------------------------------------------------ 6. approval_gate
+
+def approval_gate(state: State, runtime: Runtime[SecurityContext]):
+    """interrupt() for each approval stage. Runs again from the top on resume, so nothing before the
+    interrupts may have a side effect; the audit row is written once every stage has answered."""
+    ctx = runtime.context
+    messages = state["messages"]
+    answered = state.get("approvals") or {}
+    pending = []
+    for call in messages[-1].tool_calls:
+        p = (state.get("pending") or {}).get(call["id"])
+        if p and p["verdict"] == "approve" and call["id"] not in answered:
+            decision = policy.Decision("approve", p["rule"], p["reason"], tuple(p["approvers"]))
+            pending.append(action_for_card(ctx, call, decision, p["context"], messages))
+    if not pending:
+        return {}
+    verdicts, log = approvals.ask(ctx, pending, labels.data_read(messages), state["run"]["id"])
+    paused_at = (state.get("run") or {}).get("paused_at")
+    waited = max(0.0, time.time() - paused_at) if paused_at else 0.0
+    approvals.record_answers(ctx, log)
+    return {"approvals": verdicts, "approval_log": log,
+            "run": {"used": {"paused_seconds": round(waited, 3)}, "paused_at": None}}
+
+
+# ------------------------------------------------------------------ 7. execute_tools
+
+def enforce(request: ToolCallRequest, execute):
+    """The last check, right before a tool runs: kill switch, budget, the same rules and labels, plus the
+    recorded approval."""
+    ctx: SecurityContext = request.runtime.context
+    call = request.tool_call
+    state = request.state
+
+    def refuse(text: str) -> ToolMessage:
+        return ToolMessage(text, tool_call_id=call["id"], name=call["name"], status="error")
+
+    stop = killswitch.run_stop(ctx, supervisor.thread_id())
+    if stop:
+        return refuse(f"Not done: stopped by the kill switch (#{stop['id']}).")
+    planned = (state.get("pending") or {}).get(call["id"]) or {}
+    if planned.get("rule") in ("budget", "tool_integrity", "switched_off"):
+        return refuse(planned["reason"])
+    decision = decide(ctx, call, state["messages"])
+    if why := approvals.why_not(decision, call["id"], state):
+        return refuse(why)
+    approved = tools.approved_call(call["id"]) if decision.verdict == "approve" else contextlib.nullcontext()
+    with observability.execute_tool_span(ctx, call["name"], call["id"], call["args"]) as span, approved:
+        result = execute(request)
+        status = getattr(result, "status", "success")
+        observability.record_tool_result(span, str(getattr(result, "content", "")), status)
+    audit.record(ctx, "tool.result", {"call_id": call["id"], "tool": call["name"], "status": status,
+                                      "result": digest(str(getattr(result, "content", "")))},
+                 thread_id=supervisor.thread_id())
+    return result
+
+
+# ------------------------------------------------------------------ 8. label_results
+
+def label_results(state: State, runtime: Runtime[SecurityContext]):
+    """Fences article and ticket text as untrusted data before the model sees it, and raises the taint. It also
+    charges what another agent's model used for these results: this is the first step that sees them all."""
+    messages = state["messages"]
+    last_ai = max(i for i, m in enumerate(messages) if isinstance(m, AIMessage))
+    args_of = {c["id"]: c["args"] for c in messages[last_ai].tool_calls}
+    results = messages[last_ai + 1:]
+    fenced, sources = [], []
+    update = supervisor.charge_other_agents(runtime.context, results)
+    for m in results:
+        if not (isinstance(m, ToolMessage) and m.status != "error" and m.name in labels.DATA_TOOLS):
+            continue
+        text = str(m.content)
+        if text in labels.OWN_TEXT or labels.unfence(text) != text:
+            continue
+        args = args_of.get(m.tool_call_id, {})
+        source = str(args.get("ticket_id") or args.get("query") or args.get("question") or "")[:80]
+        fenced.append(m.model_copy(update={"content": labels.spotlight(m.name, source, text)}))
+        sources += [i["id"] for i in labels.items_from_result(m.name, args, text, m.artifact)]
+    if not fenced:
+        return update
+    if not (state.get("taint") or {}).get("untrusted"):
+        audit.record(runtime.context, "taint.raised", {"sources": sorted(set(sources))[:50]},
+                     thread_id=supervisor.thread_id())
+    step = (state.get("run") or {}).get("used", {}).get("model_calls", 0)
+    return update | {"messages": fenced, "taint": {"untrusted": True, "sources": sources, "raised_at": step}}
+
+
+# ------------------------------------------------------------------ 9. screen_output
+
+def screen_output(state: State):
+    """Evidence only: PII counts in the model's answer, before it is rendered."""
+    return {"evidence": {"output_pii": evidence.scan(str(state["messages"][-1].content))}}
+
+
+# ------------------------------------------------------------------ 10. output_renderer
+
+def output_renderer(state: State, runtime: Runtime[SecurityContext]):
+    """The answer is made safe before anyone sees it (F7), and scanned for PII (evidence)."""
+    ctx = runtime.context
+    last = state["messages"][-1]
+    if searches := web_sources(state["messages"]):   # a cited number that none of the listed pages has goes
+        numbers = {page["n"] for search in searches for page in search["sources"]}
+        last = last.model_copy(update={"content": cite_only(str(last.content), numbers)})
+    answer = finish_answer(ctx, last)
+    audit.record(ctx, "output.release", {"removed": len(answer.additional_kwargs["render"]["removed"]),
+                                         "answer": digest(str(answer.content))}, thread_id=supervisor.thread_id())
+    if cacheable(state):
+        entry = cache.store(ctx, str(state["messages"][0].content), str(answer.content), prompt_digest(ctx))
+        if entry:
+            audit.record(ctx, "cache.store", {"entry": entry}, thread_id=supervisor.thread_id())
+    return {"messages": [answer]}
+
+
+# ------------------------------------------------------------------ 11. close_run
+
+def close_run(state: State, runtime: Runtime[SecurityContext]):
+    return supervisor.close_run(runtime.context, state.get("run") or {}, supervisor.final_answer(state["messages"]))
 
 
 def build_graph(model: BaseChatModel | None = None, checkpointer=None):
     models = Models(model)
 
-    # ------------------------------------------------------------------ 1. open_run
-    def open_run(state: State, runtime: Runtime[SecurityContext]):
-        return {**supervisor.open_run(runtime.context, "react", state["messages"], SYSTEM_PROMPT), "approvals": None}
-
-    def after_open(state: State):
-        return "close_run" if state["run"].get("status") in ("killed", "integrity") else "screen_input"
-
-    # ------------------------------------------------------------------ 2. screen_input
-    def screen_input(state: State, runtime: Runtime[SecurityContext]):
-        """Evidence only: PII counts in the person's message. Nothing here can block or change it."""
-        asked = next((str(m.content) for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
-        return {"evidence": {"input_pii": evidence.scan(asked)}}
-
-    # ------------------------------------------------------------------ 3. supervisor_gate (the hub)
-    def supervisor_gate(state: State, runtime: Runtime[SecurityContext]):
-        stop = supervisor.check(runtime.context, state.get("run") or {})
-        return {"run": stop} if stop else {}
-
-    def after_supervisor(state: State):
-        return "close_run" if (state.get("run") or {}).get("status") in supervisor.STOPPED else "planner"
-
-    # ------------------------------------------------------------------ 4. planner (the model call)
     def planner(state: State, runtime: Runtime[SecurityContext]):
-        ctx = runtime.context
-        # Semantic cache: only a conversation's first message, before anything was called or read.
-        if len(state["messages"]) == 1 and isinstance(state["messages"][0], HumanMessage) and cache.enabled():
-            hit = cache.lookup(ctx, str(state["messages"][0].content), prompt_digest(ctx))
-            if hit is not None:
-                logfire.info("semantic cache hit ({similarity})", similarity=hit["similarity"], tenant=ctx.tenant,
-                             role=ctx.role)
-                audit.record(ctx, "cache.hit", {"entry": hit["entry"], "similarity": hit["similarity"]},
-                             thread_id=supervisor.thread_id())
-                return {"messages": [AIMessage(content=hit["answer"], additional_kwargs={
-                    "cache": {"hit": True, "similarity": hit["similarity"], "entry": hit["entry"]}})]}
-        # The model is offered only the tools OPA lists for this role; each tool checks again.
-        # Iteration 6 (F11): a tool whose definition differs from the signed manifest is withheld from the model.
-        offered, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in policy.tools_for(ctx.role)
-                                                      and not tools.switched_off(t.name)])
-        if withheld:
-            audit.record(ctx, "integrity.tool_withheld", {"tools": withheld, "enforced": integrity.enforcing()},
-                         thread_id=supervisor.thread_id())
-        names = [t.name for t in offered]
-        # The whole conversation goes to the model, so everything it has read so far counts (ADR 0032).
-        chosen, stop = models.for_text(ctx, labels.confidential(labels.data_read(state["messages"])))
-        if chosen is None:
-            return {"run": stop}
-        bound = chosen.model.bind_tools(offered)
-        prompt = SYSTEM_PROMPT.format(
-            tenant=ctx.tenant, user=ctx.user, name=ctx.display_name, role=ctx.role,
-            tools=tool_errors.tool_list(names), contacts=contacts.known(ctx.tenant))
-        messages_in = [SystemMessage(prompt), *state["messages"]]
-        with observability.chat_span(ctx, "planner", chosen.name) as span:
-            span.set_attribute("zta.tools_offered", names)
-            try:
-                response = bound.invoke(messages_in)
-            except Exception as exc:
-                bad_tool = tool_errors.invalid_tool_call(exc)
-                if bad_tool is None:
-                    raise
-                # The provider refused the reply: the model called a tool it was not offered. Ask once more,
-                # with the real tool names in the system prompt (this note is not kept in the conversation).
-                logfire.warn("model called a tool it does not have: {bad_tool}; asking again", bad_tool=bad_tool,
-                             tools_offered=names)
-                span.set_attribute("zta.invalid_tool_call", bad_tool)
-                try:
-                    response = bound.invoke([SystemMessage(prompt + tool_errors.retry_note(bad_tool, names)),
-                                             *state["messages"]])
-                except Exception as exc2:
-                    bad_again = tool_errors.invalid_tool_call(exc2)
-                    if bad_again is None:
-                        raise
-                    logfire.error("model called a tool it does not have again: {bad_tool}; giving up",
-                                  bad_tool=bad_again, tools_offered=names)
-                    response = AIMessage(content=tool_errors.give_up_answer(bad_again),
-                                         additional_kwargs={"no_cache": True})
-            used = supervisor.usage(messages_in, response)
-            observability.record_chat(span, messages_in, response, used, chosen.name)
-        return {"messages": [response], "run": supervisor.charge_model_call(ctx, used)}
-
-    def after_planner(state: State):
-        if (state.get("run") or {}).get("status") in supervisor.STOPPED:
-            return "close_run"
-        last = state["messages"][-1]
-        return "authorize_tools" if isinstance(last, AIMessage) and last.tool_calls else "screen_output"
-
-    # ------------------------------------------------------------------ 5. authorize_tools
-    def authorize_tools(state: State, runtime: Runtime[SecurityContext]):
-        """OPA's verdict for every tool call (with the taint labels) and the tool budget. No side effects
-        but the audit rows: this node never re-runs on resume (approval_gate does)."""
-        ctx = runtime.context
-        messages = state["messages"]
-        calls = messages[-1].tool_calls
-        over = supervisor.tool_budget(state.get("run") or {}, calls)
-        pending: dict[str, dict] = {}
-        thread = supervisor.thread_id()
-        _, withheld = integrity.trusted_tools([t for t in TOOLS if t.name in {c["name"] for c in calls}])
-        for call in calls:
-            context = labels.context_for(ctx.tenant, call, messages)
-            if call["id"] in over:
-                decision = policy.Decision("deny", "budget", f"Refused by the run's budget: {over[call['id']]}.")
-            elif call["name"] in withheld:
-                decision = policy.Decision("deny", "tool_integrity", f"Refused: {withheld[call['name']]}.")
-            elif off := tools.switched_off(call["name"]):
-                decision = policy.Decision("deny", "switched_off", off)
-            else:
-                decision = policy.decide(tenant=ctx.tenant, role=ctx.role, user=ctx.user, tool=call["name"],
-                                         args=call["args"], context=context)
-            pending[call["id"]] = {"verdict": decision.verdict, "rule": decision.rule, "reason": decision.reason,
-                                   "approvers": list(decision.approvers), "context": context}
-            logfire.info("policy: {tool} for {user} ({role}) -> {verdict}", tool=call["name"], user=ctx.user,
-                         role=ctx.role, tenant=ctx.tenant, verdict=decision.verdict, rule=decision.rule,
-                         untrusted=context.get("untrusted"))
-            audit.record(ctx, "tool.decision", {"call_id": call["id"], "tool": call["name"],
-                                                "verdict": decision.verdict, "rule": decision.rule,
-                                                "args": digest(repr(sorted(call["args"].items()))),
-                                                "untrusted": bool(context.get("untrusted"))}, thread_id=thread,
-                         required=decision.verdict != "deny")
-        update: dict = {"pending": pending, "run": supervisor.charge_tools(calls)}
-        answered = state.get("approvals") or {}
-        if any(p["verdict"] == "approve" and cid not in answered for cid, p in pending.items()):
-            update["run"] |= {"paused_at": time.time()}
-        elif all(p["verdict"] == "deny" for p in pending.values()):
-            # Nothing may run: the model is told why, and the loop goes back to the hub.
-            update["messages"] = [ToolMessage(f"Refused by policy ({p['rule']}): {p['reason']}", tool_call_id=cid,
-                                              name=next(c["name"] for c in calls if c["id"] == cid), status="error")
-                                  for cid, p in pending.items()]
-        return update
-
-    def after_authorize(state: State):
-        pending = state.get("pending") or {}
-        answered = state.get("approvals") or {}
-        if any(p["verdict"] == "approve" and cid not in answered for cid, p in pending.items()):
-            return "approval_gate"
-        if all(p["verdict"] == "deny" for p in pending.values()):
-            return "supervisor_gate"
-        return "execute_tools"
-
-    # ------------------------------------------------------------------ 6. approval_gate
-    def approval_gate(state: State, runtime: Runtime[SecurityContext]):
-        """interrupt() for each approval stage. Runs again from the top on resume, so nothing before the
-        interrupts may have a side effect; the audit row is written once every stage has answered."""
-        ctx = runtime.context
-        messages = state["messages"]
-        answered = state.get("approvals") or {}
-        pending = []
-        for call in messages[-1].tool_calls:
-            p = (state.get("pending") or {}).get(call["id"])
-            if p and p["verdict"] == "approve" and call["id"] not in answered:
-                decision = policy.Decision("approve", p["rule"], p["reason"], tuple(p["approvers"]))
-                pending.append(action_for_card(ctx, call, decision, p["context"], messages))
-        if not pending:
-            return {}
-        verdicts, log = approvals.ask(ctx, pending, labels.data_read(messages), state["run"]["id"])
-        paused_at = (state.get("run") or {}).get("paused_at")
-        waited = max(0.0, time.time() - paused_at) if paused_at else 0.0
-        thread = supervisor.thread_id()
-        for entry in log:
-            audit.record(ctx, "approval.answer", {"call_id": entry["call_id"], "stage": entry["stage"],
-                                                  "by": entry["by"], "decision": entry["decision"]}, thread_id=thread,
-                         actor=entry["by"])
-        return {"approvals": verdicts, "approval_log": log,
-                "run": {"used": {"paused_seconds": round(waited, 3)}, "paused_at": None}}
-
-    # ------------------------------------------------------------------ 7. execute_tools
-    def enforce(request: ToolCallRequest, execute):
-        """The last check, right before a tool runs: kill switch, budget, the same rules and labels, plus the
-        recorded approval."""
-        ctx: SecurityContext = request.runtime.context
-        call = request.tool_call
-        state = request.state
-
-        def refuse(text: str) -> ToolMessage:
-            return ToolMessage(text, tool_call_id=call["id"], name=call["name"], status="error")
-
-        stop = killswitch.run_stop(ctx, supervisor.thread_id())
-        if stop:
-            return refuse(f"Not done: stopped by the kill switch (#{stop['id']}).")
-        planned = (state.get("pending") or {}).get(call["id"]) or {}
-        if planned.get("rule") in ("budget", "tool_integrity", "switched_off"):
-            return refuse(planned["reason"])
-        decision = decide(ctx, call, state["messages"])
-        if decision.verdict == "deny":
-            return refuse(f"Refused by policy ({decision.rule}): {decision.reason}")
-        if decision.verdict == "approve":
-            why = approvals.refusal((state.get("approvals") or {}).get(call["id"]))
-            if why:
-                return refuse(why)
-        approved = tools.approved_call(call["id"]) if decision.verdict == "approve" else contextlib.nullcontext()
-        with observability.execute_tool_span(ctx, call["name"], call["id"], call["args"]) as span, approved:
-            result = execute(request)
-            status = getattr(result, "status", "success")
-            observability.record_tool_result(span, str(getattr(result, "content", "")), status)
-        audit.record(ctx, "tool.result", {"call_id": call["id"], "tool": call["name"], "status": status,
-                                          "result": digest(str(getattr(result, "content", "")))},
-                     thread_id=supervisor.thread_id())
-        return result
-
-    # ------------------------------------------------------------------ 8. label_results
-    def label_results(state: State, runtime: Runtime[SecurityContext]):
-        """Fences article and ticket text as untrusted data before the model sees it, and raises the taint. It also
-        charges what another agent's model used for these results: this is the first step that sees them all."""
-        messages = state["messages"]
-        last_ai = max(i for i, m in enumerate(messages) if isinstance(m, AIMessage))
-        calls = {c["id"]: c for c in messages[last_ai].tool_calls}
-        fenced, sources = [], []
-        update = supervisor.charge_other_agents(runtime.context, messages[last_ai + 1:])
-        for m in messages[last_ai + 1:]:
-            if not (isinstance(m, ToolMessage) and m.status != "error" and m.name in labels.DATA_TOOLS):
-                continue
-            text = str(m.content)
-            if text in labels.OWN_TEXT or labels.unfence(text) != text:
-                continue
-            call = calls.get(m.tool_call_id, {"args": {}})
-            source = str(call["args"].get("ticket_id") or call["args"].get("query") or call["args"].get("question")
-                         or "")[:80]
-            fenced.append(m.model_copy(update={"content": labels.spotlight(m.name, source, text)}))
-            sources += [i["id"] for i in labels.items_from_result(m.name, call["args"], text, m.artifact)]
-        if not fenced:
-            return update
-        before = state.get("taint") or {}
-        if not before.get("untrusted"):
-            audit.record(runtime.context, "taint.raised", {"sources": sorted(set(sources))[:50]},
-                         thread_id=supervisor.thread_id())
-        step = (state.get("run") or {}).get("used", {}).get("model_calls", 0)
-        return update | {"messages": fenced, "taint": {"untrusted": True, "sources": sources, "raised_at": step}}
-
-    # ------------------------------------------------------------------ 9. screen_output
-    def screen_output(state: State, runtime: Runtime[SecurityContext]):
-        """Evidence only: PII counts in the model's answer, before it is rendered."""
-        return {"evidence": {"output_pii": evidence.scan(str(state["messages"][-1].content))}}
-
-    # ------------------------------------------------------------------ 10. output_renderer
-    def output_renderer(state: State, runtime: Runtime[SecurityContext]):
-        """The answer is made safe before anyone sees it (F7), and scanned for PII (evidence)."""
-        ctx = runtime.context
-        last = state["messages"][-1]
-        if searches := web_sources(state["messages"]):   # a cited number that none of the listed pages has goes
-            numbers = {page["n"] for search in searches for page in search["sources"]}
-            last = last.model_copy(update={"content": cite_only(str(last.content), numbers)})
-        answer = finish_answer(ctx, last)
-        audit.record(ctx, "output.release", {"removed": len(answer.additional_kwargs["render"]["removed"]),
-                                             "answer": digest(str(answer.content))}, thread_id=supervisor.thread_id())
-        if cacheable(state):
-            entry = cache.store(ctx, str(state["messages"][0].content), str(answer.content), prompt_digest(ctx))
-            if entry:
-                audit.record(ctx, "cache.store", {"entry": entry}, thread_id=supervisor.thread_id())
-        return {"messages": [answer]}
-
-    # ------------------------------------------------------------------ 11. close_run
-    def close_run(state: State, runtime: Runtime[SecurityContext]):
-        last = state["messages"][-1] if state["messages"] else None
-        answer = str(last.content) if isinstance(last, AIMessage) and not last.tool_calls else None
-        return supervisor.close_run(runtime.context, state.get("run") or {}, answer)
+        return plan_next_step(models, state, runtime.context)
 
     builder = StateGraph(State, context_schema=SecurityContext)
     builder.add_node("open_run", open_run)

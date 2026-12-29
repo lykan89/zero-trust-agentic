@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 import logfire
 
@@ -142,6 +143,65 @@ def _revoke(conn, session_id: str, reason: str) -> None:
                  "WHERE id = %s AND revoked_at IS NULL", (reason, session_id))
 
 
+class _Token(NamedTuple):
+    """A refresh token the API handed out, and the sign-in it belongs to."""
+    session_id: str
+    issued_at: datetime
+    expires_at: datetime
+    used_at: datetime | None
+    session_role: str
+    session_end: datetime
+    revoked_at: datetime | None
+
+
+# Refusals that also end the sign-in: someone else may have the token, or the person may not go on.
+ENDS_THE_SIGN_IN = frozenset({"reuse", "account_changed", "kill_switch", "idp_refused"})
+
+
+def _why_refused(token: _Token, user: users.UserRecord | None, scope: killswitch.Scope) -> str | None:
+    """What our own record says against this token, or None: then Keycloak is asked."""
+    now = _now()
+    if token.revoked_at is not None:
+        return "session_revoked"
+    if token.used_at is not None:
+        return "reuse"
+    if not users.allowed(user, scope.tenant, token.session_role):
+        return "account_changed"
+    if killswitch.token_revoked(scope, token_id=None, issued_at=int(token.issued_at.timestamp())) is not None:
+        return "kill_switch"
+    if now >= token.session_end:
+        return "session_expired"
+    return "expired" if now >= token.expires_at else None
+
+
+def _exchange(conn, refresh_token: str, token: _Token,
+              scope: killswitch.Scope) -> tuple[Issued | None, str | None]:
+    """Marks the token used and gets the next pair from Keycloak. Returns (the pair, None) or (None, why not)."""
+    conn.execute("UPDATE refresh_tokens SET used_at = clock_timestamp() WHERE token_hash = %s",
+                 (_hash(refresh_token),))
+    try:
+        tokens = keycloak.refresh(refresh_token)  # IdpUnavailable: rolled back, the token stays unused
+    except (keycloak.IdpRefused, keycloak.InvalidToken) as exc:
+        logfire.warn("Keycloak refused a refresh: {error}", error=safe_error(exc), user=scope.user, tenant=scope.tenant)
+        return None, "idp_refused"
+    c = tokens.claims
+    if (c.sid, c.sub, c.tenant, c.role) != (token.session_id, scope.user, scope.tenant, token.session_role):
+        return None, "account_changed"  # Keycloak now says another tenant or role
+    return _record(conn, tokens, token.session_end), None
+
+
+def _report_refusal(reason: str, token: _Token, scope: killswitch.Scope) -> None:
+    detail = {"session_id": token.session_id, "reason": reason}
+    if reason == "reuse":
+        # "family", because Logfire hides whatever is named "session"
+        logfire.warn("refresh token reused: sign-in {family} of {user}@{tenant} revoked", family=token.session_id,
+                     user=scope.user, tenant=scope.tenant)
+        audit.record(scope, "auth.refresh_reuse", detail | {"used_at": token.used_at.isoformat()}, required=False)
+    else:
+        logfire.info("refresh refused: {reason}", reason=reason, user=scope.user, tenant=scope.tenant)
+        audit.record(scope, "auth.refresh_refused", detail, required=False)
+
+
 def rotate(refresh_token: str) -> Issued:
     """Uses a refresh token once: marks it used, asks Keycloak for the next pair and records it; or raises
     RefreshRefused (and revokes the family when the token was reused, the account changed, a kill switch covers
@@ -154,9 +214,6 @@ def rotate(refresh_token: str) -> Issued:
     user = users.get_user(username)
     # RLS needs a role; take the account's current one (the session's role is compared below).
     scope = killswitch.Scope(tenant, user.role if user else "customer", username)
-    refused: str | None = None
-    revoke: str | None = None
-    issued: Issued | None = None
     with db.scoped_connection(scope) as conn:
         # FOR UPDATE: two refreshes with the same token queue here; the second one sees used_at and is a reuse.
         row = conn.execute("""
@@ -165,50 +222,19 @@ def rotate(refresh_token: str) -> Issued:
             WHERE t.token_hash = %s FOR UPDATE OF t, s""", (token_hash,)).fetchone()
         if row is None:
             raise RefreshRefused("unknown")
-        session_id, issued_at, expires_at, used_at, session_role, session_end, revoked_at = row
-        now = _now()
-        if revoked_at is not None:
-            refused = "session_revoked"
-        elif used_at is not None:
-            refused = revoke = "reuse"
-        elif not users.allowed(user, tenant, session_role):
-            refused = revoke = "account_changed"
-        elif killswitch.token_revoked(scope, token_id=None, issued_at=int(issued_at.timestamp())) is not None:
-            refused = revoke = "kill_switch"
-        elif now >= session_end:
-            refused = "session_expired"
-        elif now >= expires_at:
-            refused = "expired"
+        token = _Token(*row)
+        issued, refused = None, _why_refused(token, user, scope)
         if refused is None:
-            conn.execute("UPDATE refresh_tokens SET used_at = clock_timestamp() WHERE token_hash = %s", (token_hash,))
-            try:
-                tokens = keycloak.refresh(refresh_token)  # IdpUnavailable: rolled back, the token stays unused
-            except (keycloak.IdpRefused, keycloak.InvalidToken) as exc:
-                logfire.warn("Keycloak refused a refresh: {error}", error=safe_error(exc), user=username,
-                             tenant=tenant)
-                refused = revoke = "idp_refused"
-            else:
-                c = tokens.claims
-                if (c.sid, c.sub, c.tenant, c.role) != (session_id, username, tenant, session_role):
-                    refused = revoke = "account_changed"  # Keycloak now says another tenant or role
-                else:
-                    issued = _record(conn, tokens, session_end)
-        if revoke:
-            _revoke(conn, session_id, revoke)
+            issued, refused = _exchange(conn, refresh_token, token, scope)
+        if refused in ENDS_THE_SIGN_IN:
+            _revoke(conn, token.session_id, refused)
     # The transaction above is committed (a revocation sticks) before anything is raised.
     if refused is not None:
-        if revoke and revoke != "idp_refused":
+        if refused in ENDS_THE_SIGN_IN and refused != "idp_refused":
             keycloak.logout(refresh_token)  # end the Keycloak session too; the token is genuine (its hash matched)
-        detail = {"session_id": session_id, "reason": refused}
-        if refused == "reuse":
-            logfire.warn("refresh token reused: sign-in {family} of {user}@{tenant} revoked",  # "session*" keys get scrubbed
-                         family=session_id, user=username, tenant=tenant)
-            audit.record(scope, "auth.refresh_reuse", detail | {"used_at": used_at.isoformat()}, required=False)
-        else:
-            logfire.info("refresh refused: {reason}", reason=refused, user=username, tenant=tenant)
-            audit.record(scope, "auth.refresh_refused", detail, required=False)
+        _report_refusal(refused, token, scope)
         raise RefreshRefused(refused)
-    audit.record(scope, "auth.refresh", {"session_id": session_id, "token_id": str(issued.claims.jti),
+    audit.record(scope, "auth.refresh", {"session_id": token.session_id, "token_id": str(issued.claims.jti),
                                          "expires": issued.claims.exp})
     return issued
 

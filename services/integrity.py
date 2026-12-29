@@ -379,24 +379,21 @@ def keygen() -> None:
     print(f"new release key {key_id(key.public_key())}: private {PRIVATE_KEY}, public {PUBLIC_KEY}")
 
 
-def verify_all() -> list[str]:
-    """Every problem, in words ([] when the release matches its signed manifest)."""
-    try:
-        m = manifest()
-    except IntegrityError as exc:
-        return [str(exc)]
+def _tool_problems(m: dict[str, Any]) -> list[str]:
     from services.agent.tools import TOOLS
 
-    problems = [p for mode in MODE_PROMPTS for p in prompt_problems(mode)]
-    problems += [f"agent tool {t.name}: definition changed" for t in TOOLS
-                 if m["agent_tools"].get(t.name) != agent_tool_digest(t)]
+    problems = [f"agent tool {t.name}: definition changed" for t in TOOLS
+                if m["agent_tools"].get(t.name) != agent_tool_digest(t)]
     served = asyncio.run(_served_mcp_tools())
     for server, pins in m["mcp_tools"].items():
         got = served.get(server, {})
         problems += [f"MCP {server}/{name}: definition changed" for name in pins if got.get(name) != pins[name]]
         problems += [f"MCP {server}/{name}: not in the manifest" for name in got.keys() - pins.keys()]
-    problems += [f"MCP server {server}: not in the manifest" for server in served.keys() - m["mcp_tools"].keys()]
-    cards = _cards()
+    return problems + [f"MCP server {server}: not in the manifest" for server in served.keys() - m["mcp_tools"].keys()]
+
+
+def _card_problems(m: dict[str, Any]) -> list[str]:
+    cards, problems = _cards(), []
     for name in cards.AGENTS:
         try:
             card = cards.signed(name)
@@ -405,25 +402,35 @@ def verify_all() -> list[str]:
                 problems.append(f"Agent Card {name}: not the pinned card")
         except (OSError, ValueError, cards.CardRefused) as exc:
             problems.append(f"Agent Card {name}: {exc}")
-    if config.EMBEDDING_PROVIDER == "local":
-        try:
-            folder = (Path(config.EMBEDDING_MODEL_PATH) if config.EMBEDDING_MODEL_PATH
-                      else pinned_snapshot(config.EMBEDDING_MODEL, config.EMBEDDING_CACHE_DIR))
-            if folder.exists():
-                verify_model_folder(config.EMBEDDING_MODEL, folder)
-        except IntegrityError as exc:
-            problems.append(str(exc))
-    for label, on, model, path in (
-            ("reranker", config.KB_RERANK, config.KB_RERANK_MODEL, config.KB_RERANK_MODEL_PATH),
-            ("injection detector", config.INJECTION_MODEL, config.INJECTION_MODEL_NAME, config.INJECTION_MODEL_PATH)):
-        if on and model in m.get("models", {}):   # without a pin it is never loaded
-            try:
-                folder = Path(path) if path else pinned_snapshot(model, config.EMBEDDING_CACHE_DIR)
-                if folder.exists():
-                    verify_model_folder(model, folder)
-            except IntegrityError as exc:
-                problems.append(f"{label}: {exc}")
     return problems
+
+
+def _model_problems(m: dict[str, Any]) -> list[str]:
+    """The files of the local models that are switched on, as far as they are on this machine."""
+    models = [("", config.EMBEDDING_MODEL, config.EMBEDDING_MODEL_PATH)] if config.EMBEDDING_PROVIDER == "local" else []
+    models += [(label, model, path) for label, on, model, path in (
+        ("reranker: ", config.KB_RERANK, config.KB_RERANK_MODEL, config.KB_RERANK_MODEL_PATH),
+        ("injection detector: ", config.INJECTION_MODEL, config.INJECTION_MODEL_NAME, config.INJECTION_MODEL_PATH))
+        if on and model in m.get("models", {})]   # without a pin it is never loaded
+    problems = []
+    for label, model, path in models:
+        try:
+            folder = Path(path) if path else pinned_snapshot(model, config.EMBEDDING_CACHE_DIR)
+            if folder.exists():
+                verify_model_folder(model, folder)
+        except IntegrityError as exc:
+            problems.append(f"{label}{exc}")
+    return problems
+
+
+def verify_all() -> list[str]:
+    """Every problem, in words ([] when the release matches its signed manifest)."""
+    try:
+        m = manifest()
+    except IntegrityError as exc:
+        return [str(exc)]
+    prompts = [p for mode in MODE_PROMPTS for p in prompt_problems(mode)]
+    return prompts + _tool_problems(m) + _card_problems(m) + _model_problems(m)
 
 
 def status() -> dict[str, Any]:

@@ -315,7 +315,8 @@ def compared(report: dict) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> None:
+def _arguments(argv: list[str] | None) -> argparse.Namespace:
+    """The command line, checked. `metrics` and `cases` hold what it chose."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--mode", choices=("react", "plan"), default="react")
     parser.add_argument("--only", help="only cases whose id contains this text (fc-, qc-, refund, ...)")
@@ -330,16 +331,20 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--fail-under", type=float, help="exit 1 if any metric's mean is below this (either judge's)")
     args = parser.parse_args(argv)
 
-    metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
-    unknown = [m for m in metrics if m not in METRICS]
-    if unknown or not metrics:
+    args.metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
+    unknown = [m for m in args.metrics if m not in METRICS]
+    if unknown or not args.metrics:
         raise SystemExit(f"unknown metric(s) {', '.join(unknown) or '(none)'}; choose from {', '.join(METRICS)}")
     if not 0 <= args.threshold <= 1:
         raise SystemExit("--threshold must be from 0 to 1")
-    cases = [c for c in CASES if not args.only or args.only.lower() in c.id.lower()]
-    if not cases:
+    args.cases = [c for c in CASES if not args.only or args.only.lower() in c.id.lower()]
+    if not args.cases:
         raise SystemExit(f"no case matches {args.only!r}")
+    return args
 
+
+def _get_ready() -> None:
+    """Stops when something that the run needs is missing. Traces stay on this machine."""
     try:
         import deepeval  # noqa: F401
     except ImportError:
@@ -349,16 +354,44 @@ def main(argv: list[str] | None = None) -> None:
     import logfire
     logfire.configure(send_to_logfire=False, console=False)
     from services import policy
-    from services.eval import judge as judges
     if not policy.health():
         raise SystemExit(f"OPA is not reachable at {config.OPA_URL}: docker compose up -d")
     warn_if_tickets_end_the_run()
+
+
+def _print(report: dict, *, grades_itself: bool) -> None:
+    """The report for a person to read."""
+    scripted = " (scripted: canned answers, tests the plumbing only)" if config.MODEL_PROVIDER == "scripted" else ""
+    print(f"Agent: {report['agent_model']}{scripted}, {report['mode']} mode\nJudge: {report['judge_model']}, "
+          f"{report['judge_calls']} calls\n\n{table(report)}")
+    if why := failures(report):
+        print(f"\nUnder the threshold, with the judge's reasons:\n{why}")
+    if "second_judge_model" in report:
+        print(f"\nTwo judges on the same answers:\n\n{compared(report)}")
+    elif grades_itself:
+        print("\nThis judge wrote the answers itself and may favour them. A second opinion: --both")
+
+
+def _fail_under(report: dict, least: float) -> None:
+    """Exit code 1 when a mean of either judge is below `least`, or the assistant failed to answer."""
+    low = sorted({m for means in (report["means"], report.get("second_means") or {}) for m, v in means.items()
+                  if v is not None and v < least})
+    if low or report["errors"]:
+        print(f"\nFAIL: mean under {least}: {', '.join(low) or 'none'}; agent errors: {report['errors']}",
+              file=sys.stderr)
+        raise SystemExit(1)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _arguments(argv)
+    _get_ready()
+    from services.eval import judge as judges
     settings, other = judges.both_from_config() if args.both else (judges.settings_from_config(), None)
     judge, second = judges.judge(settings), judges.judge(other) if other else None
 
     progress = None if args.json else (lambda text: print(text, file=sys.stderr, flush=True))
-    report = evaluate(cases, args.mode, metrics, args.threshold, not args.no_reasons, judge, pause=args.pause,
-                      progress=progress, second=second)
+    report = evaluate(args.cases, args.mode, args.metrics, args.threshold, not args.no_reasons, judge,
+                      pause=args.pause, progress=progress, second=second)
     report["agent_model"] = f"{config.MODEL_PROVIDER} {config.MODEL_NAME}"
     report["judge_model"] = settings.describe()
     report["judge_calls"] = judge.chat.calls
@@ -372,23 +405,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
-        scripted = " (scripted: canned answers, tests the plumbing only)" if config.MODEL_PROVIDER == "scripted" else ""
-        print(f"Agent: {report['agent_model']}{scripted}, {args.mode} mode\nJudge: {report['judge_model']}, "
-              f"{report['judge_calls']} calls\n\n{table(report)}")
-        why = failures(report)
-        if why:
-            print(f"\nUnder the threshold, with the judge's reasons:\n{why}")
-        if second:
-            print(f"\nTwo judges on the same answers:\n\n{compared(report)}")
-        elif judges.grades_itself(settings):
-            print("\nThis judge wrote the answers itself and may favour them. A second opinion: --both")
+        _print(report, grades_itself=judges.grades_itself(settings))
     if args.fail_under is not None:
-        low = sorted({m for means in (report["means"], report.get("second_means") or {}) for m, v in means.items()
-                      if v is not None and v < args.fail_under})
-        if low or report["errors"]:
-            print(f"\nFAIL: mean under {args.fail_under}: {', '.join(low) or 'none'}; agent errors: "
-                  f"{report['errors']}", file=sys.stderr)
-            raise SystemExit(1)
+        _fail_under(report, args.fail_under)
 
 
 if __name__ == "__main__":

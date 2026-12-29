@@ -111,6 +111,16 @@ def charge_other_agents(ctx: SecurityContext, results: list[BaseMessage]) -> dic
 STOPPED = ("killed", "budget", "daily_budget", "integrity", "not_cleared")
 
 
+def stopped(state) -> bool:
+    return (state.get("run") or {}).get("status") in STOPPED
+
+
+def final_answer(messages: list[BaseMessage]) -> str | None:
+    """The run's answer, or None when it ended before the model gave one."""
+    last = messages[-1] if messages else None
+    return str(last.content) if isinstance(last, AIMessage) and not last.tool_calls else None
+
+
 def prompt_digest(prompt_template: str) -> str:
     """Recorded at run.start; integrity.prompt_problems checks the templates against the signed manifest (F11)."""
     return hashlib.sha256(prompt_template.encode()).hexdigest()
@@ -121,7 +131,7 @@ def open_run(ctx: SecurityContext, mode: str, messages: list[BaseMessage], promp
     limits = policy.budget(ctx.role)
     asked = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
     run = {"open": True, "id": str(uuid.uuid4()), "started": time.time(), "mode": mode, "limits": limits,
-           "used": {k: 0 for k in COUNTERS} | {"per_tool": {}}, "status": "running", "end_reason": None}
+           "used": dict.fromkeys(COUNTERS, 0) | {"per_tool": {}}, "status": "running", "end_reason": None}
     thread = thread_id()
     stop = killswitch.run_stop(ctx, thread)
     tampered = integrity.prompt_problems(mode)

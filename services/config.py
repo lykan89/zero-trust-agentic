@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 from urllib.parse import urlparse
@@ -76,6 +77,10 @@ LOCAL_MODELS = {
                                         "199291fdd1aa89faf9c20b722dc72ad5e17aa0d0", 0.49),
 }
 DEFAULT_LOCAL_MODEL = "BAAI/bge-small-en-v1.5"
+# Values that are fine on one's own computer only: what each of them does.
+ONLY_LOCAL = {"TRACE_CONTENT": ("on", "writes prompts, answers and emails into the traces"),
+              "EMAIL_PASSKEYS": ("off", "lets an email go out that no approver has signed"),
+              "MODEL_DAILY_LIMITS": ("off", "lets one person use the model without end")}
 KEEP_EMPTY = ("OPENAI_TEMPERATURE", "EVAL_JUDGE_TEMPERATURE")   # empty has a meaning of its own here
 
 
@@ -418,52 +423,58 @@ class Settings(BaseSettings):
                 raise ValueError("must be a JSON object, such as {\"reasoning_effort\": \"none\"}")
         return value
 
+    def _missing(self) -> Iterator[str]:
+        """Settings that need another one."""
+        def unset(*names: str) -> list[str]:
+            return [name for name in names if not getattr(self, name)]
+
+        if self.MODEL_PROVIDER == "openai":
+            yield from (f"{name} is required when MODEL_PROVIDER=openai"
+                        for name in unset("OPENAI_MODEL", "OPENAI_API_KEY"))
+        if bool(self.TRUSTED_MODEL) != bool(self.TRUSTED_MODEL_BASE_URL):
+            yield "TRUSTED_MODEL and TRUSTED_MODEL_BASE_URL belong together: set both or neither"
+        if self.EMBEDDING_PROVIDER == "openai":
+            yield from (f"{name} is required when EMBEDDING_PROVIDER=openai"
+                        for name in unset("EMBEDDING_MODEL", "EMBEDDING_API_KEY"))
+        if self.MODEL_FALLBACK_PROVIDER and unset("MODEL_FALLBACK_MODEL", "MODEL_GATEWAY_URL"):
+            yield (f"MODEL_FALLBACK_PROVIDER={self.MODEL_FALLBACK_PROVIDER!r} needs MODEL_FALLBACK_MODEL and "
+                   "MODEL_GATEWAY_URL")
+        if self.GUARDRAIL_PROVIDER == "bedrock" and unset("GUARDRAIL_ID", "GUARDRAIL_VERSION"):
+            yield "GUARDRAIL_PROVIDER='bedrock' needs GUARDRAIL_ID and GUARDRAIL_VERSION"
+        if self.SANDBOX_BACKEND == "lambda" and unset("SANDBOX_LAMBDA_FUNCTION"):
+            yield "SANDBOX_BACKEND='lambda' needs SANDBOX_LAMBDA_FUNCTION"
+
+    def _no_folder(self) -> Iterator[str]:
+        names = ["KB_RERANK_MODEL_PATH", "INJECTION_MODEL_PATH"]
+        if self.EMBEDDING_PROVIDER == "local":
+            names.append("EMBEDDING_MODEL_PATH")
+        for name in names:
+            if (path := getattr(self, name)) and not Path(path).is_dir():
+                yield f"{name}={path!r} is not a folder"
+
+    def _unsafe(self) -> Iterator[str]:
+        """Settings that would switch a protection off where it counts."""
+        if self.EMBEDDING_PROVIDER == "openai" and self.EMBEDDING_CLEARED_FOR != "confidential":
+            yield ("EMBEDDING_PROVIDER='openai' sends every article to that API, the confidential "
+                   "sections included: set EMBEDDING_CLEARED_FOR=confidential if it may have them")
+        if self.LOGFIRE_ENVIRONMENT != "local":
+            for name, (value, effect) in ONLY_LOCAL.items():
+                if getattr(self, name) == value:
+                    yield (f"{name}={value!r} {effect}: it is allowed only with LOGFIRE_ENVIRONMENT=local, "
+                           f"not {self.LOGFIRE_ENVIRONMENT!r}")
+        if self.LOG_KEY and len(self.LOG_KEY) < 32:
+            yield "LOG_KEY must have at least 32 characters (or be empty: then LOG_KEY_PATH is used)"
+        if self.WEB_RESEARCH == "on" and self.PII_SCAN == "off":
+            yield "WEB_RESEARCH='on' needs PII_SCAN='on': a web page that cannot be scanned is dropped"
+
     @model_validator(mode="after")
     def _together(self) -> Settings:
         """Settings that depend on each other, and defaults that follow another setting."""
-        problems = []
-        if self.MODEL_PROVIDER == "openai":
-            problems += [f"{name} is required when MODEL_PROVIDER=openai"
-                         for name in ("OPENAI_MODEL", "OPENAI_API_KEY") if not getattr(self, name)]
-        if bool(self.TRUSTED_MODEL) != bool(self.TRUSTED_MODEL_BASE_URL):
-            problems.append("TRUSTED_MODEL and TRUSTED_MODEL_BASE_URL belong together: set both or neither")
+        renamed = [f"{old} is now called {new}: rename it" for old, new in RENAMED.items() if env(old).strip()]
+        if problems := [*self._missing(), *self._no_folder(), *self._unsafe(), *renamed]:
+            raise ValueError("\n  - ".join(problems))
         if self.EMBEDDING_PROVIDER == "local":
             self.EMBEDDING_MODEL = self.EMBEDDING_MODEL or DEFAULT_LOCAL_MODEL
-            if self.EMBEDDING_MODEL_PATH and not Path(self.EMBEDDING_MODEL_PATH).is_dir():
-                problems.append(f"EMBEDDING_MODEL_PATH={self.EMBEDDING_MODEL_PATH!r} is not a folder")
-        else:
-            problems += [f"{name} is required when EMBEDDING_PROVIDER=openai"
-                         for name in ("EMBEDDING_MODEL", "EMBEDDING_API_KEY") if not getattr(self, name)]
-            if self.EMBEDDING_CLEARED_FOR != "confidential":
-                problems.append("EMBEDDING_PROVIDER='openai' sends every article to that API, the confidential "
-                                "sections included: set EMBEDDING_CLEARED_FOR=confidential if it may have them")
-        if self.KB_RERANK_MODEL_PATH and not Path(self.KB_RERANK_MODEL_PATH).is_dir():
-            problems.append(f"KB_RERANK_MODEL_PATH={self.KB_RERANK_MODEL_PATH!r} is not a folder")
-        if self.INJECTION_MODEL_PATH and not Path(self.INJECTION_MODEL_PATH).is_dir():
-            problems.append(f"INJECTION_MODEL_PATH={self.INJECTION_MODEL_PATH!r} is not a folder")
-        if self.MODEL_FALLBACK_PROVIDER and not (self.MODEL_FALLBACK_MODEL and self.MODEL_GATEWAY_URL):
-            problems.append(f"MODEL_FALLBACK_PROVIDER={self.MODEL_FALLBACK_PROVIDER!r} needs MODEL_FALLBACK_MODEL and "
-                            "MODEL_GATEWAY_URL")
-        if self.GUARDRAIL_PROVIDER == "bedrock" and not (self.GUARDRAIL_ID and self.GUARDRAIL_VERSION):
-            problems.append("GUARDRAIL_PROVIDER='bedrock' needs GUARDRAIL_ID and GUARDRAIL_VERSION")
-        if self.TRACE_CONTENT == "on" and self.LOGFIRE_ENVIRONMENT != "local":
-            problems.append(f"TRACE_CONTENT='on' writes prompts, answers and emails into the traces: it is allowed only "
-                            f"with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
-        if self.EMAIL_PASSKEYS == "off" and self.LOGFIRE_ENVIRONMENT != "local":
-            problems.append("EMAIL_PASSKEYS='off' lets an email go out that no approver has signed: it is allowed "
-                            f"only with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
-        if self.MODEL_DAILY_LIMITS == "off" and self.LOGFIRE_ENVIRONMENT != "local":
-            problems.append("MODEL_DAILY_LIMITS='off' lets one person use the model without end: it is allowed only "
-                            f"with LOGFIRE_ENVIRONMENT=local, not {self.LOGFIRE_ENVIRONMENT!r}")
-        if self.LOG_KEY and len(self.LOG_KEY) < 32:
-            problems.append("LOG_KEY must have at least 32 characters (or be empty: then LOG_KEY_PATH is used)")
-        if self.SANDBOX_BACKEND == "lambda" and not self.SANDBOX_LAMBDA_FUNCTION:
-            problems.append("SANDBOX_BACKEND='lambda' needs SANDBOX_LAMBDA_FUNCTION")
-        if self.WEB_RESEARCH == "on" and self.PII_SCAN == "off":
-            problems.append("WEB_RESEARCH='on' needs PII_SCAN='on': a web page that cannot be scanned is dropped")
-        problems += [f"{old} is now called {new}: rename it" for old, new in RENAMED.items() if env(old).strip()]
-        if problems:
-            raise ValueError("\n  - ".join(problems))
         if self.KB_MIN_SIMILARITY is None:
             measured = LOCAL_MODELS.get(self.EMBEDDING_MODEL) if self.EMBEDDING_PROVIDER == "local" else None
             self.KB_MIN_SIMILARITY = measured.floor if measured else 0.0

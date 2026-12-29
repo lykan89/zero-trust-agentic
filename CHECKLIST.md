@@ -140,6 +140,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       the app's directory (B-182). `python -m services.migrate` still runs all 22 files each time (72 ms): a right that
       somebody took away comes back that way. A test runs them all once more and compares; it found that the oldest file
       gave a demoted manager the old role back (B-181)~~
+- [x] ~~Upkeep (2026-12-29): functions that did too much are split into named steps, with the same behaviour: both agent
+      graphs, token refresh, uploads, the settings check, the manifest check, the gateway, the answer renderer, the chat
+      page and the quality eval~~
 
 - [x] ~~A tool token holds for the question it was made for, also at the article search and the tickets (B-272, 2026-12-29)~~
 - [x] ~~One red-team run a night, or none (`REDTEAM_SCHEDULE`, redteam/README.md): no skipped runs in the hours between

@@ -20,12 +20,13 @@ someone the policy does not accept for that stage, counts as rejected.
 from __future__ import annotations
 
 import logfire
-from langgraph.config import get_config
 from langgraph.types import interrupt
 
-from services import approval_grants, policy
+from services import approval_grants, audit, policy
 from services.auth.models import SecurityContext
 from services.observability import content
+
+from .supervisor import thread_id
 
 
 def for_this_run(old: dict | None, new: dict | None) -> dict:
@@ -42,6 +43,22 @@ def refusal(verdict: str | None) -> str | None:
                 "worked. Check that before you ask for it again.")
     return ("Not done: the approval was rejected." if verdict == "rejected"
             else "Not done: this action needs approval, and none was given.")
+
+
+def why_not(decision: policy.Decision, call_id: str, state) -> str | None:
+    """Why a call may not run after OPA's verdict on it, or None. An approval counts only when the state has it."""
+    if decision.verdict == "deny":
+        return f"Refused by policy ({decision.rule}): {decision.reason}"
+    if decision.verdict == "approve":
+        return refusal((state.get("approvals") or {}).get(call_id))
+    return None
+
+
+def record_answers(ctx: SecurityContext, log: list[dict]) -> None:
+    """One audit row for each answer that ask() got."""
+    for entry in log:
+        audit.record(ctx, "approval.answer", {"call_id": entry["call_id"], "stage": entry["stage"], "by": entry["by"],
+                                              "decision": entry["decision"]}, thread_id=thread_id(), actor=entry["by"])
 
 
 def ask(ctx: SecurityContext, pending: list[dict], data_read: list[dict],
@@ -91,21 +108,14 @@ def _grants(ctx: SecurityContext, approved: list[dict], log: list[dict], run_id:
     (services/approval_grants.py). No grant, no tool token. This runs once, unless the API stops before the run is saved
     and the same request is answered again. An approval that was used by then gets no second one: returns those calls
     as {call_id: "used"}."""
-    used, thread_id = {}, _thread_id()
-    for a in approved if thread_id else []:
+    used, thread = {}, thread_id()
+    for a in approved if thread else []:
         by = [{"by": e["by"], "stage": e["stage"]} for e in log if e["call_id"] == a["call_id"]]
-        if approval_grants.create(ctx, thread_id=thread_id, run_id=run_id, call_id=a["call_id"], tool=a["tool"],
+        if approval_grants.create(ctx, thread_id=thread, run_id=run_id, call_id=a["call_id"], tool=a["tool"],
                                   args=a["args"], approved_by=by) is None:
             logfire.warn("approval: {tool} was approved and used before", tool=a["tool"], requested_by=ctx.user)
             used[a["call_id"]] = "used"
     return used
-
-
-def _thread_id() -> str | None:
-    try:
-        return get_config()["configurable"].get("thread_id")
-    except Exception:  # noqa: BLE001 - outside a run
-        return None
 
 
 def _parse(answer, ctx: SecurityContext) -> tuple[dict, dict]:

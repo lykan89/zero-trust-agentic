@@ -530,82 +530,88 @@ def _enqueue(requester: SecurityContext, conversation_id: UUID | str, mode: str,
     return approval_id
 
 
-def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message: str):
+def _failed(status_code: int, error: str, mode: str, conversation_id: UUID, **more) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={
+        "error": error, "trace": [], "mode": mode, "conversation_id": str(conversation_id)} | more)
+
+
+def _invoke(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs) -> dict | JSONResponse:
+    """The graph's state when it ended, stopped or paused, or the answer that says why it could not go on."""
+    graph, config = GRAPHS[mode], _config(ctx, conversation_id)
+    try:
+        return graph.invoke(inputs, config, context=ctx)
+    except GraphRecursionError:
+        # A backstop only: the run's budget (supervisor_gate) stops a loop long before this.
+        logfire.error("run stopped by the recursion limit", conversation_id=str(conversation_id))
+        messages = graph.get_state(config).values.get("messages", [])
+        return _failed(500, f"Stopped by LangGraph's recursion limit ({settings.RECURSION_LIMIT} steps).", mode,
+                       conversation_id, trace=_trace(messages, ctx), web_sources=web_sources(messages))
+    except audit.AuditUnavailable as exc:
+        # Fail closed: a step that could not be recorded did not happen, and the run stops here.
+        logfire.error("chat turn stopped: {error}", error=log_privacy.safe_error(exc),
+                      conversation_id=str(conversation_id))
+        return _failed(503, str(exc), mode, conversation_id)
+    except Exception as exc:  # noqa: BLE001 - a graph can fail in any way
+        # A failed model call (bad key, unknown model, a request field the provider rejects, rate
+        # limit) or a failed tool: answer in JSON with the reason, never a bare "Internal Server Error".
+        logfire.exception("chat turn failed: {error_type}", error_type=type(exc).__name__,
+                          conversation_id=str(conversation_id))
+        provider_status = getattr(exc, "status_code", None)
+        # safe_error: what failed, without what a library quoted
+        return _failed(502 if provider_status else 500, log_privacy.safe_error(exc), mode, conversation_id,
+                       provider_status=provider_status)
+
+
+def _paused(ctx: SecurityContext, conversation_id: UUID, mode: str, approval: dict) -> dict:
+    """The answer while a run waits for an approval. One that somebody else must give (a team lead) is queued where they
+    can find it (Postgres)."""
+    audit.record(ctx, "approval.requested", {"stage": approval["stage"],
+                                             "calls": [a["call_id"] for a in approval["actions"]],
+                                             "tools": [a["tool"] for a in approval["actions"]]},
+                 thread_id=ctx.thread_id(conversation_id))
+    if approval["stage"] == "requester":
+        return {"status": "approval_required", "approval": approval, "answer": None}
+    approval_id = _enqueue(ctx, conversation_id, mode, approval)
+    logfire.info("approval {approval_id} waits for a {stage}", approval_id=approval_id, stage=approval["stage"],
+                 requested_by=ctx.user)
+    return {"status": "waiting_for_approver", "approval": approval | {"approval_id": approval_id}, "answer": None}
+
+
+def _ended(last: BaseMessage) -> dict:
+    """The answer of a run that is over: its last message."""
+    if stopped := last.additional_kwargs.get("stopped"):
+        return {"status": "stopped", "answer": str(last.content), "stopped": stopped}
+    return {"status": "done", "answer": str(last.content),
+            "removed_from_answer": last.additional_kwargs.get("render", {}).get("removed", []),
+            "evidence": last.additional_kwargs.get("evidence", {})}
+
+
+def _run(ctx: SecurityContext, conversation_id: UUID, mode: str, inputs, message: str) -> dict | JSONResponse:
     """Runs (or resumes) the conversation's graph until it ends, stops or pauses for an approval."""
-    g = GRAPHS[mode]
-    thread_id = ctx.thread_id(conversation_id)
-    config = _config(ctx, conversation_id)
     with invoke_agent_span(ctx, str(conversation_id), mode) as span:
         span.set_attribute("zta.message_digest", digest(message))
-        try:
-            result = g.invoke(inputs, config, context=ctx)
-        except GraphRecursionError:
-            # A backstop only: the run's budget (supervisor_gate) stops a loop long before this.
-            logfire.error("run stopped by the recursion limit", conversation_id=str(conversation_id))
-            state = g.get_state(config).values
-            return JSONResponse(status_code=500, content={
-                "error": f"Stopped by LangGraph's recursion limit ({settings.RECURSION_LIMIT} steps).",
-                "trace": _trace(state.get("messages", []), ctx), "mode": mode,
-                "web_sources": web_sources(state.get("messages", [])),
-                "conversation_id": str(conversation_id),
-            })
-        except audit.AuditUnavailable as exc:
-            # Fail closed: a step that could not be recorded did not happen, and the run stops here.
-            logfire.error("chat turn stopped: {error}", error=log_privacy.safe_error(exc),
-                          conversation_id=str(conversation_id))
-            return JSONResponse(status_code=503, content={
-                "error": str(exc), "trace": [], "mode": mode, "conversation_id": str(conversation_id),
-            })
-        except Exception as exc:
-            # A failed model call (bad key, unknown model, a request field the provider rejects, rate
-            # limit) or a failed tool: answer in JSON with the reason, never a bare "Internal Server Error".
-            logfire.exception("chat turn failed: {error_type}", error_type=type(exc).__name__,
-                              conversation_id=str(conversation_id))
-            provider_status = getattr(exc, "status_code", None)
-            return JSONResponse(status_code=502 if provider_status else 500, content={
-                "error": log_privacy.safe_error(exc),   # what failed, without what a library quoted
-                "provider_status": provider_status,
-                "trace": [], "mode": mode,
-                "conversation_id": str(conversation_id),
-            })
+        result = _invoke(ctx, conversation_id, mode, inputs)
+        if isinstance(result, JSONResponse):
+            return result
         messages = result["messages"]
         trace = _trace(messages, ctx)
         run = result.get("run") or {}
-        span.set_attribute("zta.tools_called", [t["tool"] for t in trace])
         used = run.get("used") or {}
+        span.set_attribute("zta.tools_called", [t["tool"] for t in trace])
         span.set_attribute("gen_ai.usage.input_tokens", int(used.get("input_tokens", 0)))
         span.set_attribute("gen_ai.usage.output_tokens", int(used.get("output_tokens", 0)))
-        extra = {"mode": mode, "plan": result.get("plan") if mode == "plan" else None,
-                 "web_sources": web_sources(messages),
-                 "budget": {"limits": run.get("limits"), "used": used}}
-        approval = _pending(g, config)
+        approval = _pending(GRAPHS[mode], _config(ctx, conversation_id))
         if approval is not None or isinstance(inputs, Command):
-            passkeys.ask_for(ctx, thread_id, approval)   # what the approval page shows (ADR 0038)
+            passkeys.ask_for(ctx, ctx.thread_id(conversation_id), approval)   # for the approval page (ADR 0038)
         if approval is not None:
             span.set_attribute("zta.status", "approval_required")
-            audit.record(ctx, "approval.requested", {"stage": approval["stage"],
-                                                     "calls": [a["call_id"] for a in approval["actions"]],
-                                                     "tools": [a["tool"] for a in approval["actions"]]},
-                         thread_id=thread_id)
-            if approval["stage"] == "requester":
-                return {"status": "approval_required", "approval": approval, "answer": None, "trace": trace,
-                        "conversation_id": str(conversation_id)} | extra
-            # Waiting for someone else (a team lead): queue it where they can find it (Postgres, iteration 4).
-            approval_id = _enqueue(ctx, conversation_id, mode, approval)
-            logfire.info("approval {approval_id} waits for a {stage}", approval_id=approval_id,
-                         stage=approval["stage"], requested_by=ctx.user)
-            return {"status": "waiting_for_approver", "approval": approval | {"approval_id": approval_id},
-                    "answer": None, "trace": trace, "conversation_id": str(conversation_id)} | extra
-        last = messages[-1]
-        stopped = last.additional_kwargs.get("stopped")
-        span.set_attribute("zta.status", stopped["status"] if stopped else "done")
-    if stopped:
-        return {"status": "stopped", "answer": str(last.content), "stopped": stopped, "trace": trace,
-                "conversation_id": str(conversation_id)} | extra
-    return {"status": "done", "answer": str(last.content), "trace": trace,
-            "removed_from_answer": last.additional_kwargs.get("render", {}).get("removed", []),
-            "evidence": last.additional_kwargs.get("evidence", {}),
-            "conversation_id": str(conversation_id)} | extra
+            reply = _paused(ctx, conversation_id, mode, approval)
+        else:
+            reply = _ended(messages[-1])
+            span.set_attribute("zta.status", reply["stopped"]["status"] if "stopped" in reply else "done")
+    return reply | {"trace": trace, "conversation_id": str(conversation_id), "mode": mode,
+                    "plan": result.get("plan") if mode == "plan" else None, "web_sources": web_sources(messages),
+                    "budget": {"limits": run.get("limits"), "used": used}}
 
 
 # 409 for a yes to an email that the person has not signed: the request goes on waiting. What counts is the email
