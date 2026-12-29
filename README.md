@@ -89,13 +89,10 @@ companies.
 
 All faults that the project set out to close (F1 to F36) are closed. That is not the same as secure:
 
-- One finding of an [outside audit](docs/security-audit-2026-12-24.md) (its numbers 5 and 6): on AWS, a program in the sandbox
-  can read the keys of its own function, which open no customer data.
 - The API's own database login serves both companies, so whoever takes over the API can read both.
 - The attacks above are our own, and no independent tester has tried yet. A [public benchmark](docs/agentdojo-results.md) has
   tried our rules, but not yet with a real model.
 - A web page with a wrong fact passes every check. It is shown as "not verified", and that is all.
-- The fixes of 2026-12-26, the pods among them, ran on a local cluster and not yet on AWS.
 
 The full lists: [THREAT_MODEL.md](THREAT_MODEL.md) and [CHECKLIST.md](CHECKLIST.md).
 

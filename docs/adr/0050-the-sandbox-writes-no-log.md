@@ -1,7 +1,7 @@
 # ADR 0050: On AWS the code sandbox writes no log
 
-Status: accepted (2026-12-29). The new rule is not on AWS yet. The check that proves it there runs a program in the sandbox
-first, so it also shows that the sandbox works without a log.
+Status: accepted (2026-12-29), and on AWS since the same day. `infra/scripts/sandbox_keys.py` then had all eight calls
+refused. It runs a program in the sandbox first, so the sandbox also works without a log.
 
 ## Context
 
