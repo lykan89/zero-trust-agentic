@@ -11,10 +11,13 @@ import re
 import ssl
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from tests.attacks.test_encrypted_connections import certificate
@@ -174,6 +177,55 @@ def test_it_talks_only_to_the_server_that_holds_the_sessions_certificate(cluster
         assert place.trust.verify_mode is ssl.CERT_REQUIRED and place.trust.check_hostname
         assert place.trust.cert_store_stats()["x509"] == 1
         assert os.environ["KUBECONFIG"] == str(tmp_path / "kubeconfig")
+
+
+def test_no_request_uses_a_connection_that_the_api_may_be_closing():
+    """The API closes one after 5 idle seconds, and a sign-in takes about as long: the next request was lost (B-298)."""
+    seen = []
+
+    class Api(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"      # keeps connections open
+
+        def do_GET(self):
+            seen.append(self.client_address)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_):
+            """Nothing on the terminal."""
+    with ThreadingHTTPServer(("127.0.0.1", 0), Api) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with checkout.api_at(f"http://127.0.0.1:{server.server_port}") as api:
+            assert [api.get("/").status_code for _ in range(2)] == [200, 200]
+        server.shutdown()
+    assert len(set(seen)) == 2
+
+
+@pytest.mark.parametrize("ended", [None, 1], ids=["hangs", "has-ended"])
+def test_a_tunnel_that_passes_nothing_on_is_opened_again(monkeypatch, ended):
+    """The scenario after a broken one failed too, because the script waited at the dead tunnel (B-298)."""
+    tunnels, broken = [], []
+
+    def opened(*_, **__):
+        n = len(tunnels)
+        tunnels.append(SimpleNamespace(poll=lambda: ended if n in broken else None, terminate=lambda: None))
+        return tunnels[-1]
+
+    def answer(request):
+        if len(tunnels) - 1 in broken:
+            raise httpx.ConnectError("lost connection to pod")
+        return httpx.Response(200)
+    monkeypatch.setattr(checkout.subprocess, "Popen", opened)
+    monkeypatch.setattr(checkout.time, "sleep", lambda seconds: None)
+    with httpx.Client(base_url="http://api", timeout=1, transport=httpx.MockTransport(answer)) as api:
+        forward = checkout.Forward()
+        forward.up(api)
+        forward.up(api)
+        assert len(tunnels) == 1      # one that works is kept
+        broken.append(0)
+        forward.up(api)
+    assert len(tunnels) == 2
 
 
 def _world(cloud: bool = False):

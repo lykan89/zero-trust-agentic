@@ -71,10 +71,17 @@ def kubectl(*arguments: str, timeout: int = 120) -> subprocess.CompletedProcess:
 
 # ------------------------------------------------------------------ a person with a browser and a phone
 
-def _wait_for(api: httpx.Client) -> None:
-    for _ in range(20):
+def api_at(address: str) -> httpx.Client:
+    """A new connection for each request. The API closes one after 5 idle seconds, and a request that goes out at that
+    moment is lost, together with the tunnel it went through (B-298)."""
+    return httpx.Client(base_url=address, timeout=180, trust_env=False,
+                        limits=httpx.Limits(max_keepalive_connections=0))
+
+
+def _wait_for(api: httpx.Client, seconds: int = 20) -> None:
+    for _ in range(seconds):
         with contextlib.suppress(httpx.TransportError):
-            if api.get("/health").status_code == 200:
+            if api.get("/health", timeout=10).status_code == 200:
                 return
         time.sleep(1)
     raise CheckoutError(f"the API does not answer at {api.base_url}")
@@ -613,15 +620,19 @@ def _free_port() -> int:
 
 
 class Forward:
-    """`kubectl port-forward` to the API. It ends by itself when a connection breaks, so every scenario looks first."""
+    """`kubectl port-forward` to the API. It ends by itself when a connection breaks, or stays and passes nothing on. So
+    every scenario looks first, and opens a new one if need be."""
 
     def __init__(self):
         self.port, self.process = _free_port(), None
 
     def up(self, api: httpx.Client) -> None:
-        if self.process is None or self.process.poll() is not None:
-            self.process = subprocess.Popen(["kubectl", "-n", "zta", "port-forward", "svc/api", f"{self.port}:8500"],
-                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self.process is not None and self.process.poll() is None:
+            with contextlib.suppress(CheckoutError):
+                return _wait_for(api, seconds=3)
+        self.down()
+        self.process = subprocess.Popen(["kubectl", "-n", "zta", "port-forward", "svc/api", f"{self.port}:8500"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         _wait_for(api)
 
     def down(self) -> None:
@@ -642,7 +653,7 @@ def on_aws() -> Iterator[Place]:
     forward, certificate = Forward(), out["certificate_pem"]
     trust = ssl.create_default_context(cadata=certificate)     # this one certificate and no other
     try:
-        with httpx.Client(base_url=f"http://127.0.0.1:{forward.port}", timeout=180, trust_env=False) as api:
+        with api_at(f"http://127.0.0.1:{forward.port}") as api:
             yield Place(api, out["app_url"] + "auth/realms/zta", out["app_url"], out["demo_logins"],
                         trust, hashlib.sha256(certificate.encode()).hexdigest()[:16], cloud=True, up=forward.up)
     finally:
@@ -654,7 +665,7 @@ def on_this_pc() -> Iterator[Place]:
     sys.path.insert(0, str(ROOT))
     from redteam import settings
     people = ("tom", "hana", "ben", "alice", "bob", "ada", *sorted(QUICKCART))
-    with httpx.Client(base_url=settings.API_URL, timeout=180, trust_env=False) as api:
+    with api_at(settings.API_URL) as api:
         yield Place(api, f"{settings.KEYCLOAK_URL}/realms/{settings.REALM}", settings.REDIRECT_URI,
                     {p: settings.password_for(p) for p in people})
 

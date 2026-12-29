@@ -92,6 +92,19 @@ Falco's report of the shell (13). `down.sh` then destroyed 147 of the 156 resour
 
 What went wrong on the way: B-289 to B-296 in the [issue log](issue-log.md). Not tried: an image that somebody else signed.
 
+## The second run, with the release key in AWS KMS (2026-12-29)
+
+The image was the one of commit `8bea1eb`, the first with a release that the key in KMS signed
+([ADR 0046](adr/0046-the-release-key-in-kms.md)). Logfire and Sentinel were off.
+
+- **The key:** `/health` and `python -m services.integrity verify` in the API's pod both name `e93c9aafc41a314d`. Every
+  program of ours is told to trust that key only, and the web researcher's newly signed Agent Card was accepted (7).
+- **The check of the image's signature** looks at pods and at containers added to them, and at nothing else (B-289). Seen
+  in Kyverno's own entries in the cluster.
+- **A container added to Vault's pod** was refused (tried without making one), as were the three tries of scenario 13.
+- **The scenarios:** in the first complete run 10 of 14 passed, and the other four broke off in the check script's own
+  connection (B-298). After its correction all 14 passed. Scenario 5 needs a person and was not repeated.
+
 ## Find a question in Logfire
 
 Every scenario in the report ends with its trace numbers. In Logfire's Live view, search for `trace_id = '...'`. One question

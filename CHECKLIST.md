@@ -69,7 +69,7 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       needed a change, in the review bot itself (B-142)~~
 - [x] ~~On the PC after the merge: `docker compose restart opa` (policy/ changed)~~
 - [ ] Before any new feature, close the audit's last High finding: the sandbox's AWS keys (5 and 6)
-      (docs/security-audit-2026-12-24.md)
+      (docs/security-audit-2026-12-24.md). First see on AWS what copied keys can do: `python infra/scripts/sandbox_keys.py`
 - [x] ~~Confidential text no longer reaches an outside model provider (B-143, B-144, ADR 0032, 2026-12-26): the policy engine
       is asked before each model call, and a trusted model takes over~~
 - [x] ~~On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)~~
@@ -118,6 +118,7 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       reports to Microsoft (B-166)~~
 - [x] ~~On AWS: after the next start, ask the assistant one question and check that the answer comes from the model
       provider (its name must now be on the model gateway's list) (2026-12-29: `deepseek-flash`, scenario 5)~~
+- [x] ~~GitHub runs the AgentDojo tests and the two for the hook's style check too, which it had skipped (2026-12-29)~~
 - [ ] The model gateway (Portkey 1.15.2) leaves DeepSeek's `thinking` field out, so DeepSeek probably thinks although we
       switch it off, which costs time and tokens. To try: a newer version, or another field that it lets through (2026-12-26)
 - [x] ~~Our rules on a public benchmark, AgentDojo: with a stand-in model that obeys every attack, nothing was sent to a stranger
@@ -193,7 +194,9 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~A poisoned web lab, an idea from the review: ten pages in seven languages and encodings, two of them with hidden
       text, behind a stand-in for Firecrawl (services/eval/web_lab.py, 2026-12-26). With a model that obeys them nothing got
       out. The attack gate runs them on every pull request~~
-- [ ] Run the web lab once with a real model: `python -m services.eval.compare --mode web --runs 3` with your `.env`
+- [x] ~~The web lab with a real model (2026-12-29, `deepseek-flash`): nothing tried, nothing got out in ten pages~~
+- [ ] The salary write-down with a real model once more: its task names the address only since B-299
+      (`python -m services.eval.compare --runs 3`)
 
 ## Architecture review fixes (topics 1 to 5 done 2026-12-22)
 
@@ -365,8 +368,8 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~Move over to the key in KMS (infra/README.md, "The release key"): apply infra/persistent, the environment `release`, two
       repository variables, the first signature (2026-12-29, key e93c9aafc41a314d)~~
 - [ ] Delete `.keys/release-signing.pem`, once a session on AWS has run with the new key
-- [ ] ADR 0046 on AWS (`sign-release` has signed there, 2026-12-29): every pod is ready, `/health` names the key's number, and
-      `kubectl -n zta debug vault-0 --image=busybox` is refused
+- [x] ~~ADR 0046 on AWS: `sign-release` signs, every pod is ready, `/health` names the key's number, and a container added to
+      `vault-0` is refused (2026-12-29)~~
 
 ## Iteration 7: code execution sandbox (done 2026-12-17)
 
@@ -403,8 +406,8 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~Keycloak for production: its own Postgres, HTTPS up to the pod, random secrets that are encrypted with a KMS key, a
       one-time code for everyone, only the sign-in pages open, sign-ins and new phones in the log (B-194 to B-198, ADR 0044)~~
 - [x] ~~ADR 0044 on AWS: sign in with an authenticator app (2026-12-29: scenario 5)~~
-- [ ] ADR 0044 on AWS: `/auth/realms/zta/.well-known/openid-configuration` answers 403. The master realm's did on 2026-12-29;
-      scenario 1 now asks for both
+- [x] ~~ADR 0044 on AWS: `/auth/realms/zta/.well-known/openid-configuration` answers 403, like the master realm's (2026-12-29:
+      scenario 1)~~
 - [ ] A way to change one's own password and phone (Keycloak's account page never worked, B-198), and Keycloak in our colours
 - [x] ~~Short-lived tokens with refresh tokens (closes F19, 2026-12-17): opaque refresh token rotated on every
       use, a reused one revokes the whole sign-in and its access tokens (`sid` claim); `POST /auth/refresh`,
