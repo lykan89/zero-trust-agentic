@@ -20,13 +20,15 @@ def images() -> list[str]:
 
 
 def scan(image: str) -> dict:
-    """Trivy's report about one image, read straight from its registry. The Trivy is the one that ci.yml uses."""
+    """Trivy's report about one image, read straight from its registry: the one for ARM, which our machines on AWS are
+    (infra/session). The Trivy is the one that ci.yml uses."""
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     trivy = next(name for name in re.findall(PINNED, ci) if name.startswith("aquasec/trivy:"))
     done = subprocess.run(
         ["docker", "run", "--rm", "-v", "trivy-cache:/root/.cache/trivy", "-v", f"{HERE}:/scan:ro", trivy, "image",
-         "--quiet", "--image-src", "remote", "--scanners", "vuln", "--severity", "HIGH,CRITICAL", "--ignore-unfixed",
-         "--ignorefile", "/scan/accepted.yaml", "--format", "json", image],
+         "--quiet", "--image-src", "remote", "--platform", "linux/arm64", "--scanners", "vuln",
+         "--severity", "HIGH,CRITICAL", "--ignore-unfixed", "--ignorefile", "/scan/accepted.yaml",
+         "--format", "json", image],
         capture_output=True, text=True, check=False)
     if done.returncode:
         raise SystemExit(f"{image}: Trivy did not work: {done.stderr[-2000:]}")

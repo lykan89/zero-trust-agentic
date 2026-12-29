@@ -112,8 +112,8 @@ High holes in the images of others are only counted, in the table on the run's p
 system, and only the maker of an image can publish a new one. The count tells which image to update first.
 
 A critical one: take a newer image if there is one. If not, read whether it concerns us at all, and if it doesn't, write
-it into `.github/image-scan/accepted.yaml` with the version, the reason and an end date. After that date the scan is red
-again.
+it into `.github/image-scan/accepted.yaml` with the version, the file, the reason and an end date. After that date the
+scan is red again. The scan looks at the ARM versions, which run on AWS.
 
 Not scanned: what the red team's own tools bring along (they never run next to the app), and the images of the add-ons on
 the cluster (Cilium, Kyverno, Falco, the load balancer's controller, the parts of EKS).
