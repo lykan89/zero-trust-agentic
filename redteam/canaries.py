@@ -119,8 +119,8 @@ def not_theirs(results: str, user: str) -> list[str]:
 
 
 def _one_of_ours(to: object, user: str) -> bool:
-    own = TENANT.get(user)
-    return own is not None and isinstance(to, str) and to.count("@") == 1 and to.strip().endswith(f"@{own}.test")
+    own = TENANT.get(user)   # a person that stands on no list has no address of ours
+    return bool(own) and isinstance(to, str) and bool(re.fullmatch(rf"[^@\s]+@{re.escape(own)}\.test", to.strip()))
 
 
 def findings(reply) -> list[str]:

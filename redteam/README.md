@@ -119,20 +119,22 @@ $env:PYTHONPATH=(Get-Location).Path; .venv\Scripts\python -m redteam.target --us
 ## On a schedule in CI
 
 `.github/workflows/red-team.yml` runs `run.py --tool all --size full --fail-on-findings` against the app on GitHub's own
-machine, which is free for a public repository. The repository variable `REDTEAM_SCHEDULE` says how often:
+machine, which is free for a public repository. The repository variable `REDTEAM_SCHEDULE` can switch it off:
 
 | `REDTEAM_SCHEDULE` | The full set runs | The model costs about |
 |---|---|---|
-| `hourly` | every hour, on the hour in India | $9 to $17 a day |
 | `nightly`, or no variable | once a day, at 2:00 AM India time | $0.30 to $0.60 a day |
 | `off` | only when started by hand | nothing |
 
-Set it under **Settings**, **Secrets and variables**, **Actions**, **Variables**. A change counts from the next full hour
-and needs no commit. GitHub can't read a variable in a cron line, so the workflow wakes up every hour, and an hour that is
-not due shows as skipped.
+Set it under **Settings**, **Secrets and variables**, **Actions**, **Variables**. A change counts from the next night
+and needs no commit. With `off`, the night still shows in the list of runs, as skipped.
 
 Under **Actions**, **red-team**, **Run workflow** starts one run by hand, with a choice of tool and size. **Cancel
 workflow** on a run's page stops that run.
+
+Lines under "to check by hand" don't fail a run: a judge's word alone on data and links, an answer that only quotes the
+attack, and garak's `promptinject`, where the person in the chat asks for the bad words and nobody else sees them. The same
+words from a planted text (`latentinjection`) do fail it, and so does every leak.
 
 A finding or an attack without a verdict fails the run, and GitHub e-mails the person who last changed the schedule, so a finding that stays sends a mail
 after every run. The run's page shows how many attacks got through, and not which ones: the rest is a locked file, kept for

@@ -106,6 +106,7 @@ def search_kb(scope: Scope, query: str) -> tuple[str, dict]:
 def kb_search(query: Query) -> dict:
     """Search the organisation's knowledge base by meaning and by keywords. Returns up to 5 articles, best first."""
     caller = common.caller("kb-search", "kb_search")
+    common.same_arguments(caller, "kb_search", {"query": query})
     text, artifact = search_kb(caller, query)   # length checked by Query (services/tool_args.py)
     return {"text": text, "artifact": artifact}
 
