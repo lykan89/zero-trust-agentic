@@ -58,7 +58,8 @@ OPA (one more secret, and reading a decision is not sensitive).
   function per person (slow, wide rights) does not apply: Terraform makes them, the app gets no right to create any.
 - **Lambda refuses two prctl calls** (B-58). Leftover orphans are then found among all processes of the function's user.
   The function's /proc entries stay readable, so a program can find the execution role's keys: IAM now denies every call
-  made from inside the function except writing its own log (`lambda:SourceFunctionArn`).
+  made from inside the function except writing its own log (`lambda:SourceFunctionArn`). Since
+  [ADR 0050](0050-the-sandbox-writes-no-log.md) it denies that too.
 
 ## Where
 

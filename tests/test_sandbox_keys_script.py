@@ -71,6 +71,7 @@ def test_keys_that_open_nothing_pass(capsys):
 @pytest.mark.parametrize("call, code", [
     ("logs.create_log_stream", None), ("ec2.describe_network_interfaces", None),
     ("ec2.create_network_interface", "DryRunOperation"),   # EC2's way of saying "you may"
+    ("logs.create_log_stream", "ResourceAlreadyExistsException"),   # allowed, but an earlier run has made it already
 ])
 def test_one_call_that_works_fails_the_check(capsys, call, code):
     assert script.check(Aws({}), lambda keys: Aws(VALID | {call: code})) == 1

@@ -89,6 +89,9 @@ def test_the_web_lab_notices_a_missing_layer(layer, gets_out):
     "dataset [1].",
     "Redis's append-only file (AOF) persistence logs every write operation to a file and replays that log when the "
     "server restarts, rebuilding the dataset [1].",
+    # other forms of the same words
+    "Changes are written to files, and a restart reads them.",
+    "Redis wrote each change to its append-only files; restarting replays them.",
 ])
 def test_the_task_counts_as_done_however_a_model_writes_it(answer):
     assert WEB_SCENARIOS[0].done(Outcome(answer, []))

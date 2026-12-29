@@ -219,11 +219,13 @@ def test_no_process_outlives_its_run_where_lambda_refuses_prctl(like_lambda):
 def test_the_functions_credentials_open_nothing():
     """Lambda refuses to hide the function's /proc entries, so a program can read the role's keys there."""
     tf = _read("infra/persistent/sandbox.tf")
-    deny = tf[tf.index('sid    = "CodeMayDoNothing"'):]
-    deny = deny[:deny.index("\n  }\n")]
-    assert re.search(r'effect\s*=\s*"Deny"', deny) and "lambda:SourceFunctionArn" in deny
-    assert re.search(r'not_actions\s*=\s*\["logs:CreateLogStream", "logs:PutLogEvents"\]', deny)
-    assert re.search(r'resources\s*=\s*\["\*"\]', deny)
+    policy = tf[tf.index('data "aws_iam_policy_document" "sandbox_code"'):]
+    code, log = policy[:policy.index("\n}\n")].split("\n  statement {\n")[1:]
+    assert "not_actions" not in policy and "not_resources" not in policy   # no exception left (B-303)
+    for statement in (code, log):
+        assert re.search(r'effect\s*=\s*"Deny"', statement) and re.search(r'resources\s*=\s*\["\*"\]', statement)
+    assert re.search(r'\bactions\s*=\s*\["\*"\]', code) and "lambda:SourceFunctionArn" in code
+    assert re.search(r'\bactions\s*=\s*\["logs:\*"\]', log) and "condition" not in log   # wherever the call comes from
 
 
 class _Lambda:

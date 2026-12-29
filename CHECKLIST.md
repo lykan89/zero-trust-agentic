@@ -68,8 +68,10 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       output (B-141). All its medium and high comments on the earlier pull requests were checked again too: one more
       needed a change, in the review bot itself (B-142)~~
 - [x] ~~On the PC after the merge: `docker compose restart opa` (policy/ changed)~~
-- [ ] Before any new feature, close the audit's last High finding: the sandbox's AWS keys (5 and 6)
-      (docs/security-audit-2026-12-24.md). First see on AWS what copied keys can do: `python infra/scripts/sandbox_keys.py`
+- [x] ~~See on AWS what copied sandbox keys can do (2026-12-29): 7 of 8 calls refused, writing the sandbox's own log was
+      open. The role may not do that any more either (B-303, ADR 0050)~~
+- [ ] Close the audit's last High finding, the sandbox's AWS keys (5 and 6, docs/security-audit-2026-12-24.md): apply
+      infra/persistent, then `python infra/scripts/sandbox_keys.py` has to say PASSED
 - [x] ~~Confidential text no longer reaches an outside model provider (B-143, B-144, ADR 0032, 2026-12-26): the policy engine
       is asked before each model call, and a trusted model takes over~~
 - [x] ~~On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)~~
