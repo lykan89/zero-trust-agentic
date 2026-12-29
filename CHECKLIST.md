@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-26 (each pod may ask only for the names it needs). Done items are ticked and struck out.
+Updated 2026-12-29 (tool tokens hold for one question, one red-team run a night). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -67,12 +67,12 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~The AI review of these two fixes found a gap in each: an IP address as a link (B-140), and the program's error
       output (B-141). All its medium and high comments on the earlier pull requests were checked again too: one more
       needed a change, in the review bot itself (B-142)~~
-- [ ] On the PC after the merge: `docker compose restart opa` (policy/ changed)
+- [x] ~~On the PC after the merge: `docker compose restart opa` (policy/ changed)~~
 - [ ] Before any new feature, close the audit's last High finding: the sandbox's AWS keys (5 and 6)
       (docs/security-audit-2026-12-24.md)
 - [x] ~~Confidential text no longer reaches an outside model provider (B-143, B-144, ADR 0032, 2026-12-26): the policy engine
       is asked before each model call, and a trusted model takes over~~
-- [ ] On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)
+- [x] ~~On the PC after the merge: `docker compose restart opa`, and `OPENAI_CLEARED_FOR=confidential` in `.env` (made-up data)~~
 - [ ] On AWS: ask about a ticket and check that the audit log names the Bedrock model (`model.confidential`)
 - [x] ~~The database needs no superuser any more, so it can move to Amazon RDS before real data goes in (B-145 to B-147,
       ADR 0033, 2026-12-26)~~
@@ -84,24 +84,24 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [ ] On AWS: ask for a web search and upload a file once, so each of these logins has worked there with its note
 - [x] ~~Uploads: nothing is stored without the scan for personal data, hidden HTML text goes or the file is refused, and
       every company has a limit (B-150 to B-154, ADR 0035, 2026-12-26)~~
-- [ ] On the PC after the merge: `docker compose restart opa`, and `PII_SCAN=on` in `.env`, or uploads are refused.
-      ADR 0035 has a query that finds documents that were stored without the scan
+- [x] ~~On the PC after the merge: `docker compose restart opa`, and `PII_SCAN=on` in `.env`, or uploads are refused.
+      ADR 0035 has a query that finds documents that were stored without the scan~~
 - [x] ~~An approval is good for one action, also for a web search or a program and after a crash, and the approval card
       shows the sentence that asked for the email (B-155 to B-158, ADR 0036, 2026-12-26)~~
-- [ ] On the PC after the merge: `python -m services.migrate`, then restart the API (seed/024)
+- [x] ~~On the PC after the merge: `python -m services.migrate`, then restart the API (seed/024)~~
 - [x] ~~A service of its own signs the tokens, and only for people who are signed in; the API holds no key, makes no signed
       notes and writes no approvals (B-159, ADR 0037, 2026-12-26). Vault's setup no longer loses a race on a brand-new
       database (B-160)~~
-- [ ] On the PC after the merge: `python -m services.env_file` (a random `VAULT_SECRET_ID_TOKENS` in `.env`),
-      `docker compose up vault-init`, `python -m services.migrate`, then restart the API (seed/025)
+- [x] ~~On the PC after the merge: `python -m services.env_file` (a random `VAULT_SECRET_ID_TOKENS` in `.env`),
+      `docker compose up vault-init`, `python -m services.migrate`, then restart the API (seed/025)~~
 - [ ] On AWS: the token service is a new pod. Send one email with a team lead's approval and ask for one web search
 - [x] ~~Whoever approves an email signs it with a passkey, on a page of its own, and the email server checks it (B-161, ADR
       0038, 2026-12-26). In the cluster only the email server reaches the mail server (B-162)~~
-- [ ] On the PC after the merge: `pip install -r requirements.txt`; `python -m services.env_file` (two more random
+- [x] ~~On the PC after the merge: `pip install -r requirements.txt`; `python -m services.env_file` (two more random
       secrets in `.env`); `docker compose up vault-init`; `docker compose rm -sf
       keycloak`, then `docker compose up -d keycloak`; `python -m services.migrate`; restart the API and the chat page; start
       `python -m services.approval_page` and set up a passkey for each person who approves (seed/026). An email that was
-      already waiting for an approval can't be signed any more: reject it and ask again
+      already waiting for an approval can't be signed any more: reject it and ask again~~
 - [ ] On AWS: trust the session's certificate on the approver's computer (infra/README.md, "The approval page"), set up two
       passkeys and send one email with both signatures. A domain with a real certificate would save that step
 - [x] ~~A sign-in ends only in the browser that started it, and a link can't put its own words on the sign-in page (B-163,
@@ -135,8 +135,28 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       somebody took away comes back that way. A test runs them all once more and compares; it found that the oldest file
       gave a demoted manager the old role back (B-181)~~
 
-Checked and not added: the scheduled red team is not switched off. It runs once a night, and the hours in between show as
-skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
+- [x] ~~A tool token holds for the question it was made for, also at the article search and the tickets (B-272, 2026-12-29)~~
+- [x] ~~One red-team run a night, or none (`REDTEAM_SCHEDULE`, redteam/README.md): no skipped runs in the hours between
+      (B-274, 2026-12-29)~~
+
+## Later: ready for real use (from about April 2027, or after the full teardown)
+
+This project shows what such controls can do. Before anybody runs it for real:
+
+- [ ] The API's database login reads all companies; split it, so that a taken-over API reads one
+- [ ] More than one copy of each service, updates without an interruption, and backups that were restored once as a test
+- [ ] Speed: one API process answers 4 to 5 questions a second with the scripted model
+- [ ] The parts that only exist for AWS (Lambda sandbox, KMS, Terraform) behind a choice, and the chart on another cluster
+- [ ] Single controls that another app can use, the signed approval first
+- [ ] After that, the lite, standard and paranoid versions
+
+Vanguard, the review bot, around April or May 2027, in its own repository:
+
+- [ ] A test set from the pull requests that were already judged, and a list of decisions made on purpose
+- [ ] The pull request's title and description as untrusted text, and the results of the CI checks
+- [ ] A second look that may only take comments back, with a small graph of who calls what
+- [ ] Compare files that do the same job: "the other tool servers check this, this one doesn't"
+- [ ] A ruleset on its main branch before anybody else gets write access
 
 ## Web researcher (built 2026-12-22, ADR 0026; off by default)
 
@@ -417,7 +437,8 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
       locks the rest for the owner's key, and attacks start only against an app on the same machine (B-210, ADR 0048,
       2026-12-26)~~
 - [x] ~~The key for the results: `redteam/results-key.crt` is its public half (2026-12-28)~~
-- [ ] Open the locked result of a night once with the private half (redteam/README.md, "Read the results")
+- [x] ~~Open the locked result of a night once with the private half (redteam/README.md, "Read the results"): done
+      2026-12-29 with the night of 2026-12-28, no leak (B-273)~~
 - [ ] A new token for Vanguard's relay before 2027-06-26 (ADR 0047)
 - [x] ~~Pre-push review (2026-12-20, B-39 to B-45): one port plan with every Docker port on 127.0.0.1
       (docs/setup.md, "Ports"); README, CHECKLIST, ADR index, faults and attack-test README brought up to date; stale
@@ -449,7 +470,7 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [x] ~~Microsoft Sentinel: collector, log store and nine tested rules (ADR 0031, docs/alerts.md). First run on AWS 2026-12-24:
       failed sign-ins, the kill switch and held uploads each raised their alarm, and the e-mail arrived~~
 - [x] ~~Red team on the local app: Promptfoo, PyRIT and garak (redteam/, docs/red-team-results.md, 2026-12-18); fixes B-30 to B-32~~
-- [x] ~~Red team in CI: the full set, hourly or nightly by the variable REDTEAM_SCHEDULE (redteam/README.md). First runs
+- [x] ~~Red team in CI: the full set, every night unless the variable REDTEAM_SCHEDULE is off (redteam/README.md). First runs
       2026-12-23 and 2026-12-24: nothing got through, PyRIT's hits were false alarms (B-110)~~
 - [x] ~~Ablation numbers: each control off in turn, results table (docs/eval-results.md, "Ablation")~~
 - [ ] Burp Suite pass with two tenant sessions against every object endpoint: guide and request script written 2026-12-23
@@ -457,4 +478,5 @@ skipped (`REDTEAM_SCHEDULE`, redteam/README.md).
 - [x] ~~Threat model and README limits (THREAT_MODEL.md, 2026-12-17)~~
 - [ ] Two write-ups: drafts written 2026-12-23. Open: edit and publish them
 - [x] ~~End-to-end test in the cloud: 2026-12-22 and 2026-12-23~~
-- [ ] Full teardown of what stays between sessions, leaving only the GitHub repo
+- [ ] The GitHub page: a description and topics
+- [ ] Full teardown of what stays between sessions, leaving only the GitHub repo. First everything above that says "On AWS"

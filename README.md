@@ -14,7 +14,7 @@ flowchart LR
     api -->|text with its labels| model[Chat model]
     api -->|may this run do this?| opa{{Policy engine<br>OPA}}
     api -->|who is asking| tokens[Token service]
-    tokens -->|token: one tool,<br>one call, one minute| gateway[Tool gateway]
+    tokens -->|token: one tool,<br>these arguments, one minute| gateway[Tool gateway]
     gateway -->|asks again| opa
     gateway --> read[Articles, tickets]
     gateway --> web[Web search]

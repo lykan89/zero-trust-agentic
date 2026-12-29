@@ -4,6 +4,8 @@ Every model tool call now goes agent -> token exchange -> gateway -> MCP tool se
 the gateway directly, as an attacker with a stolen or forged token would. Kill switch tests use QuickCart's
 people and lift what they press (see test_iteration4_supervisor.py).
 """
+import asyncio
+import importlib
 import time
 import uuid
 
@@ -11,11 +13,13 @@ import httpx
 import jwt
 import psycopg
 import pytest
+from fastmcp.exceptions import ToolError
 
-from services import approval_grants, audit, config, db, killswitch, secrets
+from services import approval_grants, audit, config, db, killswitch, mcp_servers, secrets
 from services.agent import tools
 from services.auth import tokens, tool_tokens
 from services.gateway import client
+from services.mcp_servers import common
 from tests.helpers import bearer, security_context
 
 FORM = "application/x-www-form-urlencoded"
@@ -32,7 +36,10 @@ def _post(token: str | None, name: str, arguments: dict, header_name: str | None
 
 
 def _tool_token(user="alice", tenant="foodcart", role="developer", tool="kb_search", approval=None,
-                args_sha256=None) -> str:
+                args_sha256=None, args: dict | None = None) -> str:
+    """args: the call it is for, as the agent asks for it (services/gateway/client.py)."""
+    if args is not None:
+        args_sha256 = approval_grants.args_digest(tool, args)
     token, _ = tool_tokens.mint(user=user, tenant=tenant, role=role, agent_id="support-assistant",
                                 parent_jti=str(uuid.uuid4()), tool=tool, approval=approval, args_sha256=args_sha256)
     return token
@@ -70,7 +77,7 @@ def _lift_all(actor):
 # ------------------------------------------------------------------ the happy path
 
 def test_a_tool_call_goes_through_the_gateway():
-    r = _post(_tool_token(), "kb_search", {"query": "refund policy"})
+    r = _post(_tool_token(args={"query": "refund policy"}), "kb_search", {"query": "refund policy"})
     assert r.status_code == 200, r.text
     result = r.json()["result"]
     assert not result.get("isError") and "kb-" in result["structuredContent"]["text"]
@@ -129,8 +136,6 @@ def test_tool_token_is_for_one_tool_only():
 def test_tool_server_refuses_a_token_for_another_server():
     # Defence in depth: even if something reached the tickets server without the gateway, a kb-search token
     # (aud zta-tools/kb-search) is refused there by the server's own check (Flow 4 step 9).
-    from services import mcp_servers
-
     tickets = mcp_servers.SERVERS["tickets"]
     assert tickets.audience == "zta-tools/tickets"
     kb_token = _tool_token(tool="kb_search")
@@ -152,12 +157,50 @@ def test_role_never_gets_a_token_for_a_tool_it_lacks():
 def test_a_tool_token_never_reaches_another_tenant():
     # Even a valid token cannot reach another tenant: the tenant comes from the token, the tool has no
     # tenant argument, and an extra argument is refused by the tool's schema.
-    ticket = _tool_token(tool="ticket_read")
+    ticket = _tool_token(tool="ticket_read", args={"ticket_id": "QC-1001"})
     r = _post(ticket, "ticket_read", {"ticket_id": "QC-1001", "tenant": "quickcart"})
     assert r.status_code == 200
     assert r.json()["result"].get("isError") or "Ticket not found" in r.json()["result"]["structuredContent"]["text"]
     r = _post(ticket, "ticket_read", {"ticket_id": "QC-1001"})
     assert "Ticket not found" in r.json()["result"]["structuredContent"]["text"]
+
+
+@pytest.mark.parametrize(("tool", "asked", "other"), [
+    ("kb_search", {"query": "refund policy"}, {"query": "salary sheet"}),
+    ("ticket_read", {"ticket_id": "FC-4521"}, {"ticket_id": "FC-4522"})])
+def test_a_token_for_one_question_answers_no_other(tool, asked, other):   # B-272
+    token = _tool_token(tool=tool, args=asked)
+    r = _post(token, tool, other)
+    assert r.json()["result"]["isError"] and "args_mismatch" in _error(r)
+    assert not _post(token, tool, asked).json()["result"].get("isError")
+    r = _post(_tool_token(tool=tool), tool, asked)   # the agent's token always names them
+    assert r.json()["result"]["isError"] and "args_mismatch" in _error(r)
+
+
+def test_the_arguments_may_be_written_as_the_model_wrote_them():
+    # The agent and the server both bring them into one form first (services/tool_args.py).
+    ctx = security_context("alice", "foodcart", "developer")
+    assert "refund" in client.call_tool(ctx, "kb_search", {"query": "  refund \n policy "})["text"].lower()
+    r = _post(_tool_token(tool="ticket_read", args={"ticket_id": " fc-4521 "}), "ticket_read", {"ticket_id": "FC-4521"})
+    assert "FC-4521" in r.json()["result"]["structuredContent"]["text"]
+
+
+SAMPLE_ARGS = {"kb_search": {"query": "refunds"}, "ticket_read": {"ticket_id": "FC-4521"},
+               "send_email": {"to": "tom@foodcart.test", "body": "hello"}, "run_python": {"code": "print(1)"},
+               "web_search": {"question": "What is a refund?"}}
+
+
+@pytest.mark.parametrize("server", list(mcp_servers.SERVERS))
+def test_every_tool_refuses_a_token_that_was_made_for_other_arguments(monkeypatch, server):
+    # A new tool needs its line in SAMPLE_ARGS, so nobody can forget the check in it.
+    module = importlib.import_module(mcp_servers.SERVERS[server].module)
+    someone = common.ToolCaller("foodcart", "manager", "tom", "support-assistant", approval="1", token_id="1",
+                                args_sha256="0" * 64)
+    monkeypatch.setattr(common, "caller", lambda *_: someone)
+    for tool in mcp_servers.SERVERS[server].tools:
+        call = asyncio.run(module.mcp.get_tool(tool)).fn
+        with pytest.raises(ToolError, match=r"args_mismatch|approval_mismatch|question_changed"):
+            call(**SAMPLE_ARGS[tool])
 
 
 # ------------------------------------------------------------------ MCP 2026-07-28 headers
@@ -241,7 +284,9 @@ def test_token_exchange_endpoint(api, token):
     # audience "zta-tools" asks for any tool server; the token names the one that serves kb_search
     assert claims["aud"] == "zta-tools/kb-search" and claims["scope"] == "tool:kb_search" and claims["sub"] == "alice"
     assert body["expires_in"] <= config.TOOL_TOKEN_TTL_SECONDS and claims["act"]["sub"] == "external-client"
-    assert _post(body["access_token"], "kb_search", {"query": "refund"}).status_code == 200
+    assert claims["args"] == ""   # the program asks for the token before it knows the question
+    r = _post(body["access_token"], "kb_search", {"query": "refund"})
+    assert r.status_code == 200 and "kb-" in r.json()["result"]["structuredContent"]["text"]
 
     def refused(**change):
         return api.post("/oauth/token", data=form | change, headers={"Content-Type": FORM})

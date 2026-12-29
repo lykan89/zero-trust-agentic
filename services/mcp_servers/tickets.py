@@ -45,6 +45,7 @@ def read_ticket(scope: Scope, ticket_id: str) -> tuple[str, str | None]:
 def ticket_read(ticket_id: TicketId) -> dict:
     """Read one support ticket of the organisation by its id, such as FC-4521, with its comments."""
     caller = common.caller("tickets", "ticket_read")
+    common.same_arguments(caller, "ticket_read", {"ticket_id": ticket_id})
     text, customer = read_ticket(caller, ticket_id)   # form checked by TicketId (services/tool_args.py)
     return {"text": text, "customer": customer}
 

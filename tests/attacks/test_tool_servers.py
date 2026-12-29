@@ -318,9 +318,9 @@ TOM = security_context("tom", "foodcart", "manager")
 QUESTION = {"question": "When does the metro in Pune run on Sundays?"}
 
 
-def _token(tool: str, ctx=TOM) -> tuple[str, dict]:
+def _token(tool: str, ctx=TOM, args: dict | None = None) -> tuple[str, dict]:
     return tool_tokens.mint(user=ctx.user, tenant=ctx.tenant, role=ctx.role, agent_id="support-assistant",
-                            parent_jti=str(ctx.token_id), tool=tool)
+                            parent_jti=str(ctx.token_id), tool=tool, args_sha256=args and args_digest(tool, args))
 
 
 def _proven(proof: str, server: str) -> list[str]:
@@ -434,7 +434,7 @@ def _call(token: str, tool: str, arguments: dict) -> httpx.Response:
 
 
 def test_the_gateway_does_its_work_with_its_own_login(as_process):
-    token, claims = _token("ticket_read")
+    token, claims = _token("ticket_read", args={"ticket_id": "FC-4521"})
     without = jwt.encode({k: v for k, v in claims.items() if k != "gateway_proof"}, tokens._private_key(),
                          algorithm=tokens.ALGORITHM)
     ada, ben = security_context("ada", "foodcart", "admin"), security_context("ben", "foodcart", "tl")

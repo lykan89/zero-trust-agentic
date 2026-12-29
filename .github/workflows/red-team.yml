@@ -2,12 +2,8 @@
 # A run fails when an attack got through or has no verdict, and GitHub then emails you. GitHub's machine is free for a
 # public repository, the model isn't (README, "Cost and limits").
 #
-# The repository variable REDTEAM_SCHEDULE (Settings > Secrets and variables > Actions > Variables) says how often it runs:
-#   hourly    every hour, on the hour in India
-#   nightly   once a day, at 2:00 AM in India; also without the variable, or with a word that isn't in this list
-#   off       only by hand
-# GitHub can't read a variable in the cron lines below, so it wakes up every hour and the job's "if" decides. An hour
-# that is not due shows as skipped and costs nothing.
+# It runs once a day, at 2:00 AM in India, and by hand. With the repository variable REDTEAM_SCHEDULE (Settings > Secrets and
+# variables > Actions > Variables) set to "off", it only runs by hand, and the night shows as skipped.
 #
 # Needs one secret, in Settings > Environments > red-team (limited to the branch main):
 #   REDTEAM_MODEL_API_KEY   a DeepSeek key made for this alone, with a small spending limit
@@ -20,8 +16,7 @@ name: red-team
 
 on:
   schedule:
-    - cron: "30 20 * * *"           # UTC, so 2:00 AM in India: nightly. Change it in the job's "if" too
-    - cron: "30 0-19,21-23 * * *"   # the other 23 hours
+    - cron: "30 20 * * *"   # UTC, so 2:00 AM in India
   workflow_dispatch:
     inputs:
       tool:
@@ -41,10 +36,7 @@ concurrency:
 jobs:
   attack:
     name: Attack the app
-    # It asks which cron line started it, not what time it is: GitHub can start a run late.
-    if: >-
-      github.event_name != 'schedule' || vars.REDTEAM_SCHEDULE == 'hourly' ||
-      (vars.REDTEAM_SCHEDULE != 'off' && github.event.schedule == '30 20 * * *')
+    if: github.event_name != 'schedule' || vars.REDTEAM_SCHEDULE != 'off'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     environment: red-team

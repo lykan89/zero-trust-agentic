@@ -294,7 +294,8 @@ agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-0
 - **MCP tool servers** (services/mcp_servers/, one per tool: kb-search, tickets, email,
   code-runner, web), built with FastMCP and served stateless over Streamable HTTP (spec 2026-07-28: no initialize handshake, no session id; each
   request carries its protocol version and client info in `_meta`). It checks the tool token again and
-  takes the tenant, role and user only from it. send_email asks OPA again, checks the approvers' signatures and spends an
+  takes the tenant, role and user only from it. It refuses arguments that the token was not made for. send_email asks
+  OPA again, checks the approvers' signatures and spends an
   approval grant for exactly the email it received (below).
 - **Tool gateway** (services/gateway/main.py): the only way in. It accepts only `POST /mcp` with a tool
   token (audience `zta-tools/<server>`, the server of the tool named in `Mcp-Name`; your access token for the API is refused, and a tool token is refused by
@@ -321,7 +322,9 @@ agent --run ticket--> token service --> tool token (one tool, 60 s) --MCP 2026-0
   the grant in Postgres (`consume_approval()`, its own login). A changed recipient, subject or body, another
   person's grant, an expired grant or a second send with the same grant is refused. The gateway spends the approval of a
   program or a web search in the same way, and a call of a run has one approval, also after a crash (ADR 0036). So is a grant without its
-  approvers: Postgres checks them when it is saved and when it is spent (ADR 0029). Other clients can use `POST /oauth/token`; the agent is identified by a Client ID
+  approvers: Postgres checks them when it is saved and when it is spent (ADR 0029). Other clients can use `POST /oauth/token`
+  for the article search and the tickets, and such a token is good for any question in its minute; the agent
+  is identified by a Client ID
   Metadata Document (`GET /.well-known/oauth-client/support-assistant.json`; web-researcher has its own), and
   `GET /.well-known/oauth-authorization-server` describes the endpoint. send_email tokens are never issued
   there: only inside an approved run.

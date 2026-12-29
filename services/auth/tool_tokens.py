@@ -14,9 +14,10 @@ For each tool call the agent exchanges it for a tool token that is good for one 
     parent_jti, parent_iat  the access token it came from and when that was issued, so a kill switch that revokes that
                 token also stops every tool token made from it (the gateway checks)
     approval    for an approved call: the id of its approval grant (services/approval_grants.py), else empty
-    args        the SHA-256 of the call's canonical arguments. The email server, the code runner and the web server
-                refuse any others. The email server or the gateway uses the grant up, so an approval works once.
-                Empty in a token from POST /oauth/token for a person's own client: those three refuse it
+    args        the SHA-256 of the call's canonical arguments. Every tool server refuses any others. The email server or
+                the gateway uses the grant up, so an approval works once.
+                Empty in a token from POST /oauth/token for a person's own program. Such a token is only good for
+                kb_search and ticket_read, and the other three servers refuse it
     scope_proof  for the kb-search, tickets and web servers: Postgres's own signed note of tenant, role, user and
                 server. Their database logins do nothing without it, so they can't name another company (seed/020, 023,
                 ADR 0029)
@@ -58,6 +59,7 @@ from .models import SecurityContext
 from .tickets import ExchangeRefused
 
 GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
+OWN_PROGRAM = "external-client"   # the agent in a token that a person's own program fetched (policy/data.json)
 ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
 JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
 
@@ -208,7 +210,7 @@ def exchange_http(form: dict[str, str]) -> dict[str, Any]:
     person = _access_token(form.get("subject_token", ""))
     if tool in policy.needs_approval():
         raise ExchangeRefused("invalid_scope", f"{tool} needs an approved request; it is only issued inside a run.")
-    token, minted = mint(user=person.user, tenant=person.tenant, role=person.role, agent_id="external-client",
+    token, minted = mint(user=person.user, tenant=person.tenant, role=person.role, agent_id=OWN_PROGRAM,
                          parent_jti=str(person.token_id), parent_iat=person.issued_at.timestamp(), tool=tool,
                          client_id=form.get("client_id"))
     return _answer(token, minted)

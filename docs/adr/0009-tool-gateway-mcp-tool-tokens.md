@@ -17,7 +17,10 @@ Tools ran inside the agent's process with the person's full access token.
 
 ## Why
 
-One choke point to decide and record; a stolen tool token is worth one tool for one minute.
+One choke point to decide and record; a stolen tool token is worth one tool for one minute, and since 2026-12-29 only with
+the arguments it was made for: every tool server compares them with the digest in the token (B-272). It can still ask the
+same question twice in that minute, except where an approval is used up. A token that a person's own program fetches at
+`POST /oauth/token` names no arguments; it works for the article search and the tickets only.
 
 ## Consequences
 
