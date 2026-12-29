@@ -26,7 +26,8 @@ STATE = {
     "roles": "SELECT rolname, rolsuper, rolinherit, rolcanlogin, rolbypassrls, rolconfig::text FROM pg_roles "
              "WHERE rolname LIKE 'zta%'",
     "memberships": "SELECT roleid::regrole::text, member::regrole::text, admin_option, inherit_option, set_option "
-                   "FROM pg_auth_members",
+                   "FROM pg_auth_members WHERE roleid::regrole::text NOT LIKE '\"v-%' "
+                   "AND member::regrole::text NOT LIKE '\"v-%'",   # Vault's logins come and go by themselves
 }
 
 

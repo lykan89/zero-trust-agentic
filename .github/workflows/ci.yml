@@ -1,7 +1,8 @@
 # Pull-request pipeline (build guide day 14, CHECKLIST "Finish"). Every pull request and every push to main runs:
 #   policy   - OPA's own unit tests for policy/ (docker compose run --rm opa test /policy -v)
 #   secrets  - gitleaks over the whole git history (reviewed false positives: .gitleaks.toml)
-#   trivy    - Trivy on the repository: known-vulnerable packages, secrets, misconfigurations (infra/ included)
+#   trivy    - Trivy on the repository: known-vulnerable packages, secrets, misconfigurations (infra/ included);
+#              weekly-scan.yml looks once a week for what became known since, also in the images of others
 #   terraform - terraform fmt -check and validate for the four stacks in infra/ (no AWS access, no state)
 #   semgrep  - our own rules for the code in services/ (semgrep/, docs/code-scanning.md), after the rules' own tests
 #   tests    - the full pytest suite (attack tests included) against the real services from docker-compose.yml,
@@ -67,12 +68,14 @@ jobs:
         with:
           persist-credentials: false
       - name: trivy fs
-        # Fails on HIGH or CRITICAL findings that have a fix. requirements.txt pins exact versions, so a finding
-        # here means: upgrade that package deliberately, run the suite, commit.
+        # Fails on HIGH or CRITICAL findings that have a fix. Every version is pinned, so a finding here means: upgrade
+        # that package deliberately, run the suite, commit. Trivy goes by a file's name: without the pattern it passes
+        # over requirements.lock, which has all packages, and sees only those that we name ourselves (B-277).
         run: >-
           docker run --rm -v "$PWD:/src:ro"
           aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
           fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed
+          --file-patterns 'pip:requirements.*\.(txt|lock)$'
           --ignorefile /src/.trivyignore.yaml --exit-code 1 /src
 
   terraform:

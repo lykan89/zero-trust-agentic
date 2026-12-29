@@ -54,9 +54,24 @@ def _digest(name: str) -> str:
 
 
 def migrate() -> None:
-    """Brings an existing database up to date, as the owner: the static login of "app", or with Vault a
-    15-minute login of the migrate identity that acts as the owner (services/secrets.py). Then the checkpoint
-    tables (iteration 4). Records each file's SHA-256 in schema_migrations."""
+    """Brings an existing database up to date, then the checkpoint tables (iteration 4). Everything in the first part is
+    one transaction. When Postgres ends it because of a deadlock (its own clean-up may work on the same table), nothing
+    of it stays, so it simply starts again (B-279)."""
+    for last_try in (False, False, True):
+        try:
+            _run_migrations()
+            break
+        except psycopg.errors.DeadlockDetected:
+            if last_try:
+                raise
+            logfire.warn("the migration met a deadlock and starts again")
+    from services.agent import checkpoint
+    checkpoint.setup()
+
+
+def _run_migrations() -> None:
+    """As the owner: the static login of "app", or with Vault a 15-minute login of the migrate identity that acts as the
+    owner (services/secrets.py). Records each file's SHA-256 in schema_migrations."""
     with psycopg.connect(secrets.admin_database_url()) as conn:
         secrets.assume_owner_role(conn)
         for name in MIGRATIONS:
@@ -72,8 +87,6 @@ def migrate() -> None:
         for name in MIGRATIONS:
             conn.execute("INSERT INTO schema_migrations (name, sha256) VALUES (%s, %s) ON CONFLICT (name) DO UPDATE "
                          "SET sha256 = EXCLUDED.sha256, applied_at = now()", (name, _digest(name)))
-    from services.agent import checkpoint
-    checkpoint.setup()
 
 
 def check_runtime_logins(*logins: str) -> None:

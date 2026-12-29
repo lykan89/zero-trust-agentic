@@ -1,4 +1,4 @@
-# Code scanning: SonarQube, our own Semgrep rules and the attack gate
+# Code scanning: SonarQube, our own Semgrep rules, the attack gate and known holes
 
 Before a commit run gitleaks, Ruff and ShellCheck. On a pull request run the AI review, Trivy, the OPA tests, the whole
 test suite, and these three, each of which finds something the others can't:
@@ -97,3 +97,23 @@ attacks that got something out.
 
 In CI it runs in the job `tests`, after `pytest`, where Postgres and OPA run and the search index is filled. On your PC
 start the app or the tests once before it, for the same reason.
+
+## 4. Known holes in what others wrote
+
+We name 26 Python packages, and 161 more come with them. Next to our own image run nine of other people.
+
+| What | When | Red when |
+| --- | --- | --- |
+| All packages in `requirements.lock` and the other lists | Every pull request (`ci.yml`, Trivy) | High or critical, and a newer version fixes it |
+| Our own image, with its operating system | Every release (`release.yml`) and every Monday, built anew (`weekly-scan.yml`) | The same |
+| The images of others: every one pinned in `deploy/chart/values.yaml` and `deploy/log-shipper/values.yaml` | Every Monday, and when one of the two files changes (`weekly-scan.yml`) | Critical, a newer version fixes it, and we didn't accept it |
+
+High holes in the images of others are only counted, in the table on the run's page. Most are in the images' own operating
+system, and only the maker of an image can publish a new one. The count tells which image to update first.
+
+A critical one: take a newer image if there is one. If not, read whether it concerns us at all, and if it doesn't, write
+it into `.github/image-scan/accepted.yaml` with the version, the reason and an end date. After that date the scan is red
+again.
+
+Not scanned: what the red team's own tools bring along (they never run next to the app), and the images of the add-ons on
+the cluster (Cilium, Kyverno, Falco, the load balancer's controller, the parts of EKS).

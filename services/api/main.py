@@ -63,7 +63,7 @@ Run: uvicorn services.api.main:app --reload --port 8500   (http://localhost:8500
 """
 from services import observability  # first: turns on LangChain's OTel tracing before langchain loads
 
-observability.setup("zta-api")
+observability.setup("zta-api", continue_trace=True)
 
 import json  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402

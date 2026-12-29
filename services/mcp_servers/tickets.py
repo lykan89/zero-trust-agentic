@@ -54,4 +54,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = Standalone(http_app(), "zta-mcp-tickets")
+app = Standalone(http_app(), "zta-mcp-tickets", continue_trace=True)

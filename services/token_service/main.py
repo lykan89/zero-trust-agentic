@@ -184,4 +184,4 @@ def _answer(**body: Any) -> JSONResponse:
     return JSONResponse(body, headers=NO_STORE)
 
 
-app = observability.Standalone(api, "zta-tokens")
+app = observability.Standalone(api, "zta-tokens", continue_trace=True)

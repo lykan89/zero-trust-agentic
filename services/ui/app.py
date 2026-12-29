@@ -61,7 +61,7 @@ from services import observability  # noqa: E402  (before anything that loads la
 from services import config  # noqa: E402
 from services.auth import keycloak  # noqa: E402
 
-observability.setup("zta-ui", continue_trace=False)   # open to the internet: every turn starts its own trace
+observability.setup("zta-ui")   # no continue_trace: open to the internet, so every turn starts its own trace
 import logfire  # noqa: E402
 
 ORANGE = "#FF8C1A"  # matches primaryColor in .streamlit/config.toml

@@ -3,10 +3,12 @@ machine: the collector is a small web server of the test's own."""
 import contextlib
 import gzip
 import os
+import socket
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import httpx
 import logfire
@@ -25,14 +27,19 @@ CALLER = {"traceparent": f"00-{TRACE}-b7ad6b7169203331-01"}
 @pytest.fixture
 def outgoing_calls():
     """Outgoing calls carry the trace, as setup() arranges it in every service."""
-    logfire.instrument_httpx()
+    ours = not HTTPXClientInstrumentor().is_instrumented_by_opentelemetry
+    if ours:
+        logfire.instrument_httpx()
     yield
-    HTTPXClientInstrumentor().uninstrument()
+    if ours:
+        HTTPXClientInstrumentor().uninstrument()
 
 
-def _traces(capfire) -> dict[str, int]:
-    """Span name -> trace id."""
-    return {s["name"]: s["context"]["trace_id"] for s in capfire.exporter.exported_spans_as_dict()}
+def _traces(capfire, name: str) -> set[int]:
+    """The traces that the spans of this name belong to (or whose name begins like this)."""
+    found = {s["context"]["trace_id"] for s in capfire.exporter.exported_spans_as_dict() if s["name"].startswith(name)}
+    assert found, name
+    return found
 
 
 def test_the_gateway_and_the_tool_server_continue_the_callers_trace(capfire, outgoing_calls):
@@ -40,10 +47,10 @@ def test_the_gateway_and_the_tool_server_continue_the_callers_trace(capfire, out
     with logfire.span("the question"):
         client.call_tool(alice, "kb_search", {"query": "refund policy"})
         asked_in = observability.trace_id()
-    seen = _traces(capfire)
-    here = seen["the question"]
-    assert seen["tool kb_search"] == here
-    assert next(trace for name, trace in seen.items() if name.startswith("gateway ")) == here
+    here = _traces(capfire, "the question")
+    assert len(here) == 1
+    assert _traces(capfire, "tool kb_search") == here
+    assert _traces(capfire, "gateway ") == here
     # The audit row names the same trace, so it leads from the person to everything that happened.
     row = next(r for r in audit.tail(alice, 20) if r["event"] == "gateway.decision")
     assert row["detail"]["trace_id"] == asked_in
@@ -66,22 +73,31 @@ async def _notes_a_span(scope, receive, send):
 
 
 def test_a_program_of_its_own_continues_the_trace(capfire):
-    assert _ask(observability.Standalone(_notes_a_span, "zta-test"), **CALLER) == 200
-    assert _traces(capfire)["inside"] == int(TRACE, 16)
+    assert _ask(observability.Standalone(_notes_a_span, "zta-test", continue_trace=True), **CALLER) == 200
+    assert _traces(capfire, "inside") == {int(TRACE, 16)}
 
 
 def test_a_page_open_to_the_internet_takes_no_trace_from_its_visitors(capfire):
-    """The approval page is reached from outside: a stranger could otherwise write into somebody's trace."""
+    """The approval page is reached from outside: a stranger could otherwise write into somebody's trace. A program that
+    says nothing about it takes none either (B-281)."""
     from services.approval_page.main import app
     assert app.continue_trace is False
-    assert _ask(observability.Standalone(_notes_a_span, "zta-test", continue_trace=False), **CALLER) == 200
-    assert _traces(capfire)["inside"] != int(TRACE, 16)
+    assert _ask(observability.Standalone(_notes_a_span, "zta-test"), **CALLER) == 200
+    assert _traces(capfire, "inside") != {int(TRACE, 16)}
+
+
+def test_only_programs_that_nobody_outside_can_reach_continue_a_trace():
+    """The two pages open to the internet may not say continue_trace anywhere, also not where they start on a PC."""
+    services = Path(observability.__file__).parent
+    says = {str(f.relative_to(services).parts[0]) for f in services.rglob("*.py")
+            if "continue_trace=True" in f.read_text(encoding="utf-8")}
+    assert says == {"api", "gateway", "mcp_servers", "a2a", "token_service"}
 
 
 @pytest.mark.parametrize("header", ["", "nonsense", f"00-{'0' * 32}-b7ad6b7169203331-01", "\x00"])
 def test_a_broken_trace_header_changes_nothing(capfire, header):
-    assert _ask(observability.Standalone(_notes_a_span, "zta-test"), traceparent=header) == 200
-    assert _traces(capfire)["inside"] not in (0, int(TRACE, 16))
+    assert _ask(observability.Standalone(_notes_a_span, "zta-test", continue_trace=True), traceparent=header) == 200
+    assert not _traces(capfire, "inside") & {0, int(TRACE, 16)}
 
 
 @contextlib.contextmanager
@@ -136,9 +152,10 @@ def test_what_reaches_the_collector_went_through_the_privacy_filter():
         assert secret not in sent, secret
 
 
-def test_a_collector_that_is_gone_stops_nobody():
+def test_a_collector_that_never_answers_stops_nobody():
     code = "import time; start = time.monotonic()\nwith logfire.span('hello'): pass\nprint(time.monotonic() - start)"
-    done = _run_service(code, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="http://127.0.0.1:9/v1/traces",
-                        OTEL_EXPORTER_OTLP_TIMEOUT="1")
+    with socket.create_server(("127.0.0.1", 0)) as silent:   # takes the connection and says nothing
+        address = f"http://127.0.0.1:{silent.getsockname()[1]}/v1/traces"
+        done = _run_service(code, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=address, OTEL_EXPORTER_OTLP_TIMEOUT="3")
     assert done.returncode == 0, done.stderr
     assert float(done.stdout) < 1   # sent in the background: the answer never waits for it

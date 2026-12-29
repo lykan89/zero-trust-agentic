@@ -289,4 +289,4 @@ class Gateway:
 
 
 gateway = Gateway()   # the one the API runs inside its own process (services/gateway/client.py)
-app = Standalone(gateway, "zta-gateway")
+app = Standalone(gateway, "zta-gateway", continue_trace=True)

@@ -98,4 +98,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = Standalone(http_app(), "zta-mcp-email")
+app = Standalone(http_app(), "zta-mcp-email", continue_trace=True)

@@ -113,7 +113,8 @@ scripted model and a fake Firecrawl, so the suite never calls a paid API. The po
 `docker compose run --rm opa test /policy -v`. Attack tests and what each proves: tests/attacks/README.md.
 
 CI (`.github/workflows/ci.yml`) runs the same suite and the policy tests on every pull request and push to
-`main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`.
+`main`, against the same Docker services, plus gitleaks, Trivy and `python -m services.integrity verify`. Once a week
+`weekly-scan.yml` looks for holes that became known since (docs/code-scanning.md, part 4).
 [Vanguard](https://github.com/lykan89/vanguard), a bot with a repository of its own, also has an AI review each pull request
 and comments on it (docs/adr/0047).
 
