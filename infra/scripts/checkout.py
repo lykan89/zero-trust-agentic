@@ -636,8 +636,16 @@ class Forward:
         _wait_for(api)
 
     def down(self) -> None:
-        if self.process is not None:
-            self.process.terminate()
+        """Stops the tunnel and waits until it has let go of the port, which the next one takes."""
+        if self.process is None:
+            return
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=5)
+        self.process = None
 
 
 @contextlib.contextmanager

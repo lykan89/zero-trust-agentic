@@ -96,9 +96,8 @@ def _calls(thief: Any, function: dict) -> dict[str, Callable[[], Any]]:
 def check(owner: Any, session_with: Callable[[dict[str, str]], Any]) -> int:
     function = _sandbox(owner)
     keys = _keys_from(owner, function)
-    if len(keys) < 3:
-        print("The program found no keys. Nothing to try.")
-        return 0
+    if set(keys) != {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}:
+        raise CheckError("not all three keys were found, so nothing was tried against AWS")
     thief = session_with(keys)
     try:
         who = thief.client("sts").get_caller_identity()["Arn"]     # always allowed, so it tells good keys from bad ones

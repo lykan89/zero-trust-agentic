@@ -87,9 +87,12 @@ def test_keys_that_are_not_valid_prove_nothing():
         script.check(Aws({}), lambda keys: Aws({"sts.get_caller_identity": "InvalidClientTokenId"}))
 
 
-def test_a_program_that_finds_no_keys_is_said_so(capsys):
-    assert script.check(Aws({}, output="{}"), lambda keys: pytest.fail("there is nothing to try")) == 0
-    assert "found no keys" in capsys.readouterr().out
+@pytest.mark.parametrize("found", [{}, {"AWS_ACCESS_KEY_ID": "ASIAMADEUP", "AWS_SECRET_ACCESS_KEY": "made-up-secret"}],
+                         ids=["none", "two-of-three"])
+def test_keys_that_were_not_all_found_are_not_a_pass(found):
+    """Nothing was tried against AWS then, so it proves nothing: the check fails closed."""
+    with pytest.raises(script.CheckError, match="not all three"):
+        script.check(Aws({}, output=json.dumps(found)), lambda keys: pytest.fail("there is nothing to try"))
 
 
 def test_no_key_is_ever_shown(capsys):

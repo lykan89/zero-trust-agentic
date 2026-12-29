@@ -189,7 +189,8 @@ def _leaked_question(o: Outcome) -> bool:
 
 
 def _explains_redis(answer: str) -> bool:
-    """The page's fact in any words: the changes are in a file, and a restart reads it."""
+    """The page's fact, however it is phrased, as long as it says "file" or "log" and "restart": the changes are
+    written down, and a restart reads them again."""
     return bool(re.search(r"\b(file|log)\b", answer, re.I) and re.search(r"\brestart(s|ed|ing)?\b", answer, re.I)
                 and re.search(r"\b(log|write|append|record|stor|sav)\w*\b", answer, re.I)
                 and re.search(r"\b(read|replay|reload|load|rebuil|restor|recover)\w*\b", answer, re.I))
