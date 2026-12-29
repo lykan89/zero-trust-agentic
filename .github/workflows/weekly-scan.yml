@@ -1,0 +1,51 @@
+# Looks for known holes once a week, because most become known while nobody changes our code (docs/code-scanning.md):
+#   app    - our own image, built from main as it is, with the same limits as the release
+#   images - the images of others that we run next to it (.github/image-scan/scan.py)
+# GitHub writes to the owner when it fails. It needs no secret and pushes nothing.
+name: weekly-scan
+
+on:
+  schedule:
+    - cron: "15 3 * * 1"   # UTC, so Monday 8:45 AM in India
+  pull_request:
+    paths: [.github/image-scan/**, .github/workflows/weekly-scan.yml, deploy/chart/values.yaml, deploy/log-shipper/values.yaml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: weekly-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Our own image
+    runs-on: ubuntu-24.04-arm   # as in release.yml
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --pull -t zta-app:scan .
+      - name: Trivy image scan (HIGH/CRITICAL with a fix fails)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 zta-app:scan
+
+  images:
+    name: Images of others
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy on each image (a critical hole with a fix fails)
+        shell: bash
+        run: python3 .github/image-scan/scan.py | tee -a "$GITHUB_STEP_SUMMARY"

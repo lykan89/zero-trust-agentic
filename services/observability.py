@@ -73,9 +73,9 @@ def fastapi_options() -> dict[str, Any]:
     return {"capture_headers": False, "request_attributes_mapper": fastapi_request_attributes}
 
 
-def setup(service_name: str, continue_trace: bool = True) -> None:
+def setup(service_name: str, continue_trace: bool = False) -> None:
     """Configure Logfire once per process. Safe to call on every Streamlit rerun. continue_trace: whether a request may
-    name the trace it belongs to; not in a program that is open to the internet."""
+    name the trace it belongs to. Only for a program that nobody but our own programs can reach."""
     global _done
     if _done:
         return
@@ -243,7 +243,7 @@ class Standalone:
     processes of their own (the cloud) they would otherwise log nothing. Importing the module sets up nothing.
     continue_trace: as in setup()."""
 
-    def __init__(self, app: Any, service_name: str, continue_trace: bool = True):
+    def __init__(self, app: Any, service_name: str, continue_trace: bool = False):
         self.inner_app, self.service_name, self.continue_trace = app, service_name, continue_trace
         self._answer = ContinuesTrace(app) if continue_trace else app
 

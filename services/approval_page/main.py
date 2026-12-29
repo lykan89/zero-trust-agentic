@@ -352,5 +352,5 @@ def sign(email_id: UUID, req: Signature, who: Here) -> dict[str, str]:
     return {"status": "signed"}
 
 
-# Open to the internet: a visitor must not be able to name the trace of somebody else.
-app = observability.Standalone(api, "zta-approval-page", continue_trace=False)
+# No continue_trace: the page is open to the internet, and a visitor must not name the trace of somebody else.
+app = observability.Standalone(api, "zta-approval-page")

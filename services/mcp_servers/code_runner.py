@@ -44,4 +44,4 @@ def http_app():
     return common.http_app(mcp)
 
 
-app = Standalone(http_app(), "zta-mcp-code-runner")
+app = Standalone(http_app(), "zta-mcp-code-runner", continue_trace=True)

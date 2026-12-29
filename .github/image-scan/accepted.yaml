@@ -1,0 +1,22 @@
+# Critical holes in images of others, looked at by hand and accepted: each for one version of one package, with the
+# reason and a date after which the weekly scan is red again. Look at it anew then. With `paths` it is accepted only in
+# the file that was looked at, because the same package may be somewhere else too.
+vulnerabilities:
+  - id: CVE-2026-31789
+    purls: ["pkg:apk/alpine/libcrypto3@3.5.4-r0", "pkg:apk/alpine/libssl3@3.5.4-r0"]
+    statement: Portkey. OpenSSL writes past a buffer on 32-bit systems only; ours have 64 bits.
+    expired_at: 2027-03-31
+  - id: CVE-2026-137199
+    purls: ["pkg:npm/cross-spawn@7.0.6"]
+    statement: Portkey. A crafted argument runs a command on Windows only; the image is Linux.
+    expired_at: 2027-03-31
+  - id: CVE-2026-59873
+    purls: ["pkg:npm/tar@6.2.1", "pkg:npm/tar@7.4.3"]
+    paths: ["usr/local/lib/node_modules/npm/**"]
+    statement: Portkey. A crafted archive fills the disk. It is in npm, which unpacks archives only when it installs something; our pod doesn't.
+    expired_at: 2027-03-31
+  - id: CVE-2025-68121
+    purls: ["pkg:golang/stdlib@v1.24.6"]
+    paths: ["usr/local/bin/gosu"]
+    statement: Postgres. TLS in Go, in the helper gosu, which opens no connection. Our pod starts as user 999 and doesn't run it.
+    expired_at: 2027-03-31
