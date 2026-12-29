@@ -158,6 +158,18 @@ jobs:
           RELEASE_TRUSTED_KEY: ${{ vars.RELEASE_TRUSTED_KEY }}
         run: python -m services.integrity verify
 
+      - name: Tests that need AgentDojo or the hook's tools
+        # Last, because these packages are not in requirements.lock: nothing that is checked above has met them. The pytest
+        # step skips the same tests, so here a skipped one is an error.
+        run: |
+          set -o pipefail
+          python -m venv .venv-dojo
+          ruff="$(grep -oE 'ruff==[0-9.]+' .pre-commit-config.yaml)"
+          shellcheck="$(grep -oE 'shellcheck-py==[0-9.]+' .pre-commit-config.yaml)"
+          .venv-dojo/bin/pip install --quiet --only-binary :all: -r redteam/requirements-dojo.txt "$ruff" "$shellcheck"
+          PATH="$PWD/.venv-dojo/bin:$PATH" python -m pytest -q -rs tests/test_dojo.py tests/test_hooks.py | tee "$RUNNER_TEMP/more.txt"
+          if grep -q SKIPPED "$RUNNER_TEMP/more.txt"; then echo "::error::a test was skipped, the reason is above"; exit 1; fi
+
       - name: Service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=200

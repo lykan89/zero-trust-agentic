@@ -11,10 +11,13 @@ import re
 import ssl
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from tests.attacks.test_encrypted_connections import certificate
@@ -174,6 +177,122 @@ def test_it_talks_only_to_the_server_that_holds_the_sessions_certificate(cluster
         assert place.trust.verify_mode is ssl.CERT_REQUIRED and place.trust.check_hostname
         assert place.trust.cert_store_stats()["x509"] == 1
         assert os.environ["KUBECONFIG"] == str(tmp_path / "kubeconfig")
+
+
+def test_no_request_uses_a_connection_that_the_api_may_be_closing():
+    """The API closes one after 5 idle seconds, and a sign-in takes about as long: the next request was lost (B-298)."""
+    seen = []
+
+    class Api(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"      # keeps connections open
+
+        def do_GET(self):
+            seen.append(self.client_address)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_):
+            """Nothing on the terminal."""
+    with ThreadingHTTPServer(("127.0.0.1", 0), Api) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with checkout.api_at(f"http://127.0.0.1:{server.server_port}") as api:
+                assert [api.get("/").status_code for _ in range(2)] == [200, 200]
+        finally:
+            server.shutdown()
+    assert len(set(seen)) == 2
+
+
+@pytest.mark.parametrize("ended", [None, 1], ids=["hangs", "has-ended"])
+def test_a_tunnel_that_passes_nothing_on_is_opened_again(monkeypatch, ended):
+    """The scenario after a broken one failed too, because the script waited at the dead tunnel (B-298)."""
+    tunnels, broken = [], []
+
+    def opened(*_, **__):
+        n = len(tunnels)
+        tunnels.append(SimpleNamespace(poll=lambda: ended if n in broken else None, terminate=lambda: None,
+                                       wait=lambda timeout=None: 0))
+        return tunnels[-1]
+
+    def answer(request):
+        if len(tunnels) - 1 in broken:
+            raise httpx.ConnectError("lost connection to pod")
+        return httpx.Response(200)
+    monkeypatch.setattr(checkout.subprocess, "Popen", opened)
+    monkeypatch.setattr(checkout.time, "sleep", lambda seconds: None)
+    with httpx.Client(base_url="http://api", timeout=1, transport=httpx.MockTransport(answer)) as api:
+        forward = checkout.Forward()
+        forward.up(api)
+        forward.up(api)
+        assert len(tunnels) == 1      # one that works is kept
+        broken.append(0)
+        forward.up(api)
+    assert len(tunnels) == 2
+
+
+def test_a_new_tunnel_starts_only_after_the_old_one_has_let_go_of_the_port(monkeypatch):
+    """Both use the same port: a new one started while the old one still holds it can't take it."""
+    events = []
+
+    class Tunnel:
+        def __init__(self, n):
+            self.n = n
+
+        def poll(self):
+            return None                      # still running, but passes nothing on
+
+        def terminate(self):
+            events.append(("terminate", self.n))
+
+        def wait(self, timeout=None):
+            events.append(("wait", self.n))
+            return 0
+
+    opens, first = [], []
+
+    def opened(*_, **__):
+        opens.append(len(opens))
+        events.append(("open", opens[-1]))
+        return Tunnel(opens[-1])
+
+    def answer(request):
+        if len(opens) > 1:
+            return httpx.Response(200)                            # the new tunnel works
+        first.append(1)
+        return httpx.Response(200 if len(first) == 1 else 503)    # the first answers once, then goes quiet
+
+    monkeypatch.setattr(checkout.subprocess, "Popen", opened)
+    monkeypatch.setattr(checkout.time, "sleep", lambda seconds: None)
+    with httpx.Client(base_url="http://api", timeout=1, transport=httpx.MockTransport(answer)) as api:
+        forward = checkout.Forward()
+        forward.up(api)
+        forward.up(api)
+    assert events.index(("wait", 0)) < events.index(("open", 1))
+
+
+def test_a_tunnel_that_does_not_stop_is_killed(monkeypatch):
+    killed = []
+
+    class Stubborn:
+        def __init__(self):
+            self.waits = 0
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            self.waits += 1
+            if self.waits == 1:
+                raise checkout.subprocess.TimeoutExpired("kubectl", timeout)
+            return -9
+
+        def kill(self):
+            killed.append(True)
+    forward = checkout.Forward()
+    forward.process = Stubborn()
+    forward.down()
+    assert killed == [True] and forward.process is None
 
 
 def _world(cloud: bool = False):

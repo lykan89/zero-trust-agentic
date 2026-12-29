@@ -61,7 +61,9 @@ One key signs what the agent is told and what it runs: prompts, tool definitions
 - On the PC nothing sets `RELEASE_TRUSTED_KEY` unless you do, so there the key file next to the manifest is still believed.
 - A debugging tool from the internet can't be added to a pod any more. `kubectl debug` works with the app's own image.
 - Tried here: the whole workflow, with the real AWS command line against a stand-in for KMS. The image list on a real
-  Kubernetes. The signature rule with Kyverno's own engine and a throwaway key. Not tried on GitHub or AWS yet.
+  Kubernetes. The signature rule with Kyverno's own engine and a throwaway key.
+- On GitHub and AWS since 2026-12-29: the workflow signed, and a session ran with that release
+  ([aws-checkout.md](../aws-checkout.md)).
 
 ## Where
 

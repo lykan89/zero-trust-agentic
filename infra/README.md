@@ -301,7 +301,8 @@ Then commit `manifests/` with your change. CI is red without it.
 * The job "Sign in AWS KMS" says `Not authorized to perform sts:AssumeRoleWithWebIdentity`: the environment isn't called
   `release`, or the ids in `infra/persistent/github_oidc.tf` are not the repository's (step 2 of "Step by step").
 * The assistant stops every question with a failed integrity check: the image holds a release of another key. This names both:
-  `kubectl -n zta exec deploy/api -- python -m services.integrity verify`
+  `kubectl -n zta exec deploy/api -c api -- env MODEL_PROVIDER=scripted python -m services.integrity verify`
+  (without `MODEL_PROVIDER=scripted` it asks for the model's key, which only the running program was given, B-297)
 
 ## Switches (session stack variables)
 
@@ -353,7 +354,8 @@ What went wrong on the way to AWS and there, and how it was fixed: [docs/issue-l
   untested read-only). Everything else is read-only.
 * Tenant isolation of the sandbox function has not been tried on AWS: the first account did not have it (B-57).
 * Inside the sandbox a program can read the function's AWS keys: Lambda refuses the call that hides them (B-58). IAM
-  denies those keys everything except writing the sandbox's own log.
+  denies those keys everything except writing the sandbox's own log. `python infra/scripts/sandbox_keys.py` has a program
+  copy the keys out and tries them from your computer. It needs no session, only the persistent stack.
 * The cost under an answer uses DeepSeek's prices, also when the Bedrock model answered.
 * The upload detector (ADR 0030) adds 650 MB to the image and 1.2 GB to the API's memory. On AWS's ARM processors it needs
   0.7 seconds for each chunk.
