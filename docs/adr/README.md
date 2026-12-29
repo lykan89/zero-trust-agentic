@@ -53,3 +53,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0046](0046-the-release-key-in-kms.md) | AWS KMS signs our releases, after a person has approved it, and only the chart's own images may run | 2026-12-26 |
 | [0047](0047-the-review-bot-has-its-own-repository.md) | The review bot, its rules and its keys live in a repository of their own | 2026-12-28 |
 | [0048](0048-attack-results-are-locked.md) | What the red team finds is locked, and only the counts are public | 2026-12-26 |
+| [0049](0049-traces-leave-through-one-pod.md) | On AWS all traces leave through one pod, and one question is one trace through all programs | 2026-12-29 |

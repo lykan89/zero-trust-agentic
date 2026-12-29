@@ -139,6 +139,10 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~One red-team run a night, or none (`REDTEAM_SCHEDULE`, redteam/README.md): no skipped runs in the hours between
       (B-274, 2026-12-29)~~
 
+- [x] ~~Traces from AWS reach Logfire through one collector pod, and one question is one trace through all programs (B-275,
+      B-276, ADR 0049, 2026-12-29)~~
+- [ ] On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in Logfire
+
 ## Later: ready for real use (from about April 2027, or after the full teardown)
 
 This project shows what such controls can do. Before anybody runs it for real:

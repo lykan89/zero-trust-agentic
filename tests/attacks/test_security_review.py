@@ -89,8 +89,10 @@ def _pods(docs) -> dict[str, dict]:
 
 def test_no_container_can_fill_the_nodes_memory_or_disk():
     # All pods share one machine in the cloud: one that fills its disk would have stopped the others too (B-217).
-    # With web research on, for its two pods; and the containers that fetch a key before the program starts (B-252).
-    unlimited = [(name, c["name"]) for name, spec in _pods(_rendered_chart("--set", "webResearch.enabled=true")).items()
+    # With web research and Logfire on, for their three pods; and the containers that fetch a key before the program
+    # starts (B-252).
+    everything = _rendered_chart("--set", "webResearch.enabled=true", "--set", "logfire.enabled=true")
+    unlimited = [(name, c["name"]) for name, spec in _pods(everything).items()
                  for c in spec.get("initContainers", []) + spec["containers"]
                  if not {"memory", "ephemeral-storage"} <= set(c.get("resources", {}).get("limits", {}))]
     assert unlimited == []

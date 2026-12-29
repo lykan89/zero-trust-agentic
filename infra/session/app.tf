@@ -1,11 +1,12 @@
 # The app itself: namespace, per-session secrets, AWS identities for the pods that call AWS, and the Helm
 # release of deploy/chart (all pods: ui, api, token service, approval page, gateway, 4 MCP servers, with web research also
-# the researcher and a fifth MCP server, Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit).
+# the researcher and a fifth MCP server, Postgres, Redis, OPA, Vault, Keycloak, Portkey, Mailpit; with Logfire also the
+# trace collector).
 #
 # Secrets: every password, token and key below is random and made fresh for each session. They sit in this
 # stack's state (encrypted S3 bucket, gone at `down.sh`) and in Kubernetes Secrets (KMS-encrypted). The model
-# provider key and the Firecrawl key are NOT among them: the API, the researcher and the web tool server each read the one
-# they need from SSM Parameter Store with their own AWS identity.
+# provider key, the Firecrawl key and the Logfire token are NOT among them: the API, the researcher, the web tool server
+# and the trace collector each read the one they need from SSM Parameter Store with their own AWS identity.
 
 resource "kubernetes_namespace_v1" "zta" {
   metadata {
@@ -157,6 +158,15 @@ data "aws_iam_policy_document" "web" {
   }
 }
 
+# Traces to Logfire (ADR 0049), only when switched on: the collector reads the project's write token, and nothing else.
+data "aws_iam_policy_document" "trace_collector" {
+  statement {
+    sid       = "ReadLogfireToken"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${local.persistent.account_id}:parameter${var.logfire_token_parameter}"]
+  }
+}
+
 # Vault opens itself with this key after a restart (ADR 0045).
 data "aws_iam_policy_document" "vault" {
   statement {
@@ -174,6 +184,8 @@ locals {
     }, var.enable_web_research ? {
     mcp-web    = { service_account = "zta-mcp-web", policy = data.aws_iam_policy_document.web.json }
     researcher = { service_account = "zta-researcher", policy = data.aws_iam_policy_document.researcher.json }
+    } : {}, var.enable_logfire ? {
+    trace-collector = { service_account = "zta-trace-collector", policy = data.aws_iam_policy_document.trace_collector.json }
   } : {})
 }
 
@@ -242,6 +254,11 @@ resource "helm_release" "app" {
     webResearch = {
       enabled         = var.enable_web_research
       apiKeyParameter = var.firecrawl_api_key_parameter
+    }
+    logfire = {
+      enabled        = var.enable_logfire
+      region         = var.logfire_region
+      tokenParameter = var.logfire_token_parameter
     }
     guardrail = {
       id      = var.enable_bedrock_guardrail ? local.persistent.guardrail_id : ""

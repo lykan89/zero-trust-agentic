@@ -182,6 +182,9 @@ aws ssm put-parameter --name /zta/deepseek-api-key --type SecureString --value "
 #    Only if you want web research (off by default): the Firecrawl key, the same way.
 read -rsp 'Paste the Firecrawl key and press Enter: ' KEY; echo
 aws ssm put-parameter --name /zta/firecrawl-api-key --type SecureString --value "$KEY"
+#    Only if you want the traces in Logfire (off by default): a write token of your project (Settings > Write tokens).
+read -rsp 'Paste the Logfire write token and press Enter: ' KEY; echo
+aws ssm put-parameter --name /zta/logfire-token --type SecureString --value "$KEY"
 unset KEY MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 
 # 5. Let GitHub Actions push images: copy the push role ARN into a repository variable.
@@ -309,6 +312,7 @@ Then commit `manifests/` with your change. CI is red without it.
 | `model_cleared_for` | `public` | what DeepSeek may be sent; `confidential` = everything, tickets included |
 | `enable_web_research` | false | web research (ADR 0026): the web tool server and its way out to `api.firecrawl.dev`; needs `/zta/firecrawl-api-key` |
 | `enable_sentinel` | false | security events to Microsoft Sentinel and alarms by e-mail (ADR 0031); needs the `detection` stack and its secret, [docs/alerts.md](../docs/alerts.md) |
+| `enable_logfire` | false | traces to Pydantic Logfire through one collector pod ([ADR 0049](../docs/adr/0049-traces-leave-through-one-pod.md)); needs `/zta/logfire-token`. A project in the EU: also `-var=logfire_region=eu` |
 | `allowed_cidrs` | `["0.0.0.0/0"]` | who may open the site; e.g. `-var='allowed_cidrs=["203.0.113.7/32"]'` |
 | `node_capacity_type` | `ON_DEMAND` | `SPOT` is ~60% cheaper but AWS can take the node back; accounts from the new sign-up refuse it |
 
@@ -318,6 +322,7 @@ Then commit `manifests/` with your change. CI is red without it.
 |---|---|---|
 | DeepSeek API key | you, once (step 4) | SSM Parameter Store; the api pod, and with web research the researcher's, reads it at start into memory |
 | Firecrawl API key | you, once (step 4), only for web research | SSM Parameter Store; the mcp-web pod reads it at start into memory, no other pod may |
+| Logfire write token | you, once (step 4), only for traces in Logfire | SSM Parameter Store; the trace-collector pod reads it at start into memory, no other pod may |
 | The log collector's Azure password | `infra/scripts/detection.sh secret`, valid for a year | SSM Parameter Store; the collector's pod reads it at start into memory, no other pod may |
 | Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
 | Logging in to Vault | nothing to store: a pod shows the ten-minute token that Kubernetes makes for it (ADR 0045) | nowhere; Vault's root token is revoked at its first start |

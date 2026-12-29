@@ -320,7 +320,8 @@ QUESTION = {"question": "When does the metro in Pune run on Sundays?"}
 
 def _token(tool: str, ctx=TOM, args: dict | None = None) -> tuple[str, dict]:
     return tool_tokens.mint(user=ctx.user, tenant=ctx.tenant, role=ctx.role, agent_id="support-assistant",
-                            parent_jti=str(ctx.token_id), tool=tool, args_sha256=args and args_digest(tool, args))
+                            parent_jti=str(ctx.token_id), tool=tool,
+                            args_sha256=None if args is None else args_digest(tool, args))
 
 
 def _proven(proof: str, server: str) -> list[str]:

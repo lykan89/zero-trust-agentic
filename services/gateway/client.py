@@ -49,12 +49,14 @@ def _start_embedded() -> str:
     import uvicorn
 
     from services.gateway.main import gateway
+    from services.observability import ContinuesTrace
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(gateway, log_level="warning", lifespan="on", access_log=False))
+    server = uvicorn.Server(uvicorn.Config(ContinuesTrace(gateway), log_level="warning", lifespan="on",
+                                           access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="tool-gateway", daemon=True)
     thread.start()
     deadline = time.monotonic() + 20
