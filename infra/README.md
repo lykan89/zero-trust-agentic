@@ -77,10 +77,12 @@ terraform -chdir=infra/session output -raw certificate_pem > zta.pem
 certutil -addstore TrustedPeople zta.pem
 ```
 
-Then start Chrome or Edge again. The store "Trusted People" is the narrow choice: it trusts this one certificate for its own
-address and nothing that is signed with it. The certificate ends after 7 days. To take it out again:
-`certutil -delstore TrustedPeople <its serial number>`. Every session has a new load balancer, so a new certificate and new passkeys.
-Not tried yet. With a domain and a certificate from AWS this whole step is gone.
+Then start the browser again: `chrome://restart` in the address bar, because closing its window can leave it running. As long
+as the address bar says "Not secure", the page can't offer a passkey. The store "Trusted People" is the narrow choice: it
+trusts this one certificate for its own address and nothing that is signed with it. The certificate ends after 7 days. To take
+it out again: `certutil -delstore TrustedPeople <its serial number>`. Every session has a new load balancer, so a new
+certificate and new passkeys.
+Tried on 2026-12-29 with Chrome on Windows 11. With a domain and a certificate from AWS this whole step is gone.
 
 A lost device: end the person's passkey in the database, and they can set up a new one.
 

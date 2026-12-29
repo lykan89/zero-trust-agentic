@@ -481,6 +481,15 @@ def test_every_container_of_a_pod_is_checked():
         assert spec["failurePolicy"] == "Fail"
 
 
+def test_only_pods_are_checked_because_only_they_are_tried_again():
+    """B-289: twelve checks at once took more than 15 seconds after Kyverno's start. A refused Deployment is gone until
+    somebody repeats the start. A refused pod is made again by its Deployment."""
+    spec = _policies()["ImageValidatingPolicy"]["spec"]
+    # An empty list and not nothing: without the list Kyverno takes all of them.
+    assert spec["autogen"] == {"podControllers": {"controllers": []}}
+    assert spec["webhookConfiguration"]["timeoutSeconds"] == 30
+
+
 def test_only_the_charts_own_images_may_run():
     """B-206: every image with a digest could run, whoever made it. Only our own was asked for a signature."""
     rules = json.dumps(_policies()["ValidatingAdmissionPolicy"]["spec"])

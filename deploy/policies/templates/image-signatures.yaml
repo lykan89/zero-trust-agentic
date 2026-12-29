@@ -10,7 +10,12 @@ spec:
   validationActions: [Deny]
   failurePolicy: Fail
   webhookConfiguration:
-    timeoutSeconds: 15
+    timeoutSeconds: 30     # the most that Kubernetes allows
+  # Only pods are checked, not the Deployments that make them. After Kyverno's start the first checks take long, and all of
+  # the app comes at once. A pod that ran into the time limit is made again, a refused Deployment is not (B-289).
+  autogen:
+    podControllers:
+      controllers: []     # none; without this line it is all of them
   evaluation:
     background:
       enabled: false

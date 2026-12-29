@@ -616,6 +616,12 @@ def test_the_page_opens_no_address_from_an_answer(page):
     assert not re.search(r"location(?:\.href)? = |window\.open|\.(?:href|src|action) = ", script)
 
 
+def test_the_page_says_when_the_browser_does_not_trust_the_certificate(page):
+    """B-293: a browser refuses at once then, and the page said only that the passkey was not used."""
+    refused = page.get("/page.js").text.split("instanceof DOMException")[1].split("The passkey was not used")[0]
+    assert "/certificate/i.test(error.message)" in refused and "doesn't trust the certificate" in refused
+
+
 # ------------------------------------------------------------------ on AWS
 
 def test_in_the_cluster_the_page_and_the_api_cannot_reach_each_other():
