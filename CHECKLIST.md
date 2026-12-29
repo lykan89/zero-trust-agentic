@@ -155,7 +155,7 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 - [x] ~~A script that walks through the running app as the demo people would (docs/aws-checkout.md)~~
 - [x] ~~On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in
       Logfire (2026-12-29: the trace of scenario 5, through five programs)~~
-- [ ] On AWS: the 15 scenarios of docs/aws-checkout.md, with the report and the traces kept as evidence
+- [x] ~~On AWS: the 15 scenarios of docs/aws-checkout.md, with the report and the traces kept as evidence (2026-12-29)~~
 
 ## Later: ready for real use (from about April 2027, or after the full teardown)
 
@@ -362,9 +362,10 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~Embedding model pinned: source revision and SHA-256 of every file, checked before loading (closes F13)~~
 - [x] ~~Release key in AWS KMS: a workflow signs after an approval, the pods are told which key counts, and only the chart's
       own images may run (B-203 to B-207, ADR 0046). The image itself is signed with Cosign since 2026-12-22~~
-- [ ] Move over to the key in KMS (infra/README.md, "The release key"): apply infra/persistent, the environment `release`, two
-      repository variables, the first signature. Then delete `.keys/release-signing.pem`
-- [ ] ADR 0046 on AWS: `sign-release` signs, every pod is ready, `/health` names the key's number, and
+- [x] ~~Move over to the key in KMS (infra/README.md, "The release key"): apply infra/persistent, the environment `release`, two
+      repository variables, the first signature (2026-12-29, key e93c9aafc41a314d)~~
+- [ ] Delete `.keys/release-signing.pem`, once a session on AWS has run with the new key
+- [ ] ADR 0046 on AWS (`sign-release` has signed there, 2026-12-29): every pod is ready, `/health` names the key's number, and
       `kubectl -n zta debug vault-0 --image=busybox` is refused
 
 ## Iteration 7: code execution sandbox (done 2026-12-17)

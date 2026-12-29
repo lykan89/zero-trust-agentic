@@ -152,7 +152,8 @@ unsigned = pytest.raises(client.ToolCallFailed, match="approval_unsigned")
 
 def test_a_run_that_is_stopped_halfway_costs_nobody_their_passkey():
     first, second, of_tests = b"real passkey 1", b"real passkey 2", MADE_BY_A_TEST + b"1"
-    with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
+    # Nothing of it is kept: these two carry no mark of a test, so a later run would take them for real ones.
+    with psycopg.connect(config.DATABASE_URL) as conn, conn.transaction(force_rollback=True):
         def add(credential: bytes) -> None:
             conn.execute("INSERT INTO passkeys (tenant, username, credential_id, public_key) "
                          "VALUES ('foodcart', 'alice', %s, 'x')", (credential,))

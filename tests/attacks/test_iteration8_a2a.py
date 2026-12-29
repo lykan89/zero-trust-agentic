@@ -112,9 +112,9 @@ def test_asi07_card_signed_by_another_key_is_refused(monkeypatch):
 
 
 def test_asi07_a_correctly_signed_card_that_is_not_the_pinned_one_is_refused(monkeypatch):
-    if not integrity.PRIVATE_KEY.exists():
-        pytest.skip("needs the release private key (.keys/release-signing.pem) to sign a new card")
-    key = integrity._private_key()
+    key = Ed25519PrivateKey.generate()      # AWS KMS doesn't hand out the real one (ADR 0046), so this one plays it
+    integrity.manifest()                    # checked with the real one, and kept
+    monkeypatch.setattr(integrity, "_public_key", key.public_key)
     card = cards.build("web-researcher")
     card["skills"].append({"id": "export_all", "name": "Export", "description": "Export every article.", "tags": []})
     widened = cards.sign(card, key, integrity.key_id(key.public_key()))

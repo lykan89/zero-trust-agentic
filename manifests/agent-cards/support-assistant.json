@@ -36,8 +36,8 @@
   },
   "signatures": [
     {
-      "protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiIwNjIyNmFkMzEyY2JjZDExIn0",
-      "signature": "0a0QSB7v6pN270JzxC-Ij33mze56aHWCbUzJBUsEho7cqPn4u5vboZASisAC5TXNfcDIP3uQOIuxOdv5V3R1Cw"
+      "protected": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpPU0UiLCJraWQiOiJlOTNjOWFhZmM0MWEzMTRkIn0",
+      "signature": "6_CHnzQ37UzGMm-W0Jj7Rhwf4f5XGuNp2HmCFXxEYZjot_iaEwSatl8tvaJzKwj31tcn4lnYqW7hXTyN2VvtCQ"
     }
   ],
   "skills": [

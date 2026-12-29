@@ -1,6 +1,7 @@
 {
   "alg": "Ed25519",
-  "key_id": "06226ad312cbcd11",
-  "signed_at": "2026-12-23T15:51:51Z",
-  "signature": "dvLmO8JHKZ47avvVXXkx1cU8DxmXKuhXpfDKD6H8JlBga5gXmfJQMW52sx83PDP4sEGFgm/Nkqs3V191RCOcAw=="
+  "format": 2,
+  "key_id": "e93c9aafc41a314d",
+  "signed_at": "2026-12-29T12:01:16Z",
+  "signature": "NkXctwbDcVKKDy0Pb8A/pash1fBSZ/deAHFl7sN2bSrNN94mGxP85EFu6GkV6ytdSEfO6TFji+hx1iqQQ74PAA=="
 }
