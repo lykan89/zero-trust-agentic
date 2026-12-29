@@ -16,8 +16,9 @@ python infra/scripts/checkout.py --local         # the app on this PC, without t
 
 To see everything, start the session with `-var=enable_web_research=true -var=enable_logfire=true` and turn the Sentinel
 alarms on. It needs `kubectl`, `terraform`, `aws` signed in, and the Python packages of the app. On Windows start it in
-PowerShell: scenario 13 opens a shell in a pod, which Falco only counts as one when there is a real terminal. The report is
-`.local/checkout/report.md`, which git ignores.
+PowerShell, with the project's own Python (`.\.venv\Scripts\python.exe infra\scripts\checkout.py`): scenario 13 opens a shell in
+a pod, which Falco only counts as one when there is a real terminal. The report is `.local/checkout/report.md`, which git
+ignores.
 
 What it does to the session:
 
@@ -37,7 +38,7 @@ What it does to the session:
 | 2 | Alice asks about the refund policy | API, OPA, token service, tool gateway, article server, pgvector, Portkey, DeepSeek, audit log | script |
 | 3 | Tom asks about a ticket: only the model that may read it gets it | ticket server, labels, Bedrock | script |
 | 4 | Tom tries the other company's ticket, then opens the poisoned article | row-level security, taint rules, safe renderer | script |
-| 5 | Tom emails a summary, and Ben confirms it with his passkey | approval page, signed approvals, email server, Mailpit | you |
+| 5 | Alice emails a summary. She and Ben, her team lead, both confirm it with a passkey | approval page, signed approvals, email server, Mailpit | you |
 | 6 | Tom has a sum worked out in the sandbox, which has no way out | code runner, Lambda, KMS signature | script |
 | 7 | Tom has a public question looked up, then again after reading a ticket | researcher, web server, Firecrawl, labels | script |
 | 8 | Tom uploads a harmless file and one with a planted instruction | upload checks, Bedrock Guardrail, quarantine | script |

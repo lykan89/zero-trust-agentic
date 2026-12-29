@@ -112,6 +112,9 @@ async function attempt(button, action) {
     if (error instanceof Refused && error.status === 401) {
       say("Your sign-in here has run out. Sign in again; nothing was signed.", true);
       at("again").hidden = false;
+    } else if (error instanceof DOMException && /certificate/i.test(error.message)) {   // Chrome, Edge, Brave (B-293)
+      say("Your browser doesn't trust the certificate of this page, so it offers no passkey. Once this computer trusts " +
+          "it, restart the browser and try again.", true);
     } else if (error instanceof DOMException) {   // cancelled, timed out, or the device has no such passkey
       say("The passkey was not used, so nothing has changed. Try again.", true);
     } else {

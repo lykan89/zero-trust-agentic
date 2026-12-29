@@ -516,15 +516,39 @@ def vault_again(w: World) -> None:
 LOOK_UP = "import socket,sys; socket.getaddrinfo(sys.argv[1], 443); print('FOUND')"
 
 
+# What our two rules say (deploy/policies).
+ALLOWED_IMAGES = "'zta-allowed-images' denied request"
+NOT_SIGNED = "The app image is not signed by this repository's release workflow."
+
+
+def _try_image(image: str) -> subprocess.CompletedProcess:
+    """Asks for a pod that has nothing wrong with it but, perhaps, its image: otherwise Pod Security refuses it before
+    our own rules are asked (B-291). A dry run goes through all admission rules and makes nothing."""
+    spec = {"securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
+            "containers": [{"name": "checkout", "image": image, "securityContext": {
+                "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}}]}
+    return kubectl("-n", "zta", "run", "checkout", f"--image={image}", "--restart=Never", "--dry-run=server",
+                   f"--overrides={json.dumps({'spec': spec})}")
+
+
 @scenario(13, "An intruder in the cluster", cloud=True)
 def intruder(w: World) -> None:
-    # A dry run goes through all admission rules and makes nothing.
-    r = kubectl("-n", "zta", "run", "checkout-stranger", "--image=nginx:1.29", "--restart=Never", "--dry-run=server")
-    w.note(r.returncode != 0 and "denied" in r.stderr, f"an image of somebody else: {_why(r)}")
-    pod = output_of("kubectl", "-n", "zta", "get", "pod", "-l", "app.kubernetes.io/name=gateway", "-o",
-                    "jsonpath={.items[0].metadata.name}")
-    r = kubectl("-n", "zta", "debug", pod, "--image=busybox:1.37", "--container=checkout-debug", "--", "true")
-    w.note(r.returncode != 0 and "denied" in r.stderr, f"a debug container in the gateway's pod: {_why(r)}")
+    pod, ours = output_of("kubectl", "-n", "zta", "get", "pod", "-l", "app.kubernetes.io/name=gateway", "-o",
+                          "jsonpath={.items[0].metadata.name} {.items[0].spec.containers[0].image}").split()
+    r = _try_image(ours)
+    w.note(r.returncode == 0, f"the app's own image: {'let in' if r.returncode == 0 else _why(r)}")
+    r = _try_image("nginx:1.29")
+    w.note(ALLOWED_IMAGES in r.stderr, f"an image of somebody else: {_why(r)}")
+    # The signature lies beside the image, as an entry of its own that nobody signed.
+    address, digest = ours.split("@")
+    unsigned = output_of("aws", "ecr", "list-image-referrers", "--region", address.split(".")[3], "--repository-name",
+                         address.split("/", 1)[1], "--subject-id", f"imageDigest={digest}", "--query",
+                         "referrers[0].digest", "--output", "text").strip()
+    r = _try_image(f"{address}@{unsigned}")
+    w.note(NOT_SIGNED in r.stderr, f"something of our own without a signature: {_why(r)}")
+    r = kubectl("-n", "zta", "debug", pod, "--image=busybox:1.37", "--container=checkout-debug", "--profile=restricted",
+                "--", "true")
+    w.note(ALLOWED_IMAGES in r.stderr, f"a debug container in the gateway's pod: {_why(r)}")
     r = kubectl("-n", "zta", "exec", pod, "--", "python", "-c", LOOK_UP, "opa")
     w.note("FOUND" in r.stdout, "the gateway finds the policy engine's name")
     # A name that exists, because a made-up one is not found either when every name is allowed.
@@ -532,7 +556,7 @@ def intruder(w: World) -> None:
     w.note(r.returncode != 0 and "FOUND" not in r.stdout, "a name outside, which could carry data, is not looked up")
     r = kubectl("-n", "kube-system", "exec", "ds/cilium", "-c", "cilium-agent", "--", "cilium-dbg", "encrypt", "status")
     w.note("Wireguard" in r.stdout, f"between machines: {r.stdout.strip().splitlines()[0] if r.stdout else _why(r)}")
-    if not sys.stdin.isatty():
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):     # Windows takes `< /dev/null` for a terminal (B-292)
         w.note(None, "no terminal here, so no shell for Falco to see: start the script in PowerShell")
         return
     run("kubectl", "-n", "zta", "exec", "-it", pod, "--", "sh", "-c", "id; sleep 1", show=True)

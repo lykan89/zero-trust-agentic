@@ -12,6 +12,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,18 +107,54 @@ def test_its_authenticator_shows_what_an_app_would():
     assert {now: checkout.one_time_code("12345678901234567890", now) for now in shown} == shown
 
 
+OURS = "123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/zta/app@sha256:"
+
+
+def _intruder(monkeypatch, known=("opa",), pod_security_first=False, stdin=None):
+    """What scenario 13 notes in a cluster that finds the `known` names and has both of our rules about images."""
+    def kubectl(*command, timeout=120):
+        if checkout.LOOK_UP in command:
+            found = command[-1] in known
+            return subprocess.CompletedProcess(command, 0 if found else 1, "FOUND" if found else "", "")
+        image = next((c for c in command if c.startswith("--image=")), "")[len("--image="):]
+        allowed = "--profile=restricted" in command or any("runAsNonRoot" in c for c in command)
+        refusal = ("violates PodSecurity" if pod_security_first or not allowed else "" if image == f"{OURS}1" else
+                   checkout.NOT_SIGNED if image.startswith(OURS) else f"policy {checkout.ALLOWED_IMAGES}: no")
+        return subprocess.CompletedProcess(command, 1 if refusal else 0, "", refusal)
+    monkeypatch.setattr(checkout, "kubectl", kubectl)
+    monkeypatch.setattr(checkout, "output_of",
+                        lambda *command, **_: "sha256:2" if command[0] == "aws" else f"gateway-1 {OURS}1")
+    monkeypatch.setattr(sys, "stdin", stdin or io.StringIO())
+    world = _world(cloud=True)
+    checkout.intruder(world)
+    return world.seen
+
+
 @pytest.mark.parametrize("known, kept_in", [({"opa"}, True), ({"opa", "example.com"}, False)])
 def test_a_cluster_that_looks_up_names_outside_does_not_pass(monkeypatch, known, kept_in):
     """A made-up name is found nowhere, so asking for one proved nothing (B-287)."""
-    def kubectl(*command, timeout=120):
-        found = checkout.LOOK_UP in command and command[-1] in known
-        return subprocess.CompletedProcess(command, 0 if found else 1, "FOUND" if found else "", "")
-    monkeypatch.setattr(checkout, "kubectl", kubectl)
-    monkeypatch.setattr(checkout, "output_of", lambda *_, **__: "gateway-1")
-    monkeypatch.setattr(sys, "stdin", io.StringIO())
-    world = _world(cloud=True)
-    checkout.intruder(world)
-    assert [ok for ok, what in world.seen if "outside" in what] == [kept_in]
+    assert [ok for ok, what in _intruder(monkeypatch, known) if "outside" in what] == [kept_in]
+
+
+@pytest.mark.parametrize("pod_security_first", [False, True])
+def test_only_our_own_rules_count_as_the_refusal_of_an_image(monkeypatch, pod_security_first):
+    """Pod Security refused both pods first, so the first run on AWS said nothing about our rules (B-291)."""
+    seen = _intruder(monkeypatch, pod_security_first=pod_security_first)
+    assert [ok for ok, _ in seen[:4]] == [not pod_security_first] * 4
+
+
+def test_a_shell_is_only_opened_with_a_whole_terminal(monkeypatch):
+    """Windows takes `< /dev/null` for a terminal: a shell without one ran, and Falco rightly said nothing (B-292)."""
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    seen = _intruder(monkeypatch, stdin=SimpleNamespace(isatty=lambda: True))
+    assert [ok for ok, what in seen if "Falco" in what] == [None]
+
+
+def test_the_script_knows_the_words_of_the_two_rules():
+    rules = ROOT / "deploy" / "policies" / "templates"
+    assert f'message: "{checkout.NOT_SIGNED}"' in (rules / "image-signatures.yaml").read_text(encoding="utf-8")
+    name = checkout.ALLOWED_IMAGES.split("'")[1]
+    assert f"  name: {name}\n" in (rules / "allowed-images.yaml").read_text(encoding="utf-8")
 
 
 def test_it_talks_only_to_the_server_that_holds_the_sessions_certificate(cluster, monkeypatch, tmp_path):
