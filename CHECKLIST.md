@@ -508,7 +508,7 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~Burp Suite pass with two tenant sessions against every object endpoint: by hand on 2026-12-30, 16 of 16 safe
       (docs/burp-suite-test.md)~~
 - [x] ~~Threat model and README limits (THREAT_MODEL.md, 2026-12-17)~~
-- [ ] Two write-ups: drafts written 2026-12-23. Open: edit and publish them
+- [x] ~~Two write-ups: in docs/write-ups, linked from the README (2026-12-30)~~
 - [x] ~~End-to-end test in the cloud: 2026-12-22 and 2026-12-23~~
 - [x] ~~The GitHub page: a description and topics (2026-12-29)~~
 - [ ] Full teardown of what stays between sessions, leaving only the GitHub repo. First everything above that says "On AWS"
