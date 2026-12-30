@@ -437,3 +437,38 @@ def test_a_pin_without_files_is_not_a_checked_model(tmp_path):
     scan = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(scan)
     assert scan.problems_with({"files": {}}, tmp_path)
+
+
+class _Burp:
+    """Stands in for burp_requests.People: notes what happens, in order."""
+
+    def __init__(self, _proxy: str = ""):
+        self.done: list[str] = []
+
+    def sign_in_again(self):
+        self.done.append("new tokens")
+
+    def outsider(self, _user, method, path, **_kwargs):
+        self.done.append(f"{method} {path}")
+        return httpx.Response(404)
+
+
+@pytest.mark.parametrize("last", ["q", " Q ", EOFError, KeyboardInterrupt])
+def test_the_objects_stay_until_the_person_is_done(monkeypatch, last):
+    people, answers = _Burp(), iter(["", last])
+
+    def typed(_prompt):
+        answer = next(answers)
+        if isinstance(answer, str):
+            return answer
+        raise answer
+    monkeypatch.setattr("builtins.input", typed)
+    monkeypatch.setattr(burp_requests, "People", lambda _proxy: people)
+    monkeypatch.setattr(burp_requests, "make_objects", lambda _p, o: o.update(
+        conversation="c", approval="a", document="d", held=1, kill=2, decisions={}))
+    monkeypatch.setattr(burp_requests, "requests", lambda _o: [("raj", "POST", "/approvals/a", {}, 404, None)])
+    monkeypatch.setattr(burp_requests, "remove_objects", lambda p, _o: p.done.append("removed") or 0)
+    monkeypatch.setattr("sys.argv", ["burp_requests", "--keep"])
+
+    assert burp_requests.main() == 0
+    assert people.done == ["POST /approvals/a", "new tokens", "POST /approvals/a", "new tokens", "removed"]
