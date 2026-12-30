@@ -55,6 +55,7 @@ def _repeat(*first: str) -> tuple[dict[str, Counter], dict[str, Counter]]:
         before = _state(conn)
         for name in db.MIGRATIONS:
             conn.execute((db.SEED / name).read_text(encoding="utf-8"))
+        db.limit_the_apis_login(conn)   # the files gave these rights back
         after = _state(conn)
         conn.rollback()
     return before, after

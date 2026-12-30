@@ -84,9 +84,22 @@ def _run_migrations() -> None:
                 # nosemgrep: sql-from-text (psycopg quotes both, and %s doesn't work here)
                 conn.execute(psycopg.sql.SQL("ALTER ROLE {} PASSWORD {}").format(
                     psycopg.sql.Identifier(role), secrets.made_password(role)))
+        limit_the_apis_login(conn)
         for name in MIGRATIONS:
             conn.execute("INSERT INTO schema_migrations (name, sha256) VALUES (%s, %s) ON CONFLICT (name) DO UPDATE "
                          "SET sha256 = EXCLUDED.sha256, applied_at = now()", (name, _digest(name)))
+
+
+def limit_the_apis_login(conn: psycopg.Connection) -> None:
+    """The API names its company itself, so what its login may read, a taken-over API reads of every company (B-312).
+    With Vault on, the tool servers read articles and tickets with logins of their own, and the API's login keeps what
+    the API does itself: list tickets and add a comment. Without Vault they share zta_app, which then needs the rights
+    that the migrations gave it. (In Python and not in seed/, because only we know whether Vault is on.)"""
+    if not secrets.vault_enabled():
+        return
+    conn.execute("REVOKE SELECT ON kb_articles, kb_article_chunks, tickets, ticket_comments FROM zta_app")
+    conn.execute("GRANT SELECT (id, tenant, title, status) ON tickets TO zta_app")
+    conn.execute("GRANT SELECT (id, created_at) ON ticket_comments TO zta_app")   # what adding one gives back
 
 
 def check_runtime_logins(*logins: str) -> None:

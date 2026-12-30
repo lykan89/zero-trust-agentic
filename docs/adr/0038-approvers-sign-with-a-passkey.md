@@ -1,6 +1,7 @@
 # ADR 0038: Whoever approves an email signs it with a passkey
 
-Status: accepted (2026-12-26). Tested in local containers and in Chromium, not yet on AWS. Finishes what
+Status: accepted (2026-12-26). Tested in local containers and in Chromium, and with two people's
+passkeys on AWS on 2026-12-29 ([checkout](../aws-checkout.md)). Finishes what
 [ADR 0029](0029-approvers-and-scope-proofs-in-postgres.md) and [ADR 0037](0037-token-service.md) began.
 
 ## Context

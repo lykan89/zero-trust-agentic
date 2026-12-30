@@ -1,6 +1,7 @@
 # ADR 0035: An upload that can't be checked is not stored, and every company has a limit
 
-Status: accepted (2026-12-26). Tested in local containers, not yet on AWS. Adds to [ADR 0012](0012-ingest-pipeline.md).
+Status: accepted (2026-12-26). Tested in local containers, and uploads on AWS on 2026-12-29
+([checkout](../aws-checkout.md)). Adds to [ADR 0012](0012-ingest-pipeline.md).
 
 ## Context
 

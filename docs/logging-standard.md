@@ -127,7 +127,7 @@ The span helpers also set `gen_ai.operation.name`, `gen_ai.agent.*`, `gen_ai.con
 | OPA decision log | Organisation, role, tool, verdict, rule, names of arguments | Cluster admins | As long as the pod lives; 180 days in Sentinel | 180 days |
 | Vault audit device | Which identity read which path; tokens and values as HMAC | Cluster admins | As long as the pod lives; 180 days in Sentinel | 180 days |
 | AWS WAF | Client address, path, headers; Authorization, Cookie, Referer and query redacted | AWS account | 7 days | 180 days |
-| EKS audit and authenticator, Lambda sandbox | Kubernetes API calls; start, end and duration of a program | AWS account | 7 days | 180 days |
+| EKS audit and authenticator | Kubernetes API calls. The Lambda sandbox writes no log ([ADR 0050](adr/0050-the-sandbox-writes-no-log.md)) | AWS account | 7 days | 180 days |
 
 ## Where the rules come from
 
@@ -147,7 +147,7 @@ This is an engineer's reading of the rules, not legal advice.
 
 ## Open
 
-- **Retention in AWS.** WAF, EKS and Lambda logs end after seven days and are not in the central store.
+- **Retention in AWS.** WAF and EKS logs end after seven days and are not in the central store.
 - **Vault** recommends two audit devices: Vault stops answering when it cannot write to its only one.
 - **The audit chain's last row** is copied to Sentinel in the cloud. Comparing it with the database is a step for a
   person (docs/alerts.md); on a PC without Sentinel, cutting off the end of the chain still goes unnoticed.

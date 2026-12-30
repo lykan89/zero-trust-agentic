@@ -76,7 +76,8 @@ POST /chat  Authorization: Bearer <JWT>  {"message": "...", "conversation_id": "
 Two database roles: `app` (owns the tables, no superuser: [ADR 0033](adr/0033-database-without-superuser.md)) runs
 migrations and the knowledge base indexer; `zta_app` (owns nothing, no BYPASSRLS) runs the queries of a request. It can't
 change a ticket or an article: it adds comments and audit rows, and keeps conversations, waiting approvals, kill switches and
-sign-ins. Each tool server has a role that can do less. `services/db.py` sets the tenant, role and name from the signed-in
+sign-ins. Each tool server has a role that can do less. With Vault on they alone read
+articles and ticket texts: `zta_app` then sees only a ticket's number, company, title and status (B-312). `services/db.py` sets the tenant, role and name from the signed-in
 user's token for each transaction, and the policies in `seed/` hide everything else. Nothing set: no rows.
 
 ```

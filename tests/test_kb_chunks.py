@@ -12,7 +12,7 @@ from services import config, db
 from services.agent.tools import search_kb
 from services.kb import chunks, embeddings
 from services.kb.index import index_articles
-from tests.helpers import as_tool_server, someone, throwaway_accounts
+from tests.helpers import someone, throwaway_accounts, tool_rows
 
 TITLE = "Warehouse operations handbook"
 TOPICS = ["forklift", "loading dock", "pallet racking", "cold room", "shift rota", "inventory count", "dispatch bay"]
@@ -97,11 +97,9 @@ def test_chunks_follow_the_articles_row_level_security(long_article):
     tenant, article_id = long_article
     sql = "SELECT count(*) FROM kb_article_chunks WHERE article_id = %s"
     n = _chunk_count(article_id)
-    assert db.scoped_rows(someone(tenant, "manager"), sql, (article_id,))[0][0] == n
-    server = as_tool_server(someone(tenant, "manager"), "kb-search")
-    assert db.scoped_rows(server, sql, (article_id,), login="kb-search")[0][0] == n
-    assert db.scoped_rows(someone(tenant, "developer"), sql, (article_id,))[0][0] == 0  # not their section
-    assert db.scoped_rows(someone("foodcart", "manager"), sql, (article_id,))[0][0] == 0  # other tenant
+    assert tool_rows(someone(tenant, "manager"), "kb-search", sql, (article_id,))[0][0] == n
+    assert tool_rows(someone(tenant, "developer"), "kb-search", sql, (article_id,))[0][0] == 0  # not their section
+    assert tool_rows(someone("foodcart", "manager"), "kb-search", sql, (article_id,))[0][0] == 0  # other tenant
     # nor do they lift the article into a developer's search results
     assert article_id not in search_kb(someone(tenant, "developer"), "lost wallet courier")[0]
 

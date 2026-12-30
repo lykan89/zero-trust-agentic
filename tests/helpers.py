@@ -86,6 +86,12 @@ def as_tool_server(ctx: SecurityContext, server: str) -> ToolCaller:
                       args_sha256="", token_id="", scope_proof=db.scope_proof(ctx, server, 60))
 
 
+def tool_rows(ctx: SecurityContext, server: str, sql: str, params: tuple = ()) -> list[tuple]:
+    """What the tool server `server` ("kb-search" or "tickets") reads for this person. With Vault on, the API's own
+    login reads no article and no ticket text (B-312), so a test about them asks the way the tools do."""
+    return db.scoped_rows(as_tool_server(ctx, server), sql, params, login=server)
+
+
 class Steps(BaseChatModel):
     """A model that makes these tool calls in order, whatever it is told, then answers. A step is (tool, arguments),
     a list of them (several calls in one reply) or a function of the messages so far that returns either. `seen` keeps the messages of every call it got, so a test

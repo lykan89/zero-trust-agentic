@@ -57,7 +57,8 @@ was enough. Going through the rest of the setup turned up four more gaps (B-195 
 - The whole chart on a small Kubernetes, in a real browser, behind a stand-in that lets through what the load balancer
   does: two people set up a phone, signed in, signed an email with their passkeys and it arrived; signing out and in again
   asked for a new code. The commands for a lost phone ran there too.
-- **Not yet on AWS**: the load balancer's rules themselves.
+- On AWS on 2026-12-29 ([checkout](../aws-checkout.md)): a password alone opens nothing, and the load balancer answers 403 for
+  Keycloak's admin pages, its metrics and the master realm.
 
 ## Where
 

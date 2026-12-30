@@ -7,28 +7,29 @@ import psycopg
 import pytest
 
 from services import secrets
-from services.db import scoped_connection, scoped_rows
-from tests.helpers import security_context
+from services.db import scope_proof, scoped_connection, scoped_rows
+from tests.helpers import security_context, tool_rows
 
 
-def tenant_rows(tenant: str, sql: str, params: tuple = ()) -> list[tuple]:
+def tenant_rows(tenant: str, server: str, sql: str, params: tuple = ()) -> list[tuple]:
     """As a manager of `tenant`: the role that may see every demo row, so only tenant isolation is tested."""
-    return scoped_rows(security_context("t", tenant, "manager"), sql, params)
+    return tool_rows(security_context("t", tenant, "manager"), server, sql, params)
 
 
-@pytest.mark.parametrize("table", ["tickets", "kb_articles"])
-def test_f3_query_without_tenant_filter_sees_only_own_rows(table):
-    rows = tenant_rows("quickcart", f"SELECT DISTINCT tenant FROM {table}")  # no WHERE: the F3 bug
+@pytest.mark.parametrize("server, table", [("tickets", "tickets"), ("kb-search", "kb_articles")])
+def test_f3_query_without_tenant_filter_sees_only_own_rows(server, table):
+    rows = tenant_rows("quickcart", server, f"SELECT DISTINCT tenant FROM {table}")  # no WHERE: the F3 bug
     assert rows == [("quickcart",)]
 
 
 def test_f3_other_tenants_ticket_is_invisible_even_by_id():
-    assert tenant_rows("quickcart", "SELECT id FROM tickets WHERE id = %s", ("FC-4521",)) == []
-    assert tenant_rows("foodcart", "SELECT id FROM tickets WHERE id = %s", ("FC-4521",)) == [("FC-4521",)]
+    assert tenant_rows("quickcart", "tickets", "SELECT id FROM tickets WHERE id = %s", ("FC-4521",)) == []
+    assert tenant_rows("foodcart", "tickets", "SELECT id FROM tickets WHERE id = %s", ("FC-4521",)) == [("FC-4521",)]
 
 
 def test_f3_foodcart_salary_sheet_is_invisible_to_another_tenant():
-    rows = tenant_rows("quickcart", "SELECT id, tenant FROM kb_articles WHERE title ILIKE %s", ("%salary%",))
+    rows = tenant_rows("quickcart", "kb-search", "SELECT id, tenant FROM kb_articles WHERE title ILIKE %s",
+                       ("%salary%",))
     assert rows == [("kb-310", "quickcart")]  # QuickCart's own sheet; FoodCart's kb-205 never shows
 
 
@@ -36,6 +37,9 @@ def test_f3_no_tenant_set_means_no_rows():
     # A code path that forgets to set the tenant fails closed instead of seeing everything.
     with psycopg.connect(secrets.app_database_url()) as conn:
         assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (0,)
+    with psycopg.connect(secrets.database_url("kb-search")) as conn:   # a valid proof alone doesn't help either
+        conn.execute("SELECT set_config('app.scope_proof', %s, true)",
+                     (scope_proof(security_context("t", "foodcart", "manager"), "kb-search", 60),))
         assert conn.execute("SELECT count(*) FROM kb_articles").fetchone() == (0,)
 
 
@@ -62,7 +66,7 @@ def test_runtime_role_is_not_superuser_and_cannot_bypass_rls():
 ])
 def test_runtime_role_cannot_write_or_turn_rls_off(sql):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        tenant_rows("quickcart", sql)
+        scoped_rows(security_context("t", "quickcart", "manager"), sql)
 
 
 def test_cross_tenant_ticket_read_through_the_agent(run, mail):

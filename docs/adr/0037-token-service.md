@@ -1,6 +1,7 @@
 # ADR 0037: A token service signs, and only for people who are signed in
 
-Status: accepted (2026-12-26). Tested in local containers, not yet on AWS. Changes
+Status: accepted (2026-12-26). Tested in local containers, and it ran on AWS on 2026-12-29
+([checkout](../aws-checkout.md)). Changes
 [ADR 0022](0022-least-privilege-keys-and-vault-identities.md) (the API no longer holds the key) and
 [ADR 0029](0029-approvers-and-scope-proofs-in-postgres.md) (the API no longer makes scope proofs or approvals).
 
@@ -50,6 +51,7 @@ Everything after the API checks these tokens carefully, and all of it rested on 
 - A taken-over API can no longer do anything for a person who isn't there, and it can't make tokens to use later. It can
   still misuse the people who are signed in at that moment, because their access tokens pass through it.
 - **What it can still do:** its own database login reads the company that it names itself (`app.tenant_id`), without a note.
+  Since 2026-12-30 that no longer includes articles and ticket texts, with Vault on ([ADR 0034](0034-every-login-one-company.md)).
   And it can still say that the asker approved, while a team lead is signed in. The approver's own signature closes that
   for emails ([ADR 0038](0038-approvers-sign-with-a-passkey.md)).
 - The service doesn't ask who is calling. Whoever reaches it needs a real access token or ticket to get anything. In the
