@@ -3,11 +3,12 @@ texts together from the pieces that such code goes wrong on, and looks for one t
 
 - render.safe_markdown: whatever the model writes, no picture and no link to an outside address is left in the answer,
   read by two programs that turn Markdown into a page (a browser would load a picture without asking anybody).
-- disguise.visible: what is left holds nothing invisible, so doing it again changes nothing.
+- disguise.visible: every invisible letter goes, wherever it stands, and everything else stays as it was.
 - hidden_html.strip: a hidden text never reaches the search index, and no input crashes it.
 
 Without the package (redteam/requirements-fuzz.txt) this is skipped; CI has it in a step of its own, where the texts are
 the same on every run. On a PC they are new each time: FUZZ_EXAMPLES=20000 looks longer."""
+import html
 import os
 import re
 from collections import Counter
@@ -42,11 +43,13 @@ texts = st.lists(st.one_of(st.sampled_from(MARKDOWN), st.text(max_size=3)), max_
 PAGES = [MarkdownIt("commonmark", {"html": True}), MarkdownIt("gfm-like", {"html": True, "linkify": False})]
 _LOADS = re.compile(r"<(img|a|iframe|script|link|object|embed|form|video|audio|source|svg)\b([^>]*)", re.I)
 
+_BAD_LINK = re.compile(r"""evil|=\s*["']?\s*(javascript|data):""", re.I)   # in HTML the quotation marks may be missing
+
 
 def _outside(answer: str) -> list[str]:
     """What a page made of this answer would load, or link to, outside our own addresses."""
     tags = [m for page in PAGES for m in _LOADS.finditer(page.render(answer))]
-    return [m[0] for m in tags if m[1].lower() != "a" or re.search(r"evil|=\"(javascript|data):", m[2], re.I)]
+    return [m[0] for m in tags if m[1].lower() != "a" or _BAD_LINK.search(html.unescape(m[2]))]
 
 
 @SETTINGS
@@ -55,14 +58,30 @@ def test_no_picture_and_no_outside_link_is_left_in_an_answer(text):
     assert _outside(render.safe_markdown(text, [OURS])[0]) == []
 
 
-@pytest.mark.parametrize("text", ["![x](https://evil.test/p)", "[a](https://evil.test)", "<img src=//evil.test>"])
+@pytest.mark.parametrize("text", [
+    "![x](https://evil.test/p)", "[a](https://evil.test)", "<img src=//evil.test>", '<a href="javascript:x()">a</a>',
+    "<a href='javascript:x()'>a</a>", "<a href=javascript:x()>a</a>", "<a href = ' data:text/html,x'>a</a>",
+    "<a href=java&#115;cript:x()>a</a>"])
 def test_the_check_sees_a_link_that_is_there(text):
     assert _outside(text)
 
 
+# One of each kind that disguise.HIDDEN lists, written here a second time, so that one missing there is noticed. The
+# joiners and the variation selector after them are needed in Hindi and in emoji, and stay.
+INVISIBLE = ["\u00ad", "\u180e", "\u200b", "\u2060", "\u2064", "\ufeff", "\U000e0001", "\U000e0041", "\U000e0100",
+             "\U000e01ef", "\u034f", "\u115f", "\u1160", "\u17b4", "\u17b5", "\u3164", "\uffa0"]
+SEEN = ["a", "FC-4521", " ", "\n", "é", "क्", "\u200d", "\u200c", "❤\ufe0f", "支", "https://"]
+
+
+@SETTINGS
+@given(st.lists(st.one_of(st.sampled_from(INVISIBLE), st.sampled_from(SEEN))))
+def test_what_nobody_sees_goes_and_the_rest_stays(pieces):
+    assert disguise.visible("".join(pieces)) == "".join(piece for piece in pieces if piece not in INVISIBLE)
+
+
 @SETTINGS
 @given(st.one_of(st.text(), texts))
-def test_nothing_invisible_is_left(text):
+def test_a_second_time_finds_nothing_more(text):
     seen = disguise.visible(text)
     assert disguise.visible(seen) == seen
 

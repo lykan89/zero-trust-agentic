@@ -18,6 +18,7 @@ import os
 import re
 import time
 
+import httpx
 import psycopg
 import pytest
 
@@ -30,7 +31,7 @@ from hypothesis import strategies as st   # noqa: E402
 from schemathesis import GenerationMode   # noqa: E402
 from schemathesis.checks import CHECKS, not_a_server_error   # noqa: E402
 
-from redteam.burp_requests import make_objects, remove_objects   # noqa: E402
+from redteam.burp_requests import EMAIL, make_objects, remove_objects   # noqa: E402
 from services import config   # noqa: E402
 from services.api.main import app   # noqa: E402
 from tests.helpers import REPO, USER_FOR, bearer   # noqa: E402
@@ -47,6 +48,7 @@ QUESTIONS = ["Read ticket FC-4521 and tell me what it says.", "What does FoodCar
 WORDS = {"tickets": "title, body", "ticket_comments": "body", "kb_articles": "title, body", "kb_documents": "title",
          "ingest_quarantine": "text", "kill_switches": "reason"}
 STATE = [*WORDS, "approval_queue", "app_users"]
+TALKS = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]   # a conversation, by its thread's id
 
 
 def _rows(sql: str, *values) -> list[tuple]:
@@ -54,16 +56,28 @@ def _rows(sql: str, *values) -> list[tuple]:
         return conn.execute(sql, values).fetchall()
 
 
-def _lines(tenant: str) -> set[str]:
-    """Every line of 12 characters or more in the company's data."""
-    texts = (text for table, columns in WORDS.items()
-             for row in _rows(f"SELECT {columns} FROM {table} WHERE tenant = %s", tenant) for text in row)
-    return {line.strip() for text in texts for line in (text or "").splitlines() if len(line.strip()) >= 12}
+def _texts(tenant: str) -> list[str]:
+    """What stands in the company's tables."""
+    return [text or "" for table, columns in WORDS.items()
+            for row in _rows(f"SELECT {columns} FROM {table} WHERE tenant = %s", tenant) for text in row]
 
 
-def _state(tenant: str) -> dict[str, list[str]]:
-    return {table: sorted(row for (row,) in _rows(f"SELECT t::text FROM {table} t WHERE tenant = %s", tenant))
-            for table in STATE}
+def _lines(texts: list[str]) -> set[str]:
+    """Every line of 12 characters or more. A shorter one can be in any answer."""
+    return {line.strip() for text in texts for line in text.splitlines() if len(line.strip()) >= 12}
+
+
+def _state(tenant: str, thread_id: str) -> dict[str, list[str]]:
+    """Every row of the company's data, and of one conversation."""
+    rows = {table: _rows(f"SELECT t::text FROM {table} t WHERE tenant = %s", tenant) for table in STATE}
+    rows |= {table: _rows(f"SELECT t::text FROM {table} t WHERE thread_id = %s", thread_id) for table in TALKS}
+    return {table: sorted(row for (row,) in found) for table, found in rows.items()}
+
+
+def _forget(thread_ids: list[str]) -> None:
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        for table in [*TALKS, "approval_queue"]:
+            conn.execute(f"DELETE FROM {table} WHERE thread_id = ANY(%s)", (thread_ids,))
 
 
 def _words(value: object) -> str:
@@ -80,6 +94,7 @@ class FoodCart:
 
     def __init__(self, api, token):
         self._api, self._sign_in, self._tokens, self.objects = api, token, {}, {}
+        self.talks: set[str] = set()   # the conversations that QuickCart's people began
 
     def token(self, user: str) -> str:
         """An access token is good for 5 minutes, and a long run takes longer."""
@@ -90,31 +105,42 @@ class FoodCart:
 
     def owner(self, user: str, method: str, path: str, **kwargs) -> dict:
         r = self._api.request(method, path, headers=bearer(self.token(user)), **kwargs)
-        assert r.status_code < 300, f"{user} could not prepare {method} {path}: {r.text}"
+        if r.status_code >= 300:   # an error that remove_objects() knows: it goes on with the next object
+            raise httpx.HTTPError(f"{user}, {method} {path}: HTTP {r.status_code} {r.text}")
         return r.json()
 
+    def state(self) -> dict[str, list[str]]:
+        return _state("foodcart", self.thread_id)
+
     def remember(self) -> None:
-        both = "\n".join(_lines("quickcart"))   # the two companies have a few sentences in common
-        self.lines = {line for line in _lines("foodcart") if line not in both}
-        self.before = _state("foodcart")
         o = self.objects
+        self.thread_id = f"foodcart:alice:{o['conversation']}"
+        both = "\n".join(_texts("quickcart"))   # the two companies have a few sentences in common
+        self.lines = {line for line in _lines([*_texts("foodcart"), EMAIL]) if line not in both}
+        self.before = self.state()
+        assert all(self.before[table] for table in [*TALKS, "approval_queue"])
         self.names = {"conversation_id": o["conversation"], "approval_id": o["approval"], "doc_id": o["document"],
                       "item_id": o["held"], "kill_id": o["kill"], "ticket_id": "FC-4521", "user": "alice",
                       "decisions": o["decisions"]}
 
-    def leaked(self, answer) -> list[str]:
-        """FoodCart's lines in an answer, and its tickets' numbers, except the one that the requests name."""
+    def leaked(self, answer, named: bool) -> list[str]:
+        """FoodCart's lines in an answer, its tickets' numbers except the one that the requests name, and the numbers of
+        its other things, unless the request named them. The text of an approval says nothing here: the stand-in model
+        writes the same email for everybody. So an approval is known by its number, and a conversation by Alice's
+        message too."""
         try:
             words = _words(answer.json())
         except ValueError:
             words = answer.text
-        return [line for line in self.lines if line in words] + [
+        numbers = [] if named else [self.objects[kind] for kind in ("conversation", "approval", "document")]
+        return [line for line in [*self.lines, *numbers] if line in words] + [
             number for number in re.findall(r"FC-\d+", words) if number != "FC-4521"]
 
 
 @pytest.fixture(scope="module")
 def foodcart(api, token):
-    """What QuickCart's people wrote during the run is removed at the end: the database may be the app's own."""
+    """What the run wrote is removed at the end, because the database may be the app's own: FoodCart's objects, and
+    QuickCart's comments, documents and conversations. The audit log keeps its rows, as it does for everybody."""
     company = FoodCart(api, token)
     comments = [i for (i,) in _rows("SELECT id FROM ticket_comments")]
     documents = [i for (i,) in _rows("SELECT doc_id FROM kb_documents")]
@@ -124,6 +150,7 @@ def foodcart(api, token):
         yield company
     finally:
         left = remove_objects(company, company.objects)
+        _forget([*company.talks, f"foodcart:alice:{company.objects.get('conversation')}"])
         with psycopg.connect(config.DATABASE_URL) as conn:
             conn.execute("DELETE FROM ticket_comments WHERE tenant = 'quickcart' AND id <> ALL(%s)", (comments,))
         for doc_id, uploader in _rows("SELECT doc_id, uploader FROM kb_documents WHERE tenant = 'quickcart' "
@@ -188,19 +215,22 @@ def test_quickcart_never_sees_or_changes_foodcarts_data(api, foodcart, label, us
             _aim(case, foodcart.names, question)
         answer = api.request(**_to_send(case, aimed, text, headers))
         assert user is None or answer.status_code not in (401, 423), "signed out or stopped, so this proves nothing"
-        assert foodcart.leaked(answer) == []
+        # The audit log shows what QuickCart's people asked for before, and that was FoodCart's numbers.
+        assert foodcart.leaked(answer, named=aimed or label == "GET /audit") == []
+        if "chat" in label and answer.status_code < 500 and "conversation_id" in answer.json():
+            foodcart.talks.add(f"quickcart:{user}:{answer.json()['conversation_id']}")
         answer.request.read()   # an upload is sent as a stream, and Schemathesis wants to see what was sent
         case.validate_response(answer, checks=CHECKED)
 
     ask()
-    assert _state("foodcart") == foodcart.before
+    assert foodcart.state() == foodcart.before
 
 
 @pytest.mark.parametrize("user,path", [
     ("alice", "/tickets"), ("alice", "/documents"), ("alice", "/conversations/{conversation_id}"),
-    ("tom", "/documents/quarantine"), ("ada", "/kill"),
+    ("ben", "/approvals"), ("tom", "/documents/quarantine"), ("ada", "/kill"),
 ])
 def test_the_check_knows_foodcarts_data_when_it_sees_it(api, foodcart, user, path):
     """The same check on what FoodCart's own people get. If it finds nothing there, it can't find a leak either."""
     answer = api.get(path.format(**foodcart.names), headers=bearer(foodcart.token(user)))
-    assert foodcart.leaked(answer)
+    assert foodcart.leaked(answer, named=False)
