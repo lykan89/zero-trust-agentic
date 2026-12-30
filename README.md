@@ -7,6 +7,9 @@ obeys whoever wrote the text it just read, so nothing may depend on it saying no
 The project began as an insecure agent on purpose. Each fault was first proven by an attack test and then closed by a
 control ([how](docs/development-model.md), [the faults](docs/faults.md), [what happened when](docs/history.md)).
 
+Two short reads: [When the model obeys the attacker](docs/write-ups/when-the-model-obeys.md) and
+[1,000 green tests, and the cloud still said no](docs/write-ups/green-tests-and-the-cloud.md).
+
 ```mermaid
 flowchart LR
     person([Person]) -->|signs in| keycloak[Keycloak]
