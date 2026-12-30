@@ -367,6 +367,18 @@ def test_the_commits_code_runs_after_the_signed_files_are_handed_out():
     assert theirs == [upload + 1] and theirs[0] == len(steps) - 1
 
 
+def _cache(name: str) -> set[str | None]:
+    """What each job of a workflow may do with GitHub's cache. A job's own setting counts before the workflow's."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+    return {job.get("cache-mode", workflow.get("cache-mode")) for job in workflow["jobs"].values()}
+
+
+def test_a_commit_that_may_not_be_merged_never_gets_the_cache():
+    """B-307: "build" and "finish" run its code in a run on main, whose cache the tests and the red team read."""
+    assert _cache("sign-release.yml") == {"none"}
+    assert _cache("red-team.yml") == {"read"}   # hundreds of packages of others, and nothing they need to leave there
+
+
 @pytest.mark.parametrize("words", [["build", "--out", "/tmp/x"], ["messages", "--summary", "/tmp/x"],
                                    ["finish", "--signatures", "/etc/passwd"], ["finish", "../elsewhere"]])
 def test_no_step_can_be_sent_to_another_file(words):

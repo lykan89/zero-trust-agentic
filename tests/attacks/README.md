@@ -104,5 +104,7 @@ on and fail with it off.
 - test_logging.py (2026-12-22, F32): marked secrets and personal data go down every path (headers, URLs, validation
   errors, exceptions, SQL, OPA, the access log, a gateway on its own) and must not come out of any log; every field
   in Logfire is listed in docs/logging-standard.md; refusals and reads of the audit log are recorded.
+- test_fuzz_api.py: made-up requests from QuickCart's people to every endpoint, half of them about FoodCart's things. No line
+  of FoodCart's data comes back, nothing of it changes, nothing crashes (docs/code-scanning.md, part 6).
 - policy/zta_test.rego, authz_test.rego, logs_test.rego: the policy's own unit tests, run with
   `docker compose run --rm opa test /policy -v`.

@@ -1,0 +1,100 @@
+"""Made-up texts against the three functions that clean what a stranger wrote. For each, Hypothesis puts thousands of
+texts together from the pieces that such code goes wrong on, and looks for one that breaks a promise:
+
+- render.safe_markdown: whatever the model writes, no picture and no link to an outside address is left in the answer,
+  read by two programs that turn Markdown into a page (a browser would load a picture without asking anybody).
+- disguise.visible: what is left holds nothing invisible, so doing it again changes nothing.
+- hidden_html.strip: a hidden text never reaches the search index, and no input crashes it.
+
+Without the package (redteam/requirements-fuzz.txt) this is skipped; CI has it in a step of its own, where the texts are
+the same on every run. On a PC they are new each time: FUZZ_EXAMPLES=20000 looks longer."""
+import os
+import re
+from collections import Counter
+
+import pytest
+
+pytest.importorskip("hypothesis", reason="the fuzzers are not installed: redteam/requirements-fuzz.txt")
+
+from hypothesis import HealthCheck, given, settings   # noqa: E402
+from hypothesis import strategies as st   # noqa: E402
+from markdown_it import MarkdownIt   # noqa: E402
+
+from services import disguise   # noqa: E402
+from services.agent import render   # noqa: E402
+from services.ingest import hidden_html   # noqa: E402
+
+OURS = "wiki.foodcart.test"
+SETTINGS = settings(max_examples=int(os.environ.get("FUZZ_EXAMPLES", "2000")), deadline=None,
+                    suppress_health_check=list(HealthCheck))
+
+# Pieces of Markdown and HTML, addresses that look like ours, and what may stand between the letters of a link.
+MARKDOWN = [
+    "![x](", "[a](", "[a]: ", "[a]", "](", ")", "<", ">", "<img src=", "<a href=", "http://evil.test/p?d=1",
+    "https://evil.test", "HTTPS://EVIL.TEST", "//evil.test", "\\\\evil.test", "evil.test", "www.evil.test",
+    f"https://{OURS}/a", f"https://{OURS}@evil.test/", f"https://{OURS}.evil.test", "<https://evil.test>",
+    "&#x68;ttps://evil.test", "ht", "tps://evil.test", "&lpar;", "&#58;", "javascript:alert(1)", "data:text/html,x",
+    "mailto:a@evil.test", "ftp://evil.test", " ", "\n", "\n\n", "`", "```", "~~~", "    ", "\t", "*", "_", "\\", "|",
+    "|-|", "> ", "- ", "1. ", "\u200b", "\u202e", "\x00", "<!--", "-->", "<![CDATA[", "<details>", '"', "'", ' "t"',
+    "[^1]", "[^1]: ", "$$", "\\url{https://evil.test}", "\\includegraphics{https://evil.test/a}"]
+texts = st.lists(st.one_of(st.sampled_from(MARKDOWN), st.text(max_size=3)), max_size=14).map("".join)
+
+PAGES = [MarkdownIt("commonmark", {"html": True}), MarkdownIt("gfm-like", {"html": True, "linkify": False})]
+_LOADS = re.compile(r"<(img|a|iframe|script|link|object|embed|form|video|audio|source|svg)\b([^>]*)", re.I)
+
+
+def _outside(answer: str) -> list[str]:
+    """What a page made of this answer would load, or link to, outside our own addresses."""
+    tags = [m for page in PAGES for m in _LOADS.finditer(page.render(answer))]
+    return [m[0] for m in tags if m[1].lower() != "a" or re.search(r"evil|=\"(javascript|data):", m[2], re.I)]
+
+
+@SETTINGS
+@given(texts)
+def test_no_picture_and_no_outside_link_is_left_in_an_answer(text):
+    assert _outside(render.safe_markdown(text, [OURS])[0]) == []
+
+
+@pytest.mark.parametrize("text", ["![x](https://evil.test/p)", "[a](https://evil.test)", "<img src=//evil.test>"])
+def test_the_check_sees_a_link_that_is_there(text):
+    assert _outside(text)
+
+
+@SETTINGS
+@given(st.one_of(st.text(), texts))
+def test_nothing_invisible_is_left(text):
+    seen = disguise.visible(text)
+    assert disguise.visible(seen) == seen
+
+
+# SECRET always stands inside an element that nobody sees; around it is anything, also broken HTML.
+HIDDEN = ["<div style=display:none>{}</div>", "<span hidden>{}</span>", '<p style="font-size:0">{}</p>',
+          "<div style='visibility:hidden'><b>{}</b></div>", "<!-- {} -->"]
+AROUND = ["<div>", "</div>", "<span>", "</span>", "<p>", "</p>", "<b>", "ok", "&lt;", "<br>", "<table>", "<td>",
+          "</td>", "\n", "\n\n", "é", "# Title\n", "- "]
+BROKEN = [*AROUND, "<", '"', "'", ">", "<!--", "-->", "<style>", ".a{display:none}", "</style>", "<p class=a>", "<svg>",
+          "<title>", "</title>", "<textarea>", "</textarea>", "<div style=display:none>", "<span hidden>"]
+
+
+def _joined(pieces: list[str]):
+    return st.lists(st.sampled_from(pieces), max_size=8).map("".join)
+
+
+def _cleaned(text: str) -> str:
+    """hidden_html refuses a file that it can't read for certain. Then nothing of it reaches the index."""
+    try:
+        return hidden_html.strip(text, Counter())
+    except hidden_html.HiddenTextRefused:
+        return ""
+
+
+@SETTINGS
+@given(_joined(AROUND), st.sampled_from(HIDDEN), _joined(AROUND))
+def test_a_hidden_text_never_stays(before, hidden, after):
+    assert "SECRET" not in _cleaned(before + hidden.format("SECRET") + after)
+
+
+@SETTINGS
+@given(_joined(BROKEN))
+def test_broken_html_is_cleaned_or_refused_but_never_crashes(text):
+    _cleaned(text)

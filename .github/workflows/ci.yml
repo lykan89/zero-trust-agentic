@@ -6,8 +6,8 @@
 #   terraform - terraform fmt -check and validate for the four stacks in infra/ (no AWS access, no state)
 #   semgrep  - our own rules for the code in services/ (semgrep/, docs/code-scanning.md), after the rules' own tests
 #   tests    - the full pytest suite (attack tests included) against the real services from docker-compose.yml,
-#              then the attack gate (services/eval/gate.py) and the signed release manifest check
-#              (python -m services.integrity verify)
+#              then the attack gate (services/eval/gate.py), the signed release manifest check
+#              (python -m services.integrity verify) and the fuzzers (docs/code-scanning.md, part 6)
 # Hardening: every action is pinned by commit SHA (Dependabot keeps the pins fresh), the workflow token gets no
 # permissions by default and each job reads the repository only, checkout does not keep the token on disk,
 # and no secret is needed: the suite uses the scripted model, so a pull request from a fork runs it safely.
@@ -158,7 +158,7 @@ jobs:
           RELEASE_TRUSTED_KEY: ${{ vars.RELEASE_TRUSTED_KEY }}
         run: python -m services.integrity verify
 
-      - name: Tests that need AgentDojo or the hook's tools
+      - name: Tests that need the fuzzers, AgentDojo or the hook's tools
         # Last, because these packages are not in requirements.lock: nothing that is checked above has met them. The pytest
         # step skips the same tests, so here a skipped one is an error.
         run: |
@@ -166,8 +166,10 @@ jobs:
           python -m venv .venv-dojo
           ruff="$(grep -oE 'ruff==[0-9.]+' .pre-commit-config.yaml)"
           shellcheck="$(grep -oE 'shellcheck-py==[0-9.]+' .pre-commit-config.yaml)"
-          .venv-dojo/bin/pip install --quiet --only-binary :all: -r redteam/requirements-dojo.txt "$ruff" "$shellcheck"
-          PATH="$PWD/.venv-dojo/bin:$PATH" python -m pytest -q -rs tests/test_dojo.py tests/test_hooks.py | tee "$RUNNER_TEMP/more.txt"
+          .venv-dojo/bin/pip install --quiet --only-binary :all: -r redteam/requirements-dojo.txt \
+            -r redteam/requirements-fuzz.txt "$ruff" "$shellcheck"
+          PATH="$PWD/.venv-dojo/bin:$PATH" python -m pytest -q -rs tests/test_dojo.py tests/test_hooks.py \
+            tests/test_fuzz_texts.py tests/attacks/test_fuzz_api.py | tee "$RUNNER_TEMP/more.txt"
           if grep -q SKIPPED "$RUNNER_TEMP/more.txt"; then echo "::error::a test was skipped, the reason is above"; exit 1; fi
 
       - name: Service logs on failure

@@ -106,6 +106,6 @@ redteam/                    Promptfoo, PyRIT and garak against the running app (
 tests/                      unit and integration tests; tests/attacks/ one attack test per fault
 semgrep/                    our own rules for the code, tested by tests/semgrep/ (docs/code-scanning.md)
 hooks/                      the style check of the pre-commit hook
-.github/                    CI, the signed image, the nightly red team, the weekly scan for known holes, the check of the detection rules
+.github/                    CI, CodeQL, the signed image, the nightly red team, the weekly scan for known holes, the check of the detection rules
 docs/                       how it works, setup, history, development model, issue log, faults, ADRs, eval and red-team results
 ```

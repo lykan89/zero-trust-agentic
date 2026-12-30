@@ -28,6 +28,10 @@ on:
 
 permissions: {}
 
+# "build" and "finish" run the code of a commit that may not be merged, and a run on main may write the cache that the
+# other workflows on main read. So no job here gets the cache at all (B-307).
+cache-mode: none
+
 concurrency:
   group: sign-release
   cancel-in-progress: false

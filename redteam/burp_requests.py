@@ -64,14 +64,15 @@ def make_objects(p: People, o: dict) -> None:
         raise SystemExit("Alice's email is not waiting for Ben's approval: run it again")
     o["approval"] = waiting[0]["approval_id"]
     document = p.owner("alice", "POST", "/documents", data={"space": "shared"},
-                       files={"file": ("handbook.md", PLANTED.format(run=uuid.uuid4()).encode(), "text/markdown")})
+                       files={"file": ("foodcart-rider-handbook.md", PLANTED.format(run=uuid.uuid4()).encode(),
+                                        "text/markdown")})
     o["document"] = document["doc_id"]
     held = [h for h in p.owner("tom", "GET", "/documents/quarantine")["held"] if h["doc_id"] == document["doc_id"]]
     if not held:
         raise SystemExit("The planted instruction in Alice's document was not held back, so there is nothing to test")
     o["held"] = held[0]["id"]
-    kill = p.owner("ada", "POST", "/kill", json={"scope": "conversation", "user": "alice", "reason": "Burp pass",
-                                                 "conversation_id": str(uuid.uuid4())})
+    kill = p.owner("ada", "POST", "/kill", json={"scope": "conversation", "conversation_id": str(uuid.uuid4()),
+                                                 "user": "alice", "reason": "FoodCart's own switch"})
     o["kill"] = kill["kill"]["id"]
 
 

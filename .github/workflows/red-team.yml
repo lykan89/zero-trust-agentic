@@ -30,6 +30,9 @@ on:
 
 permissions: {}
 
+# The tools' hundreds of packages must not leave anything in the cache that the tests on main read (B-307).
+cache-mode: read
+
 concurrency:
   group: red-team
 
