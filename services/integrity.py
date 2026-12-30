@@ -2,7 +2,7 @@
 
 What the agent is told and what it runs are pinned in one file, manifests/release.json, signed with an
 Ed25519 release key (manifests/release.json.sig). The public key is manifests/release-signing.pub; the private
-key stays in .keys/release-signing.pem (git-ignored) on the machine that makes releases. The manifest pins:
+key is in AWS KMS (ADR 0046), or, for a key of your own, in .keys/release-signing.pem (git-ignored). The manifest pins:
 
 - prompts: SHA-256 of each prompt template (react system prompt, plan-mode planner and quarantine prompts,
   the web-researcher's prompt). supervisor.open_run checks them before every run; a changed prompt stops the

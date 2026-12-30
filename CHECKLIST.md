@@ -372,7 +372,7 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
       own images may run (B-203 to B-207, ADR 0046). The image itself is signed with Cosign since 2026-12-22~~
 - [x] ~~Move over to the key in KMS (infra/README.md, "The release key"): apply infra/persistent, the environment `release`, two
       repository variables, the first signature (2026-12-29, key e93c9aafc41a314d)~~
-- [ ] Delete `.keys/release-signing.pem`, once a session on AWS has run with the new key
+- [x] ~~Delete the old private key, `.keys/release-signing.pem`: AWS has run with the new one (2026-12-30)~~
 - [x] ~~ADR 0046 on AWS: `sign-release` signs, every pod is ready, `/health` names the key's number, and a container added to
       `vault-0` is refused (2026-12-29)~~
 

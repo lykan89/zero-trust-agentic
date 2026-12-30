@@ -12,7 +12,8 @@ silently. A tool server could change its tools/list after approval (rug pull).
 - `manifests/release.json` holds SHA-256 digests of: prompt templates, each tool as the model sees it,
   each MCP server's tools/list entry, the embedding model's files (with source revision), and (iteration 8)
   each Agent Card. It is signed with an Ed25519 release key (`manifests/release.json.sig`); the public key is
-  `manifests/release-signing.pub`, the private key `.keys/release-signing.pem` (git-ignored).
+  `manifests/release-signing.pub`, the private key `.keys/release-signing.pem` (git-ignored);
+  in AWS KMS since 2026-12-29 (ADR 0046).
 - Enforcement: a changed prompt stops the run (status `integrity`, audit `integrity.prompt_mismatch`); a
   changed tool definition is withheld from the model and refused if called (`tool_integrity`); the gateway
   re-reads tools/list every 60 s and refuses a changed tool (`tool_manifest`); a model file that fails its

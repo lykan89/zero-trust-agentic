@@ -333,7 +333,7 @@ Then commit `manifests/` with your change. CI is red without it.
 | Demo user passwords, the two Keycloak client secrets and the admin password, Postgres, the token service's signing key | random, new every session (`session/app.tf`) | session state (encrypted S3) and Kubernetes Secrets (KMS-encrypted); gone after `down.sh` |
 | Logging in to Vault | nothing to store: a pod shows the ten-minute token that Kubernetes makes for it (ADR 0045) | nowhere; Vault's root token is revoked at its first start |
 | Signing the image | none: Cosign keyless (GitHub OIDC -> Sigstore) | nothing to store |
-| Signing prompts, tools, Agent Cards and model pins | made in AWS KMS (`alias/zta-release-signing`) | KMS only; nobody can read it. Until its first signature: `.keys/release-signing.pem` on your PC |
+| Signing prompts, tools, Agent Cards and model pins | made in AWS KMS (`alias/zta-release-signing`) | KMS only; nobody can read it |
 
 The demo passwords in `keycloak/realm-zta.json` are for the local copy only. The cloud realm is made from that file
 with every password and both client secrets replaced, and the only redirect of each client is its own https URL.

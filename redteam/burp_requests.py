@@ -143,7 +143,8 @@ def send(p: People, o: dict) -> int:
         ok = is_safe(r, refusal, holds)
         bad += not ok
         print(f"{'safe ' if ok else 'CHECK'}  {user:<7} {method:<6} {path:<78} HTTP {r.status_code}")
-    print(f"\n{bad} request(s) to look at. The access tokens in Burp are good for 5 minutes from {signed_in}.")
+    print(f"\n{bad} request(s) to look at. The tokens of these requests are good for 5 minutes from {signed_in}. "
+          "For new ones, run this again, or press Enter with --keep.")
     return bad
 
 
