@@ -17,7 +17,7 @@ from pathlib import Path
 import logfire
 import psycopg
 
-from services import secrets
+from services import db, secrets
 
 from . import chunks, embeddings
 
@@ -31,6 +31,7 @@ def ensure_schema(conn: psycopg.Connection) -> None:
     # does nothing (ADR 0033).
     conn.execute(SCHEMA_SQL)
     conn.execute(CHUNKS_SQL)
+    db.limit_the_apis_login(conn)   # 015 gives it the article pieces again
 
 
 def index_articles(rebuild: bool = False) -> int:

@@ -50,7 +50,8 @@ Vault ran on AWS in its test mode, as on the PC. Three things followed from that
   first. Then the setup job fails and the app doesn't start, so this wouldn't go unnoticed.
 - The other random secrets (Keycloak's clients, the database's superuser, the signing key) still come from Terraform. Moving
   them into Vault would gain nothing while Terraform makes them: they would be in its state as before.
-- Tried on a small Kubernetes with a stand-in for KMS, not on AWS yet.
+- Tried on a small Kubernetes with a stand-in for KMS, then on AWS on 2026-12-29: the Vault pod was deleted, and the new one
+  opened itself after 14 seconds ([checkout](../aws-checkout.md)).
 
 ## Where
 

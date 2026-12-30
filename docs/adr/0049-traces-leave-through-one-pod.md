@@ -1,7 +1,7 @@
 # ADR 0049: On AWS all traces leave through one pod
 
 Status: accepted (2026-12-29). Tried on a local Kubernetes with Cilium 1.20.6, the version we use on AWS, with a stand-in for
-Logfire. Not yet on AWS.
+Logfire, then on AWS with the real one on 2026-12-29 ([checkout](../aws-checkout.md)).
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Project checklist: zero-trust agentic support assistant
 
-Updated 2026-12-29 (tool tokens hold for one question, one red-team run a night). Done items are ticked and struck out.
+Updated 2026-12-30 (the API's login reads no articles and no ticket texts). Done items are ticked and struck out.
 Open items are unticked.
 The item marked **NEXT STEP** is what we pick up next.
 
@@ -159,8 +159,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       clean texts (docs/code-scanning.md, parts 5 and 6, 2026-12-30)~~
 - [x] ~~An AI bill of materials (CycloneDX, ADR 0051), the MITRE ATLAS numbers in the threat model, SECURITY.md, a week's wait for
       new versions of GitHub actions, and no backslash in a link's host (B-311) (2026-12-30)~~
-- [ ] Switch on private vulnerability reporting, which SECURITY.md points to (Settings > Advanced Security)
-- [ ] CodeQL's first findings read and dismissed under Security > Code scanning (docs/code-scanning.md, part 5)
+- [x] ~~Private vulnerability reporting, which SECURITY.md points to, is on (2026-12-30)~~
+- [x] ~~CodeQL's first findings read and dismissed under Security > Code scanning (docs/code-scanning.md, part 5, 2026-12-30)~~
+- [x] ~~With Vault on, the API's database login reads no article and no ticket text (B-312, 2026-12-30)~~
 - [x] ~~A script that walks through the running app as the demo people would (docs/aws-checkout.md)~~
 - [x] ~~On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in
       Logfire (2026-12-29: the trace of scenario 5, through five programs)~~
@@ -170,7 +171,8 @@ Each claim was checked against the code at `d8b6390`. These hold up:
 
 This project shows what such controls can do. Before anybody runs it for real:
 
-- [ ] The API's database login reads all companies; split it, so that a taken-over API reads one
+- [ ] The API's database login still reads the ticket titles, conversations, approvals and audit log of all companies; split it,
+      so that a taken-over API reads one
 - [ ] More than one copy of each service, updates without an interruption, and backups that were restored once as a test
 - [ ] Speed: one API process answers 4 to 5 questions a second with the scripted model
 - [ ] The parts that only exist for AWS (Lambda sandbox, KMS, Terraform) behind a choice, and the chart on another cluster

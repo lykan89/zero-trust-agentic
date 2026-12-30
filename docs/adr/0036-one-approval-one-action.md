@@ -1,6 +1,7 @@
 # ADR 0036: One approval is good for one action, and the card shows who asked for it
 
-Status: accepted (2026-12-26). Tested in local containers, not yet on AWS. Adds to
+Status: accepted (2026-12-26). Tested in local containers, and with one approved email on AWS on 2026-12-29
+([checkout](../aws-checkout.md)). Adds to
 [ADR 0023](0023-approval-grants-keyed-audit-ticket-labels.md) and [ADR 0027](0027-who-the-person-asked-to-email.md).
 
 ## Context

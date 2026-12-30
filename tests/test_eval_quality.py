@@ -13,13 +13,12 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from services import config
 from services.agent import labels
-from services.db import scoped_rows
 from services.eval import judge as judges
 from services.eval import quality
 from services.eval.quality_set import CASES
 from services.kb import tuning_set
 from tests.fake_openai import FakeOpenAI
-from tests.helpers import DEMO_USERS
+from tests.helpers import DEMO_USERS, tool_rows
 
 # ------------------------------------------------------------------ the labelled set
 
@@ -43,8 +42,8 @@ def test_questions_come_from_the_tuning_set_where_they_can():
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
 def test_the_user_may_read_every_relevant_article(case):
     """Through row-level security, as the user: a low score must never be RLS hiding the answer."""
-    rows = scoped_rows(quality.context(case.user), "SELECT id FROM kb_articles WHERE id = ANY(%s)",
-                       (sorted(case.relevant),))
+    rows = tool_rows(quality.context(case.user), "kb-search", "SELECT id FROM kb_articles WHERE id = ANY(%s)",
+                     (sorted(case.relevant),))
     assert {r[0] for r in rows} == case.relevant
 
 

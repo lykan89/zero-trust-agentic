@@ -38,7 +38,6 @@ from services.auth.models import SecurityContext
 from services.db import Scope, scoped_connection
 from services.gateway.client import ToolCallFailed, approved_grant, call_tool
 from services.mcp_servers.kb_search import HYBRID_SQL  # noqa: F401  (re-exported for services/kb/explain.py)
-from services.mcp_servers.tickets import COMMENTS_SQL, TICKET_SQL  # noqa: F401
 
 def _schema(args: type[tool_args.ToolArgs]) -> type[tool_args.ToolArgs]:
     """The tool's argument schema (services/tool_args.py) plus the injected runtime, which LangChain passes
@@ -91,7 +90,8 @@ def add_comment(scope: Scope, ticket_id: str, body: str) -> dict:
     the ticket is theirs to see and that the author is them (seed/008_ticket_comments.sql). Returns the
     comment, or raises LookupError."""
     with scoped_connection(scope) as conn:
-        if not conn.execute(TICKET_SQL, (scope.tenant, ticket_id)).fetchall():
+        if not conn.execute("SELECT id FROM tickets WHERE tenant = %s AND id = %s",   # the API may not read its text
+                            (scope.tenant, ticket_id)).fetchall():
             raise LookupError("Ticket not found.")
         row = conn.execute("INSERT INTO ticket_comments (tenant, ticket_id, author, body) VALUES (%s, %s, %s, %s) "
                            "RETURNING id, created_at", (scope.tenant, ticket_id, scope.user, body)).fetchone()

@@ -11,8 +11,16 @@ test-first loop for security inside every iteration ("prove the attack, then add
 | Iterative and incremental | **Yes, the main model.** The system grew in nine increments (iteration 0 to 8), each one a working, tested app that is safer than the one before. |
 | Spiral (risk-driven) | **Yes, how each iteration was chosen.** Every iteration starts from the riskiest open fault (tenant isolation first, then tool policy, then injected text, then runaway runs, then secrets, supply chain, code execution, agent-to-agent). |
 | Test-driven development | **Yes, inside each iteration, for security.** An attack test is written first and fails (marked `xfail(strict=True)`); the control makes it pass; with the control switched off it must fail again. |
-| Scrum or another agile framework | Partly. Work is time-boxed by the build guide's weeks and the backlog lives in CHECKLIST.md, but there are no sprints, roles or ceremonies: one developer, one reviewer (the assistant). |
-| DevSecOps | Yes, since the cloud phase began (2026-12-20): CI with pinned actions, secret and vulnerability scans, an SBOM and signed images. Detections are still to come (CHECKLIST.md, "Finish"). |
+| Scrum or another agile framework | Partly. Work is time-boxed by the build guide's weeks and the backlog lives in CHECKLIST.md, but there are no sprints, roles or ceremonies: this is one engineer's project (see "Who did what"). |
+| DevSecOps | Yes, since the cloud phase began (2026-12-20): CI with pinned actions, secret and vulnerability scans, an SBOM and signed images. Alarms come from Microsoft Sentinel (docs/alerts.md). |
+
+## Who did what
+
+- **Architecture, threat model, security decisions and their trade-offs:** lykan
+- **AI coding tools:** used to speed up the implementation, the tests and the documentation
+
+No code is taken on trust, however it was written: security fixes come with a test that attacks them, and every pull request
+passes the automated checks before it is merged.
 
 ## The loop inside one iteration
 

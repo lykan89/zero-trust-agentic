@@ -18,6 +18,7 @@ from services.a2a import researcher
 from services.approval_grants import args_digest
 from services.auth import agent_tokens, tokens, tool_tokens
 from services.gateway import client as gateway_client
+from services.kb.index import index_articles
 from tests.helpers import USER_FOR, act_as, security_context
 
 
@@ -292,8 +293,12 @@ def test_the_proven_rules_and_the_older_ones_show_the_same_rows(vault, rows_ever
     # articles or tickets without any error.
     for login, table in READERS:
         key = "id" if table != "kb_article_chunks" else "article_id"
-        with db.scoped_connection(security_context(who[2], who[0], who[1])) as conn:
-            expected = sorted(r[0] for r in conn.execute(f"SELECT DISTINCT {key} FROM {table}"))
+        with psycopg.connect(config.DATABASE_URL) as conn, conn.transaction(force_rollback=True):
+            # The older rules are the API's login's, which may not read these tables any more (B-312): lent for the test
+            conn.execute("GRANT SELECT ON kb_articles, kb_article_chunks, tickets, ticket_comments TO zta_app")
+            with act_as(conn, "zta_app"):
+                _say(conn, who, "")
+                expected = sorted(r[0] for r in conn.execute(f"SELECT DISTINCT {key} FROM {table}"))
         with psycopg.connect(secrets.database_url(login), autocommit=True) as conn:
             assert sorted(_read(conn, table, who, _proof(login, who), key)) == expected
 
@@ -469,3 +474,51 @@ def test_the_researcher_does_its_work_with_its_own_login(as_process, monkeypatch
     as_process("api")
     row = audit.tail(TOM, 1)[0]
     assert row["event"] == "a2a.task" and row["detail"]["token"] == claims["jti"] and audit.verify(TOM)["ok"]
+
+
+# ----------------------------------------------------------------- the API's own login reads no article, no ticket text
+# B-312: it names its company itself, so whoever took over the API could read both companies' salary sheets. It never
+# needed them: with Vault on, articles and tickets are read by the tool servers, each with its own login.
+
+@pytest.mark.parametrize("who", [FOODCART, QUICKCART])
+@pytest.mark.parametrize("sql", [
+    "SELECT body FROM kb_articles", "SELECT title FROM kb_articles", "SELECT count(*) FROM kb_articles",
+    "SELECT embedding FROM kb_article_chunks", "SELECT body FROM tickets", "SELECT * FROM tickets",
+    "SELECT body FROM ticket_comments", "SELECT author FROM ticket_comments"])
+def test_the_apis_login_reads_no_article_and_no_ticket_text(vault, sql, who):
+    db.migrate()
+    with psycopg.connect(secrets.database_url("runtime")) as conn, conn.transaction():
+        _say(conn, who, "")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            conn.execute(sql)
+
+
+def test_the_indexer_gives_the_apis_login_nothing_back(vault):
+    # It runs seed/015 again, which grants the article pieces to the API's login.
+    index_articles()
+    with psycopg.connect(config.DATABASE_URL) as conn:
+        for table in ("kb_articles", "kb_article_chunks"):
+            may = conn.execute("SELECT has_table_privilege('zta_app', %s, 'SELECT')", (table,)).fetchone()[0]
+            assert not may, table
+
+
+def test_the_apis_login_still_lists_tickets_and_adds_comments(vault):
+    db.migrate()
+    with psycopg.connect(secrets.database_url("runtime")) as conn, conn.transaction(force_rollback=True):
+        _say(conn, FOODCART, "")
+        listed = conn.execute("SELECT id, title, status FROM tickets WHERE tenant = 'foodcart'").fetchall()
+        assert "FC-4521" in {r[0] for r in listed}
+        assert conn.execute("INSERT INTO ticket_comments (tenant, ticket_id, author, body) VALUES "
+                            "('foodcart', 'FC-4521', 'tom', 'hello') RETURNING id, created_at").fetchone()[0]
+
+
+def test_without_vault_the_shared_login_keeps_the_rights_that_the_tool_servers_need(monkeypatch):
+    # Then kb-search and tickets have no login of their own (fault F10, only on a developer's computer).
+    # Every migration grants them again first (seed/005, 008, 015), so the rights follow the setting.
+    monkeypatch.setattr(config, "VAULT_ADDR", "")
+    tables = ("kb_articles", "kb_article_chunks", "tickets", "ticket_comments")
+    with psycopg.connect(config.DATABASE_URL) as conn, conn.transaction(force_rollback=True):
+        conn.execute(f"GRANT SELECT ON {', '.join(tables)} TO zta_app")
+        db.limit_the_apis_login(conn)
+        for table in tables:
+            assert conn.execute("SELECT has_table_privilege('zta_app', %s, 'SELECT')", (table,)).fetchone()[0], table

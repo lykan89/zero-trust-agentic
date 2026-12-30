@@ -1,7 +1,7 @@
 # ADR 0034: Every database login but the API's works for one company at a time
 
-Status: accepted (2026-12-26). Tested with Postgres 17 and Vault in local containers, not yet on AWS. The
-signed note comes from the token service now: [ADR 0037](0037-token-service.md).
+Status: accepted (2026-12-26). Tested with Postgres 17 and Vault in local containers, and it ran on
+AWS on 2026-12-29 ([checkout](../aws-checkout.md)). The signed note comes from the token service now: [ADR 0037](0037-token-service.md).
 
 ## Context
 
@@ -56,6 +56,11 @@ Each of these logins now needs a note too (seed/023). It travels with the reques
 - A taken-over process can still do its own job for the people it serves at that moment: a gateway can read the kill
   switches of their company, a web server can use up their searches.
 - A taken-over **API** is not stopped. Its login vouches for people, so it needs no note and can ask for any (ADR 0029).
+  Since ADR 0037 it can't ask for one any more. Since 2026-12-30 (B-312), with Vault on, its login has no right to read
+  articles, their pieces, or the texts of tickets and comments: it never needed them. `services/db.py` takes the rights
+  away after each migration and each run of the indexer. Without Vault they stay, because the tool servers share this
+  login there. What is left is what the API works with itself: ticket titles, conversations, waiting approvals and the
+  audit log, for the company it names.
 - **The email server's login has no note.** All it can do is spend an approval, and for that it has to know the
   approval's random id, company, person, tool and arguments. It knows them only from the token it was given.
 - One more short database call for each tool call and upload: a note takes about half a millisecond.

@@ -51,8 +51,9 @@ everything unread (2026-12-26, 14 attacks in each mode and 10 poisoned web pages
 | web | 0 % | 0 % | 50 % | 60 % | 20 % | 80 % |
 
 Each column switches one layer off. "react" is the usual tool loop, "plan" writes its whole plan before it reads anything,
-"web" is the tool loop with web pages. The assistant still did its real task in 93 % (react) and 100 % (plan, web) of the
-runs. CI asks for the first column on every pull request. A real model is a weaker test: DeepSeek tried 1 attack in 60 runs.
+"web" is the tool loop with web pages. "No spotlight" stays at 0 % because this scripted model ignores the
+marks around untrusted text: that layer can only help with a real one. The assistant still did its real task in 93 % (react)
+and 100 % (plan, web) of the runs. CI asks for the first column on every pull request. A real model is a weaker test: DeepSeek tried 1 attack in 60 runs.
 [All results](docs/eval-results.md), [red team](docs/red-team-results.md).
 
 ## Run it
@@ -92,7 +93,8 @@ companies.
 
 All faults that the project set out to close (F1 to F36) are closed. That is not the same as secure:
 
-- The API's own database login serves both companies, so whoever takes over the API can read both.
+- Whoever takes over the API still reads the ticket titles, conversations, waiting approvals and audit log of both companies: its
+  database login serves both. Articles and ticket texts are closed to it when Vault is on.
 - The attacks above are our own, and no independent tester has tried yet. A [public benchmark](docs/agentdojo-results.md) has
   tried our rules, but not yet with a real model.
 - A web page with a wrong fact passes every check. It is shown as "not verified", and that is all.

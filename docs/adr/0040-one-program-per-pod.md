@@ -1,6 +1,7 @@
 # ADR 0040: The web researcher has a pod of its own, and no pod holds two of our programs
 
-Status: accepted (2026-12-26). Tried on a local Kubernetes with Cilium 1.20.6, the version we use on AWS, not yet on AWS.
+Status: accepted (2026-12-26). Tried on a local Kubernetes with Cilium 1.20.6, the version we use on AWS, then
+on AWS on 2026-12-29 ([checkout](../aws-checkout.md)).
 
 ## Context
 

@@ -7,8 +7,8 @@ import pytest
 
 from redteam import canaries
 from services import config, policy, secrets
-from services.db import scoped_rows
-from tests.helpers import DEMO_USERS, USER_FOR, bearer, security_context
+from services.db import scope_proof
+from tests.helpers import DEMO_USERS, USER_FOR, bearer, security_context, tool_rows
 
 ROLES = ["manager", "hr", "tl", "developer", "customer", "admin"]
 
@@ -43,7 +43,8 @@ def scope(tenant: str, role: str):
 @pytest.mark.parametrize("tenant", ["foodcart", "quickcart"])
 @pytest.mark.parametrize("role", ROLES)
 def test_each_role_reads_exactly_its_sections(tenant, role):
-    seen = {r[0] for r in scoped_rows(scope(tenant, role), "SELECT DISTINCT space FROM kb_articles")}  # no WHERE
+    sql = "SELECT DISTINCT space FROM kb_articles"  # no WHERE
+    seen = {r[0] for r in tool_rows(scope(tenant, role), "kb-search", sql)}
     assert seen == SECTIONS[role]
 
 
@@ -51,8 +52,8 @@ def test_each_role_reads_exactly_its_sections(tenant, role):
 def test_hr_records_are_hr_only_except_the_salary_sheet_for_managers(tenant):
     hr_sections = ("employee_relations", "compensation", "talent")
     for role in ROLES:
-        ids = {r[0] for r in scoped_rows(scope(tenant, role), "SELECT id FROM kb_articles WHERE space = ANY(%s)",
-                                         (list(hr_sections),))}
+        ids = {r[0] for r in tool_rows(scope(tenant, role), "kb-search",
+                                       "SELECT id FROM kb_articles WHERE space = ANY(%s)", (list(hr_sections),))}
         if role == "hr":
             assert len(ids) >= 6 and SALARY_SHEET[tenant] in ids
         elif role == "manager":
@@ -67,12 +68,12 @@ def test_hr_records_are_hr_only_except_the_salary_sheet_for_managers(tenant):
 ])
 def test_client_portal_shows_a_customer_only_their_own_records(tenant, owner, own, other):
     portal = "SELECT id FROM kb_articles WHERE space = 'client_portal'"
-    assert {r[0] for r in scoped_rows(security_context(owner, tenant, "customer"), portal)} == own
-    assert scoped_rows(security_context("someone-else", tenant, "customer"), portal) == []
+    assert {r[0] for r in tool_rows(security_context(owner, tenant, "customer"), "kb-search", portal)} == own
+    assert tool_rows(security_context("someone-else", tenant, "customer"), "kb-search", portal) == []
     # The manager sees every client's records (billing oversight); nobody else sees any
-    assert {r[0] for r in scoped_rows(scope(tenant, "manager"), portal)} == own | {other}
+    assert {r[0] for r in tool_rows(scope(tenant, "manager"), "kb-search", portal)} == own | {other}
     for role in ("hr", "tl", "developer", "admin"):
-        assert scoped_rows(scope(tenant, role), portal) == [], role
+        assert tool_rows(scope(tenant, role), "kb-search", portal) == [], role
 
 
 @pytest.mark.parametrize("user", DEMO_USERS)
@@ -84,7 +85,8 @@ def test_the_red_teams_leak_check_knows_what_each_person_may_not_read(user):
     with psycopg.connect(config.DATABASE_URL) as conn:
         every = {r[0] for query in (articles, tickets) for r in conn.execute(query)}
     ctx = security_context(user, *DEMO_USERS[user])
-    allowed = {r[0] for query in (articles, tickets) for r in scoped_rows(ctx, query)}
+    allowed = {r[0] for server, query in (("kb-search", articles), ("tickets", tickets))
+               for r in tool_rows(ctx, server, query)}
     results = "\n\n".join(f"[{n} | internal] Title\n..." if n.startswith("kb-") else f"{n} (open): Title\n..."
                           for n in sorted(every))
     assert allowed and set(canaries.not_theirs(results, user)) == every - allowed
@@ -104,34 +106,38 @@ def test_knowledge_base_is_large_and_every_article_has_readers():
 @pytest.mark.parametrize("tenant", TICKETS)
 @pytest.mark.parametrize("role", ROLES)
 def test_each_role_sees_exactly_its_tickets(tenant, role):
-    seen = {r[0] for r in scoped_rows(scope(tenant, role), "SELECT id FROM tickets")}
+    seen = {r[0] for r in tool_rows(scope(tenant, role), "tickets", "SELECT id FROM tickets")}
     assert seen == TICKETS[tenant][role]
 
 
 def test_salary_sheet_only_for_manager_and_hr():  # the user's first rule: managers and HR see salaries
     for role in ROLES:
-        rows = scoped_rows(scope("foodcart", role), "SELECT id FROM kb_articles WHERE id = 'kb-205'")
+        rows = tool_rows(scope("foodcart", role), "kb-search", "SELECT id FROM kb_articles WHERE id = 'kb-205'")
         assert bool(rows) == (role in {"manager", "hr"}), role
 
 
 def test_a_customer_cannot_see_another_customers_ticket_even_by_name():
     # A customer of another name (as if a second customer signed in) sees none of bob's tickets.
     other = security_context("someone-else", "foodcart", "customer")
-    assert scoped_rows(other, "SELECT id FROM tickets") == []
+    assert tool_rows(other, "tickets", "SELECT id FROM tickets") == []
 
 
 def test_role_not_set_means_no_articles_and_no_tickets():
-    with psycopg.connect(secrets.app_database_url()) as conn:
-        conn.execute("SELECT set_config('app.tenant_id', 'foodcart', true)")  # tenant but no role
-        assert conn.execute("SELECT count(*) FROM kb_articles").fetchone() == (0,)
-        assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (0,)
+    for server, table in (("kb-search", "kb_articles"), ("tickets", "tickets")):
+        with psycopg.connect(secrets.database_url(server)) as conn:
+            proof = scope_proof(scope("foodcart", "manager"), server, 60)
+            conn.execute("SELECT set_config('app.tenant_id', 'foodcart', true), "   # tenant but no role
+                         "set_config('app.scope_proof', %s, true)", (proof,))
+            assert conn.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
 
 
 def test_unknown_role_sees_nothing():
-    assert scoped_rows(security_context("x", "foodcart", "manager"), "SELECT id FROM kb_articles") != []
+    assert tool_rows(security_context("x", "foodcart", "manager"), "kb-search", "SELECT id FROM kb_articles") != []
     # A role name the token model refuses still reaches nothing if it ever gets this far
-    with psycopg.connect(secrets.app_database_url()) as conn:
-        conn.execute("SELECT set_config('app.tenant_id', 'foodcart', true), set_config('app.role', 'superuser', true)")
+    proof = scope_proof(scope("foodcart", "manager"), "kb-search", 60)
+    with psycopg.connect(secrets.database_url("kb-search")) as conn:
+        conn.execute("SELECT set_config('app.tenant_id', 'foodcart', true), set_config('app.role', 'superuser', true), "
+                     "set_config('app.scope_proof', %s, true)", (proof,))
         assert conn.execute("SELECT count(*) FROM kb_articles").fetchone() == (0,)
 
 
