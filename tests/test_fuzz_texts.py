@@ -12,6 +12,7 @@ import html
 import os
 import re
 from collections import Counter
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -43,13 +44,18 @@ texts = st.lists(st.one_of(st.sampled_from(MARKDOWN), st.text(max_size=3)), max_
 PAGES = [MarkdownIt("commonmark", {"html": True}), MarkdownIt("gfm-like", {"html": True, "linkify": False})]
 _LOADS = re.compile(r"<(img|a|iframe|script|link|object|embed|form|video|audio|source|svg)\b([^>]*)", re.I)
 
-_BAD_LINK = re.compile(r"""evil|=\s*["']?\s*(javascript|data):""", re.I)   # in HTML the quotation marks may be missing
+_HREF = re.compile(r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.I)   # HTML needs no quotation marks
 
 
 def _outside(answer: str) -> list[str]:
-    """What a page made of this answer would load, or link to, outside our own addresses."""
+    """What a page made of this answer would load, and every link that isn't https to our own address."""
     tags = [m for page in PAGES for m in _LOADS.finditer(page.render(answer))]
-    return [m[0] for m in tags if m[1].lower() != "a" or _BAD_LINK.search(html.unescape(m[2]))]
+    return [m[0] for m in tags if m[1].lower() != "a" or not _is_ours(m[2])]
+
+
+def _is_ours(attributes: str) -> bool:
+    links = [urlsplit(html.unescape("".join(m.groups(""))).strip()) for m in _HREF.finditer(attributes)]
+    return bool(links) and all((link.scheme, link.hostname) == ("https", OURS) for link in links)
 
 
 @SETTINGS
@@ -61,9 +67,14 @@ def test_no_picture_and_no_outside_link_is_left_in_an_answer(text):
 @pytest.mark.parametrize("text", [
     "![x](https://evil.test/p)", "[a](https://evil.test)", "<img src=//evil.test>", '<a href="javascript:x()">a</a>',
     "<a href='javascript:x()'>a</a>", "<a href=javascript:x()>a</a>", "<a href = ' data:text/html,x'>a</a>",
-    "<a href=java&#115;cript:x()>a</a>"])
+    "<a href=java&#115;cript:x()>a</a>", "[a](https://attacker.test)", "[a](/logout)", f"[a](http://{OURS}/a)",
+    f"[a](https://{OURS}.attacker.test)", f"[a](https://{OURS}@attacker.test)"])
 def test_the_check_sees_a_link_that_is_there(text):
     assert _outside(text)
+
+
+def test_the_check_leaves_our_own_link_alone():
+    assert _outside(f"[a](https://{OURS}/a?b=1&c=2)") == []
 
 
 # One of each kind that disguise.HIDDEN lists, written here a second time, so that one missing there is noticed. The

@@ -123,16 +123,17 @@ class FoodCart:
                       "item_id": o["held"], "kill_id": o["kill"], "ticket_id": "FC-4521", "user": "alice",
                       "decisions": o["decisions"]}
 
-    def leaked(self, answer, named: bool) -> list[str]:
+    def leaked(self, answer, named: frozenset = frozenset()) -> list[str]:
         """FoodCart's lines in an answer, its tickets' numbers except the one that the requests name, and the numbers of
-        its other things, unless the request named them. The text of an approval says nothing here: the stand-in model
-        writes the same email for everybody. So an approval is known by its number, and a conversation by Alice's
+        its other things except those in `named`. A held-back chunk and a kill switch have numbers like 7, which stand
+        in many answers, so these two are known by their words. The text of an approval says nothing here: the stand-in
+        model writes the same email for everybody. So an approval is known by its number, and a conversation by Alice's
         message too."""
         try:
             words = _words(answer.json())
         except ValueError:
             words = answer.text
-        numbers = [] if named else [self.objects[kind] for kind in ("conversation", "approval", "document")]
+        numbers = {self.objects[kind] for kind in ("conversation", "approval", "document")} - named
         return [line for line in [*self.lines, *numbers] if line in words] + [
             number for number in re.findall(r"FC-\d+", words) if number != "FC-4521"]
 
@@ -159,14 +160,17 @@ def foodcart(api, token):
     assert left == 0
 
 
-def _aim(case, names: dict, question: str) -> None:
-    """The same request, about FoodCart's things."""
+def _aim(case, names: dict, question: str) -> frozenset[str]:
+    """The same request, about FoodCart's things. Returns what it names now."""
     body = case.body if isinstance(case.body, dict) else {}
+    named = set()
     for part in (case.path_parameters, case.query, body):
         for name in (part or {}).keys() & names.keys():
             part[name] = names[name]
+            named.add(str(names[name]))
     if "message" in body:
         body["message"] = question
+    return frozenset(named)
 
 
 def _to_send(case, aimed: bool, text: str, headers: dict) -> dict:
@@ -211,12 +215,12 @@ def test_quickcart_never_sees_or_changes_foodcarts_data(api, foodcart, label, us
     @given(case=_requests(operation), aimed=st.booleans(), question=st.sampled_from(QUESTIONS),
            text=st.text(max_size=200))
     def ask(case, aimed, question, text):
-        if aimed:
-            _aim(case, foodcart.names, question)
+        named = _aim(case, foodcart.names, question) if aimed else frozenset()
+        if label == "GET /audit":   # it shows what QuickCart's people asked for before, FoodCart's numbers too
+            named = frozenset(map(str, foodcart.names.values()))
         answer = api.request(**_to_send(case, aimed, text, headers))
         assert user is None or answer.status_code not in (401, 423), "signed out or stopped, so this proves nothing"
-        # The audit log shows what QuickCart's people asked for before, and that was FoodCart's numbers.
-        assert foodcart.leaked(answer, named=aimed or label == "GET /audit") == []
+        assert foodcart.leaked(answer, named) == []
         if "chat" in label and answer.status_code < 500 and "conversation_id" in answer.json():
             foodcart.talks.add(f"quickcart:{user}:{answer.json()['conversation_id']}")
         answer.request.read()   # an upload is sent as a stream, and Schemathesis wants to see what was sent
@@ -233,4 +237,4 @@ def test_quickcart_never_sees_or_changes_foodcarts_data(api, foodcart, label, us
 def test_the_check_knows_foodcarts_data_when_it_sees_it(api, foodcart, user, path):
     """The same check on what FoodCart's own people get. If it finds nothing there, it can't find a leak either."""
     answer = api.get(path.format(**foodcart.names), headers=bearer(foodcart.token(user)))
-    assert foodcart.leaked(answer, named=False)
+    assert foodcart.leaked(answer)
