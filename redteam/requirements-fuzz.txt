@@ -1,0 +1,7 @@
+# The two fuzzers for tests/attacks/test_fuzz_api.py and tests/test_fuzz_texts.py (docs/code-scanning.md, part 6). Their
+# own environment (.venv-fuzz), with the app's packages next to them, because they call the app's code directly:
+#   python -m venv .venv-fuzz
+#   .venv-fuzz\Scripts\python -m pip install -r redteam/requirements-fuzz.txt
+-r ../requirements.txt
+hypothesis==6.179.0
+schemathesis==4.36.5

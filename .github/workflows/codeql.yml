@@ -1,0 +1,48 @@
+# CodeQL (docs/code-scanning.md, part 5): follows a value through the code, from where it comes in to where it does
+# harm, also across functions and files. It reads the code and runs none of it. Findings: the repository's Security tab,
+# "Code scanning", and as a comment on the line of the pull request that brings one.
+# The setup is here, not behind the button "Default setup" in the settings: GitHub takes one or the other.
+name: codeql
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 3"   # Wednesdays, UTC: new queries find old mistakes
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write   # to hand in the findings
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c   # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # The tests break rules on purpose: they attack the app, and tests/semgrep/ is wrong code by design.
+          config: |
+            queries:
+              - uses: security-extended
+            paths-ignore:
+              - tests
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c   # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

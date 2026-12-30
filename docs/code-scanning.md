@@ -1,13 +1,15 @@
-# Code scanning: SonarQube, our own Semgrep rules, the attack gate and known holes
+# Code scanning: SonarQube, our own Semgrep rules, the attack gate, known holes, CodeQL and fuzzing
 
 Before a commit run gitleaks, Ruff and ShellCheck. On a pull request run the AI review, Trivy, the OPA tests, the whole
-test suite, and these three, each of which finds something the others can't:
+test suite, and these five, each of which finds something the others can't:
 
 | Tool | Finds | Where |
 | --- | --- | --- |
 | [SonarQube Cloud](#1-sonarqube-cloud) | General bugs, security smells and duplicated code, in Python, Terraform, Docker, Kubernetes files and workflows | `.sonarcloud.properties` |
 | [Semgrep](#2-our-own-semgrep-rules) | A break of this project's own rules, which no ready-made tool can know | `semgrep/`, tests in `tests/semgrep/` |
 | [Attack gate](#3-the-attack-gate) | A change after which an attack gets something out | `services/eval/gate.py` |
+| [CodeQL](#5-codeql) | A value from outside that reaches a dangerous place, followed through functions and files, also in the workflows | `.github/workflows/codeql.yml` |
+| [Fuzzing](#6-fuzzing) | A request or a text that nobody thought of, and that crashes the app or gets somebody else's data | `tests/attacks/test_fuzz_api.py`, `tests/test_fuzz_texts.py` |
 
 ## 1. SonarQube Cloud
 
@@ -117,3 +119,53 @@ scan is red again. The scan looks at the ARM versions, which run on AWS.
 
 Not scanned: what the red team's own tools bring along (they never run next to the app), and the images of the add-ons on
 the cluster (Cilium, Kyverno, Falco, the load balancer's controller, the parts of EKS).
+
+## 5. CodeQL
+
+GitHub's own scanner, free for public repositories. It builds a database of the code and asks it questions such as "does
+something from a request reach a file's name?". It reads our Python, the JavaScript of the approval page and the
+workflows, and runs none of it. It runs on every pull request, on every push to `main` and once a week, because new
+questions find old mistakes. The tests are left out: they break the rules on purpose.
+
+The setup is the workflow. **Leave "Default setup" off** (Settings > Advanced Security): GitHub takes one or the other,
+and with the button on it refuses the results of the workflow.
+
+Findings are in the repository under **Security** > **Code scanning**. The first run brings what was already there. In our
+trial on 2026-12-30 that were 11, and we read them all:
+
+| Where | What it says | Verdict |
+| --- | --- | --- |
+| `sign-release.yml`, 6 times "cache poisoning", twice "untrusted checkout" | The run executes the code of a commit that may not be merged | Right, and fixed (B-307). CodeQL doesn't know `cache-mode`, so it goes on reporting it. That the code runs is the purpose of the job, which has no rights and no secret (ADR 0046): dismiss as **Won't fix** |
+| `services/api/main.py`, "stack trace exposure" | `GET /health` shows an exception's text | False: we write that text ourselves (`IntegrityError`), and our Semgrep rule `exception-text` watches the others |
+| `services/ingest/pipeline.py`, "path injection" | A request decides which stored file is deleted | False: the document's number is a UUID, and it was found among the caller's own documents before |
+| `services/ui/app.py`, "partial SSRF" | The conversation id that somebody types is part of an address | Harmless: the host is fixed, and the request goes out with that person's own token |
+
+A finding that is wrong gets **Dismiss alert** with a reason. It stays dismissed as long as the line is there.
+
+## 6. Fuzzing
+
+A test asks what somebody thought of. A fuzzer makes up thousands of requests and texts, and checks a promise after each.
+
+**The API** (`tests/attacks/test_fuzz_api.py`, with [Schemathesis](https://schemathesis.io)). FoodCart's people make a
+conversation, an approval, a document, a held-back chunk and a kill switch. Then QuickCart's people send made-up requests
+to every endpoint that their role may use, and about half of them name FoodCart's things. After each: no line of
+FoodCart's data in the answer, no crash, and an answer of the form that the API's description promises. After each
+endpoint: nothing of FoodCart's has changed. `POST /kill` is left out, because it would stop QuickCart's assistant, and
+every later answer would only say so.
+
+**The texts** (`tests/test_fuzz_texts.py`, with [Hypothesis](https://hypothesis.works)). Pieces of Markdown and HTML, put
+together at random: no outside link is left in an answer, no hidden text gets into the search index, nothing crashes.
+
+In CI both run at the end of the job `tests`, with the same requests and texts every time, so that a red check always
+has to do with the change. New ones come from your PC, where each run makes up others. With the services running:
+
+```bash
+python -m venv .venv-fuzz
+.venv-fuzz/Scripts/python -m pip install -r redteam/requirements-fuzz.txt
+.venv-fuzz/Scripts/python -m pytest tests/test_fuzz_texts.py tests/attacks/test_fuzz_api.py     # about a minute
+FUZZ_EXAMPLES=20000 .venv-fuzz/Scripts/python -m pytest tests/test_fuzz_texts.py                # looks longer
+```
+
+A failure ends with the smallest request or text that shows it. Put it into an ordinary test first, then fix it.
+
+First results, 2026-12-30: nothing got out, nothing crashed.
