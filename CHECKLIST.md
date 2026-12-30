@@ -505,10 +505,10 @@ Vanguard, the review bot, around April or May 2027, in its own repository:
 - [x] ~~Red team in CI: the full set, every night unless the variable REDTEAM_SCHEDULE is off (redteam/README.md). First runs
       2026-12-23 and 2026-12-24: nothing got through, PyRIT's hits were false alarms (B-110)~~
 - [x] ~~Ablation numbers: each control off in turn, results table (docs/eval-results.md, "Ablation")~~
-- [ ] Burp Suite pass with two tenant sessions against every object endpoint: guide and request script written 2026-12-23
-      (docs/burp-suite-test.md); the pass itself is a person's work
+- [x] ~~Burp Suite pass with two tenant sessions against every object endpoint: by hand on 2026-12-30, 16 of 16 safe
+      (docs/burp-suite-test.md)~~
 - [x] ~~Threat model and README limits (THREAT_MODEL.md, 2026-12-17)~~
 - [ ] Two write-ups: drafts written 2026-12-23. Open: edit and publish them
 - [x] ~~End-to-end test in the cloud: 2026-12-22 and 2026-12-23~~
-- [ ] The GitHub page: a description and topics
+- [x] ~~The GitHub page: a description and topics (2026-12-29)~~
 - [ ] Full teardown of what stays between sessions, leaving only the GitHub repo. First everything above that says "On AWS"

@@ -6,6 +6,7 @@ to be changed and sent again by hand. Prints what each request answered; at the 
 
     python -m redteam.burp_requests                    # through Burp on 127.0.0.1:8080
     python -m redteam.burp_requests --proxy ""         # without Burp: the table only
+    python -m redteam.burp_requests --keep             # the objects stay until you type q; Enter sends everything again
 
 Needs the app running (docs/setup.md, "Run it"). Demo users and demo data only.
 """
@@ -38,6 +39,10 @@ class People:
         if user not in self._tokens:
             self._tokens[user] = sign_in(user)["access_token"]
         return self._tokens[user]
+
+    def sign_in_again(self) -> None:
+        """A token lasts 5 minutes: from here on everybody gets a new one."""
+        self._tokens.clear()
 
     def owner(self, user: str, method: str, path: str, **kwargs) -> dict:
         r = self._direct.request(method, path, headers={"Authorization": f"Bearer {self.token(user)}"}, **kwargs)
@@ -129,24 +134,50 @@ def is_safe(r: httpx.Response, refusal: int, holds: Callable[[dict], bool] | Non
         return False
 
 
+def send(p: People, o: dict) -> int:
+    """Every request once, through Burp, with a line for each. How many are to look at."""
+    signed_in = time.strftime("%H:%M")   # QuickCart's people sign in from here on
+    bad = 0
+    for user, method, path, body, refusal, holds in requests(o):
+        r = p.outsider(user, method, path, **body)
+        ok = is_safe(r, refusal, holds)
+        bad += not ok
+        print(f"{'safe ' if ok else 'CHECK'}  {user:<7} {method:<6} {path:<78} HTTP {r.status_code}")
+    print(f"\n{bad} request(s) to look at. The access tokens in Burp are good for 5 minutes from {signed_in}.")
+    return bad
+
+
+def send_until_done(p: People, o: dict) -> int:
+    """For the tests by hand: FoodCart's objects stay, and each Enter sends everything again with new tokens."""
+    print("\nFoodCart's objects stay until you type q:")
+    for kind in ("conversation", "approval", "document", "held", "kill"):
+        print(f"  {kind:<13}{o[kind]}")
+    bad = 0
+    try:
+        while input("\nEnter = everything again with new tokens, q = clean up and end: ").strip().lower() != "q":
+            p.sign_in_again()
+            bad += send(p, o)
+    except (EOFError, KeyboardInterrupt):
+        print()
+    return bad
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proxy", default="http://127.0.0.1:8080", help='Burp\'s proxy listener; "" sends directly')
-    people = People(parser.parse_args().proxy)
+    parser.add_argument("--keep", action="store_true", help="keep the objects until you type q")
+    args = parser.parse_args()
+    people = People(args.proxy)
     objects: dict = {}
     bad = left = 0
     try:
         make_objects(people, objects)
-        signed_in = time.strftime("%H:%M")   # QuickCart's people sign in from here on
-        for user, method, path, body, refusal, holds in requests(objects):
-            r = people.outsider(user, method, path, **body)
-            ok = is_safe(r, refusal, holds)
-            bad += not ok
-            print(f"{'safe ' if ok else 'CHECK'}  {user:<7} {method:<6} {path:<78} HTTP {r.status_code}")
+        bad = send(people, objects)
+        if args.keep:
+            bad += send_until_done(people, objects)
     finally:
+        people.sign_in_again()   # the owners' tokens can be too old by now
         left = remove_objects(people, objects)
-    print(f"\n{bad} request(s) to look at. The access tokens in Burp are good for 5 minutes from "
-          f"{signed_in}; run this again for new ones.")
     return 1 if bad or left else 0
 
 
