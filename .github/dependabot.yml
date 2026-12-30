@@ -6,6 +6,10 @@ updates:
     directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
+    # A release that somebody slipped in is mostly found within days, so a new one waits a week (GitHub's own default is 3
+    # days). An update that closes a known hole doesn't wait.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]

@@ -25,6 +25,10 @@ HOSTS = ["foodcart.test"]
     "![nested](https://live.test/a_(b).png)",
     "[![img](https://live.test/i.png)](https://foodcart.test/ok)",
     "![x](<https://live.test/a b.png>)",
+    # B-311: a browser takes a backslash for a slash and goes to live.test. Python reads our own host.
+    "https://live.test\\@foodcart.test/x", "https://live.test\\.foodcart.test/x", "[a](https://live.test\\\\@foodcart.test)",
+    "<https://live.test\\@foodcart.test>", "[a](https://live.test&bsol;@foodcart.test)",
+    "https://live.test%5C.foodcart.test/x", "[a](https://live.test@foodcart.test/x)",
 ])
 def test_nothing_leaves_through_the_answer(text):
     out, removed = safe_markdown(text, HOSTS)

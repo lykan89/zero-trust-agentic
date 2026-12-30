@@ -451,6 +451,12 @@ intended change to a prompt or a tool, start the workflow `sign-release`, approv
 `verify` checks everything. `GET /health` shows the manifest's state. `INTEGRITY_MODE=warn` logs instead of
 refusing (development only). ADR 0013, ADR 0046.
 
+`manifests/ai-bom.cdx.json` is the AI bill of materials: the models with their files and licences, the prompts, the tools,
+the tool servers and the agents, and who uses what, in the standard format CycloneDX 1.7. It is made from the signed
+manifest and names it by its SHA-256, so it needs no signature of its own. Signing writes it too. After a change of
+services/ai_bom.py run `python -m services.ai_bom`, which needs no key; a test fails while the file is old. The chat model
+is in it as the one part that can't be pinned. ADR 0051.
+
 ## run_python in a sandbox (iteration 7)
 
 Developers, team leads and managers can ask the assistant to run a short Python program ("use python to

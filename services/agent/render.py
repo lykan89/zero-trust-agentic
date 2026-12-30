@@ -51,9 +51,14 @@ def _host(url: str) -> str:
         return ""
 
 
+# https, then a plain host name, then its end. A browser reads https://other.test\@ours.test as other.test and Python as
+# ours.test, so an address with anything else in that place is not ours (B-311; policy/zta.rego has the same rule).
+_PLAIN = re.compile(r"https://[a-z0-9.-]+(?::[0-9]+)?(?:[/?#]|$)", re.I)
+
+
 def _allowed(url: str, hosts: list[str]) -> bool:
     url = url.strip()
-    if not url.lower().startswith("https://"):
+    if not _PLAIN.match(url):
         return False
     host = _host(url)
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)

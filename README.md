@@ -111,7 +111,10 @@ The full lists: [THREAT_MODEL.md](THREAT_MODEL.md) and [CHECKLIST.md](CHECKLIST.
 | [Kill switch](docs/kill-switch.md), [alarms](docs/alerts.md), [logging](docs/logging-standard.md) | When something goes wrong, and what may be written down |
 | [Burp Suite test](docs/burp-suite-test.md), [code scanning](docs/code-scanning.md), [red team](redteam/README.md) | How it is tested |
 | [Knowledge base access](docs/knowledge-base-access.md), [search tuning](docs/kb-similarity-tuning.md) | Who reads which section, and how the search was measured |
+| [AI bill of materials](manifests/ai-bom.cdx.json) | Every model, prompt, tool and agent of this release, in a standard format ([why](docs/adr/0051-an-ai-bill-of-materials.md)) |
 | [AWS](infra/README.md) | The deployment in Terraform, its scripts and costs |
+
+Found a hole? [SECURITY.md](SECURITY.md) says how to report it.
 
 ## License
 

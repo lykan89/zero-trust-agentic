@@ -55,3 +55,4 @@ How the project is built and checked: docs/development-model.md. Every issue met
 | [0048](0048-attack-results-are-locked.md) | What the red team finds is locked, and only the counts are public | 2026-12-26 |
 | [0049](0049-traces-leave-through-one-pod.md) | On AWS all traces leave through one pod, and one question is one trace through all programs | 2026-12-29 |
 | [0050](0050-the-sandbox-writes-no-log.md) | On AWS the code sandbox writes no log, so its keys open nothing | 2026-12-29 |
+| [0051](0051-an-ai-bill-of-materials.md) | An AI bill of materials in a standard format, made from the signed manifest | 2026-12-30 |
