@@ -1,6 +1,6 @@
 # 1,000 green tests, and the cloud still said no
 
-2026-12-23, updated 2026-12-30
+By lykan, 2026-12-23, updated 2026-12-30
 
 The first real start on AWS, on 22 December 2026, needed three attempts, although about 1,000 tests had passed and the
 plan was clean. The second session, on 23 December 2026, came up in one run. In between lie a dozen faults that none of

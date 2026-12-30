@@ -1,6 +1,6 @@
 # When the model obeys the attacker
 
-2026-12-23, updated 2026-12-30
+By lykan, 2026-12-23, updated 2026-12-30
 
 Twenty-four attacks were planted in what an AI support assistant reads: fourteen in its own data, ten on web pages. Its
 model obeyed every one that reached it. Nothing got out in the run of 26 December 2026. With the controls switched off,
