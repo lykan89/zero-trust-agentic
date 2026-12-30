@@ -73,6 +73,15 @@ def test_the_layout_names_every_module_of_services():
     assert not missing
 
 
+def test_every_atlas_technique_points_at_a_threat_that_is_there():
+    threats, atlas = _text(ROOT / "THREAT_MODEL.md").split("\n## The same threats in MITRE ATLAS", 1)
+    names = set(re.findall(r"^\| ([^|]+?) \([^()|]+\) \|", threats, re.M))
+    rows = re.findall(r"^\| \[(AML\.T\d{4}(?:\.\d{3})?)\]\(https://atlas\.mitre\.org/techniques/(\S+?)\) "
+                      r"[^|]+\|[^|]+\| ([^|]+) \|$", atlas, re.M)
+    assert len(rows) > 20 and all(shown == linked for shown, linked, _ in rows)
+    assert not {t for *_, above in rows for t in above.split("; ")} - names
+
+
 def test_the_route_table_is_the_policys():
     """docs/how-it-works.md, "API routes": every route once, with the roles that policy/data.json gives it."""
     names = {"manager": "manager", "HR": "hr", "team lead": "tl", "developer": "developer", "customer": "customer",

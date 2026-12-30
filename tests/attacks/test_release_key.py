@@ -90,6 +90,9 @@ def test_a_whole_release_signed_by_kms_checks_out(unsigned, manifests):
     _release(Ed25519PrivateKey.generate(), unsigned, manifests)
     assert integrity.verify_all() == []
     assert unsigned["manifest"] == integrity.manifest()
+    # Signing writes the AI bill of materials too (ADR 0051).
+    bom = json.loads((manifests / "ai-bom.cdx.json").read_text(encoding="utf-8"))
+    assert bom["metadata"]["component"]["version"] == integrity.sha256(integrity.MANIFEST.read_bytes())[:12]
 
 
 def test_the_key_on_the_pc_signs_the_same_way(manifests, monkeypatch, tmp_path):
@@ -352,7 +355,8 @@ def test_the_workflow_signs_a_commit(tmp_path, manifests):
     assert len(run.calls.read_text().splitlines()) == 1 + len(cards.AGENTS)
     signed = tmp_path / "finish" / "signing" / "signed"
     assert {str(p.relative_to(signed)) for p in signed.rglob("*") if p.is_file()} == {
-        "release.json", "release.json.sig", "release-signing.pub", *(f"agent-cards/{n}.json" for n in cards.AGENTS)}
+        "release.json", "release.json.sig", "release-signing.pub", "ai-bom.cdx.json",
+        *(f"agent-cards/{n}.json" for n in cards.AGENTS)}
     shutil.copytree(signed, manifests, dirs_exist_ok=True)       # what the person does with the download
     assert integrity.verify_all() == [] and integrity.key_id(key.public_key()) == integrity.status()["key_id"]
     assert "a" * 40 in (tmp_path / "summary.md").read_text()

@@ -157,6 +157,9 @@ Each claim was checked against the code at `d8b6390`. These hold up:
       2026-12-29)~~
 - [x] ~~CodeQL on every pull request, no cache for the signing run (B-307), and fuzzing of the API and of the functions that
       clean texts (docs/code-scanning.md, parts 5 and 6, 2026-12-30)~~
+- [x] ~~An AI bill of materials (CycloneDX, ADR 0051), the MITRE ATLAS numbers in the threat model, SECURITY.md, a week's wait for
+      new versions of GitHub actions, and no backslash in a link's host (B-311) (2026-12-30)~~
+- [ ] Switch on private vulnerability reporting, which SECURITY.md points to (Settings > Advanced Security)
 - [ ] CodeQL's first findings read and dismissed under Security > Code scanning (docs/code-scanning.md, part 5)
 - [x] ~~A script that walks through the running app as the demo people would (docs/aws-checkout.md)~~
 - [x] ~~On AWS: store the write token, start with `-var=enable_logfire=true`, ask one question and find its trace in

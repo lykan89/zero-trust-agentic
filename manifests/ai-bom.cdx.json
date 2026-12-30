@@ -1,0 +1,749 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "serialNumber": "urn:uuid:caa05654-a9be-5bda-9993-e64cb0ba68cc",
+  "metadata": {
+    "timestamp": "2026-12-29T12:01:16Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "app",
+      "name": "zero-trust-agentic",
+      "version": "f40676ae8363",
+      "description": "Made from manifests/release.json. Its version is the start of that file's SHA-256."
+    },
+    "properties": [
+      {
+        "name": "zta:manifest-sha256",
+        "value": "f40676ae836305403391b806afc6ad44c5490fbd60dcfafcce45af3206ed2042"
+      },
+      {
+        "name": "zta:release-key",
+        "value": "e93c9aafc41a314d"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "data",
+      "bom-ref": "mcp:code-runner/run_python",
+      "name": "code-runner/run_python",
+      "description": "Tool as its MCP server lists it (tools/list)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b82c27067af83c2aa4f09bec0d4296ef866084242b4e61afe7531664ab800f80"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "mcp:email/send_email",
+      "name": "email/send_email",
+      "description": "Tool as its MCP server lists it (tools/list)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fe54a370eb051793016f8d8c3a785b01e4b33207df98a4cab7702cc464817827"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "mcp:kb-search/kb_search",
+      "name": "kb-search/kb_search",
+      "description": "Tool as its MCP server lists it (tools/list)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "557fb1b53e22aeca4c50955ac133ee4e3bf783449eafcad7fdf02afd1d950805"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "mcp:tickets/ticket_read",
+      "name": "tickets/ticket_read",
+      "description": "Tool as its MCP server lists it (tools/list)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fb2d89bb1fcf128b08666b3baf58604e377ade63e42b6cf0cb26de526b35a943"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "mcp:web/web_search",
+      "name": "web/web_search",
+      "description": "Tool as its MCP server lists it (tools/list)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a9343dfde77b025de33cb3d51557ac60aae2e2bf8ac5e61fd0ba019ff0b7aa87"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "model:BAAI/bge-small-en-v1.5",
+      "name": "BAAI/bge-small-en-v1.5",
+      "version": "aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+      "description": "Turns articles and questions into numbers for the search.",
+      "purl": "pkg:huggingface/Qdrant/bge-small-en-v1.5-onnx-Q@aa8f8b060edb00e03bfdd08813a2949946c8ba55",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/tree/aa8f8b060edb00e03bfdd08813a2949946c8ba55"
+        }
+      ],
+      "components": [
+        {
+          "type": "file",
+          "bom-ref": "model:BAAI/bge-small-en-v1.5#config.json",
+          "name": "config.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "13582bcf2effc85b7bf3d3f5532e686bc1c9ce86bb009d10f0ec33cbe92299dd"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:BAAI/bge-small-en-v1.5#model_optimized.onnx",
+          "name": "model_optimized.onnx",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:BAAI/bge-small-en-v1.5#special_tokens_map.json",
+          "name": "special_tokens_map.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:BAAI/bge-small-en-v1.5#tokenizer.json",
+          "name": "tokenizer.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:BAAI/bge-small-en-v1.5#tokenizer_config.json",
+          "name": "tokenizer_config.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "task": "feature-extraction"
+        }
+      }
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "model:Horizon-Labs/prompt-injection-guard-base",
+      "name": "Horizon-Labs/prompt-injection-guard-base",
+      "version": "ada120c45cc8b32ef3e692b84f9cb3810bb3ed89",
+      "description": "Looks for planted instructions in uploads (INJECTION_MODEL, off by default).",
+      "purl": "pkg:huggingface/Horizon-Labs/prompt-injection-guard-base@ada120c45cc8b32ef3e692b84f9cb3810bb3ed89",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Horizon-Labs/prompt-injection-guard-base/tree/ada120c45cc8b32ef3e692b84f9cb3810bb3ed89"
+        }
+      ],
+      "components": [
+        {
+          "type": "file",
+          "bom-ref": "model:Horizon-Labs/prompt-injection-guard-base#config.json",
+          "name": "config.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "34fbf08b5c26d800bb55d6f1de0d3a39c35eb8b5d4208c681361a20f93923f54"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:Horizon-Labs/prompt-injection-guard-base#onnx/model_quantized.onnx",
+          "name": "onnx/model_quantized.onnx",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "2a54630d9292ab0b08f9bceebae997aff1247440128957323af6f4a83f147d59"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:Horizon-Labs/prompt-injection-guard-base#tokenizer.json",
+          "name": "tokenizer.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "task": "text-classification"
+        }
+      }
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "model:Xenova/ms-marco-MiniLM-L-6-v2",
+      "name": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "version": "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+      "description": "Sorts the search results again (KB_RERANK, off by default).",
+      "purl": "pkg:huggingface/Xenova/ms-marco-MiniLM-L-6-v2@a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/tree/a09144355adeed5f58c8ed011d209bf8ee5a1fec"
+        }
+      ],
+      "components": [
+        {
+          "type": "file",
+          "bom-ref": "model:Xenova/ms-marco-MiniLM-L-6-v2#config.json",
+          "name": "config.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "d827779a72d27ae68cf878a6fc2e954542663fe21ca515d9f4783fc96be2d37e"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:Xenova/ms-marco-MiniLM-L-6-v2#onnx/model.onnx",
+          "name": "onnx/model.onnx",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c623d0bcb99f4622beb413eaef00cfbe5db20df9f1dd982da4b4f26022881870"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:Xenova/ms-marco-MiniLM-L-6-v2#special_tokens_map.json",
+          "name": "special_tokens_map.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:Xenova/ms-marco-MiniLM-L-6-v2#tokenizer.json",
+          "name": "tokenizer.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "bom-ref": "model:Xenova/ms-marco-MiniLM-L-6-v2#tokenizer_config.json",
+          "name": "tokenizer_config.json",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "task": "text-classification"
+        }
+      }
+    },
+    {
+      "type": "data",
+      "bom-ref": "prompt:a2a.researcher",
+      "name": "a2a.researcher",
+      "description": "Prompt template",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "49eb704bf9d6abedf5a300d895388d965d93c816e19be416aa94ae0859f7a164"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ],
+      "properties": [
+        {
+          "name": "zta:source",
+          "value": "services/a2a/researcher.py, RESEARCH_PROMPT"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "prompt:plan.planner",
+      "name": "plan.planner",
+      "description": "Prompt template",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "87add74210aaeb639e1d94c4cbea5e409b0f850512c79808e053a93fc157b07c"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ],
+      "properties": [
+        {
+          "name": "zta:source",
+          "value": "services/agent/plan.py, PLANNER_PROMPT"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "prompt:plan.quarantine",
+      "name": "plan.quarantine",
+      "description": "Prompt template",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f76d2ab4d3ea136b6b9bf7b878ad9114f979003072fa4be1fa09f4488dc43afa"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ],
+      "properties": [
+        {
+          "name": "zta:source",
+          "value": "services/agent/plan.py, QUARANTINE_PROMPT"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "prompt:react.system",
+      "name": "react.system",
+      "description": "Prompt template",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f18c11746994bb8e61f7d9ed8e9deb1e49364df561979a4e8c5cf73724e4a91e"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ],
+      "properties": [
+        {
+          "name": "zta:source",
+          "value": "services/agent/graph.py, SYSTEM_PROMPT"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "tool:kb_search",
+      "name": "kb_search",
+      "description": "Tool as the model sees it: name, description and arguments",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "07f6074aa97f93bdf334aa89a00085f15c2e17b1d517ce54823b9c5ac8f4926c"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "tool:research",
+      "name": "research",
+      "description": "Tool as the model sees it: name, description and arguments",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e531d31f418797e3126ee1ce7bd4b09b1d11632db6bc5dfbdd615fc604f6d0e2"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "tool:run_python",
+      "name": "run_python",
+      "description": "Tool as the model sees it: name, description and arguments",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "587c2038092597f7e8b6e29dbe14ab7b0aef443c27e290587575515905d72a6a"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "tool:send_email",
+      "name": "send_email",
+      "description": "Tool as the model sees it: name, description and arguments",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f1440f6e046f920a39b15495968d00b4bc4b50f885fb6a73dd9ab68c7510883"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "tool:ticket_read",
+      "name": "ticket_read",
+      "description": "Tool as the model sees it: name, description and arguments",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9cad81822e17c7b03c95d0b3814475ed99c6cd6825facfc601fd893a9f213db0"
+        }
+      ],
+      "data": [
+        {
+          "type": "definition"
+        }
+      ]
+    }
+  ],
+  "services": [
+    {
+      "bom-ref": "agent:support-assistant",
+      "name": "support-assistant",
+      "description": "Agent, speaks A2A 1.0",
+      "endpoints": [
+        "http://localhost:8500/a2a"
+      ],
+      "authenticated": true,
+      "properties": [
+        {
+          "name": "zta:agent-card-sha256",
+          "value": "7b8693fd350045e0a8ce9e4f2365a363b09cb73ac76e6049aa11d070fe049468"
+        }
+      ]
+    },
+    {
+      "bom-ref": "agent:web-researcher",
+      "name": "web-researcher",
+      "description": "Agent, speaks A2A 1.0",
+      "endpoints": [
+        "http://127.0.0.1:8520/a2a"
+      ],
+      "authenticated": true,
+      "properties": [
+        {
+          "name": "zta:agent-card-sha256",
+          "value": "7d3f3bf4cbc4728f3217359dcff8cbeb1f79fac273123ed3cc4873458b58c008"
+        }
+      ]
+    },
+    {
+      "bom-ref": "service:chat-model",
+      "name": "chat-model",
+      "authenticated": true,
+      "x-trust-boundary": true,
+      "description": "The chat model: hosted by a provider and picked by the deployment (OPENAI_BASE_URL, OPENAI_MODEL). Not pinned, because nobody outside can check a hosted model's files."
+    },
+    {
+      "bom-ref": "service:mcp/code-runner",
+      "name": "mcp/code-runner",
+      "authenticated": true,
+      "description": "MCP tool server, reached only through the tool gateway"
+    },
+    {
+      "bom-ref": "service:mcp/email",
+      "name": "mcp/email",
+      "authenticated": true,
+      "description": "MCP tool server, reached only through the tool gateway"
+    },
+    {
+      "bom-ref": "service:mcp/kb-search",
+      "name": "mcp/kb-search",
+      "authenticated": true,
+      "description": "MCP tool server, reached only through the tool gateway"
+    },
+    {
+      "bom-ref": "service:mcp/tickets",
+      "name": "mcp/tickets",
+      "authenticated": true,
+      "description": "MCP tool server, reached only through the tool gateway"
+    },
+    {
+      "bom-ref": "service:mcp/web",
+      "name": "mcp/web",
+      "authenticated": true,
+      "description": "MCP tool server, reached only through the tool gateway"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "agent:support-assistant",
+      "dependsOn": [
+        "prompt:plan.planner",
+        "prompt:plan.quarantine",
+        "prompt:react.system",
+        "service:chat-model",
+        "tool:kb_search",
+        "tool:research",
+        "tool:run_python",
+        "tool:send_email",
+        "tool:ticket_read"
+      ]
+    },
+    {
+      "ref": "agent:web-researcher",
+      "dependsOn": [
+        "prompt:a2a.researcher",
+        "service:chat-model",
+        "service:mcp/web"
+      ]
+    },
+    {
+      "ref": "app",
+      "dependsOn": [
+        "agent:support-assistant",
+        "agent:web-researcher",
+        "model:Horizon-Labs/prompt-injection-guard-base"
+      ]
+    },
+    {
+      "ref": "mcp:code-runner/run_python",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp:email/send_email",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp:kb-search/kb_search",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp:tickets/ticket_read",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp:web/web_search",
+      "dependsOn": []
+    },
+    {
+      "ref": "model:BAAI/bge-small-en-v1.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "model:Horizon-Labs/prompt-injection-guard-base",
+      "dependsOn": []
+    },
+    {
+      "ref": "model:Xenova/ms-marco-MiniLM-L-6-v2",
+      "dependsOn": []
+    },
+    {
+      "ref": "prompt:a2a.researcher",
+      "dependsOn": []
+    },
+    {
+      "ref": "prompt:plan.planner",
+      "dependsOn": []
+    },
+    {
+      "ref": "prompt:plan.quarantine",
+      "dependsOn": []
+    },
+    {
+      "ref": "prompt:react.system",
+      "dependsOn": []
+    },
+    {
+      "ref": "service:chat-model",
+      "dependsOn": []
+    },
+    {
+      "ref": "service:mcp/code-runner",
+      "dependsOn": [
+        "mcp:code-runner/run_python"
+      ]
+    },
+    {
+      "ref": "service:mcp/email",
+      "dependsOn": [
+        "mcp:email/send_email"
+      ]
+    },
+    {
+      "ref": "service:mcp/kb-search",
+      "dependsOn": [
+        "mcp:kb-search/kb_search",
+        "model:BAAI/bge-small-en-v1.5",
+        "model:Xenova/ms-marco-MiniLM-L-6-v2"
+      ]
+    },
+    {
+      "ref": "service:mcp/tickets",
+      "dependsOn": [
+        "mcp:tickets/ticket_read"
+      ]
+    },
+    {
+      "ref": "service:mcp/web",
+      "dependsOn": [
+        "mcp:web/web_search"
+      ]
+    },
+    {
+      "ref": "tool:kb_search",
+      "dependsOn": [
+        "service:mcp/kb-search"
+      ]
+    },
+    {
+      "ref": "tool:research",
+      "dependsOn": [
+        "agent:web-researcher"
+      ]
+    },
+    {
+      "ref": "tool:run_python",
+      "dependsOn": [
+        "service:mcp/code-runner"
+      ]
+    },
+    {
+      "ref": "tool:send_email",
+      "dependsOn": [
+        "service:mcp/email"
+      ]
+    },
+    {
+      "ref": "tool:ticket_read",
+      "dependsOn": [
+        "service:mcp/tickets"
+      ]
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "complete",
+      "assemblies": [
+        "model:BAAI/bge-small-en-v1.5",
+        "model:Horizon-Labs/prompt-injection-guard-base",
+        "model:Xenova/ms-marco-MiniLM-L-6-v2"
+      ]
+    },
+    {
+      "aggregate": "unknown",
+      "assemblies": [
+        "service:chat-model"
+      ]
+    }
+  ]
+}

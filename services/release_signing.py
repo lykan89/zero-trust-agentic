@@ -29,7 +29,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from services import config, integrity
+from services import ai_bom, config, integrity
 from services.a2a import cards
 
 MAX_MESSAGE = 4096   # AWS KMS signs at most this many bytes with Ed25519
@@ -84,7 +84,8 @@ def messages(release: Any, kid: str) -> dict[str, bytes]:
 
 
 def finish(release: Any, signatures: dict[str, str], key: Ed25519PublicKey) -> dict[str, bytes]:
-    """The signed files, {name under manifests/: content}, when every signature is the key's."""
+    """The signed files and the AI bill of materials, {name under manifests/: content}, when every signature is the
+    key's."""
     kid = integrity.key_id(key)
     manifest, found = _checked(release)
     for name, message in messages(release, kid).items():
@@ -103,6 +104,7 @@ def finish(release: Any, signatures: dict[str, str], key: Ed25519PublicKey) -> d
     for name, card in found.items():
         signed = cards.with_signature(card, kid, base64.b64decode(signatures[_card_file(name)]))
         files[_card_file(name)] = (json.dumps(signed, indent=2, sort_keys=True) + "\n").encode()
+    files[ai_bom.FILE] = ai_bom.as_file(ai_bom.build(manifest, sig))   # not signed: anybody can make it again
     return files
 
 

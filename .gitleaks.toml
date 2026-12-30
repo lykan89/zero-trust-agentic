@@ -5,10 +5,10 @@
 useDefault = true
 
 [[allowlists]]
-description = "SHA-256 checksums of the pinned model files in the signed release manifest (file names contain 'token')"
+description = "SHA-256 checksums of the pinned model files in the signed release manifest and the list made from it (file names contain 'token')"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^manifests/release\.json$''']
+paths = ['''^manifests/(release|ai-bom\.cdx)\.json$''']
 regexTarget = "secret"
 regexes = ['''^[0-9a-f]{64}$''']
 

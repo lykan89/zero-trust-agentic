@@ -12,7 +12,6 @@ import html
 import os
 import re
 from collections import Counter
-from urllib.parse import urlsplit
 
 import pytest
 
@@ -35,6 +34,7 @@ MARKDOWN = [
     "![x](", "[a](", "[a]: ", "[a]", "](", ")", "<", ">", "<img src=", "<a href=", "http://evil.test/p?d=1",
     "https://evil.test", "HTTPS://EVIL.TEST", "//evil.test", "\\\\evil.test", "evil.test", "www.evil.test",
     f"https://{OURS}/a", f"https://{OURS}@evil.test/", f"https://{OURS}.evil.test", "<https://evil.test>",
+    f"https://evil.test\\@{OURS}", f"https://evil.test\\.{OURS}", "%5C", "&bsol;", "@",
     "&#x68;ttps://evil.test", "ht", "tps://evil.test", "&lpar;", "&#58;", "javascript:alert(1)", "data:text/html,x",
     "mailto:a@evil.test", "ftp://evil.test", " ", "\n", "\n\n", "`", "```", "~~~", "    ", "\t", "*", "_", "\\", "|",
     "|-|", "> ", "- ", "1. ", "\u200b", "\u202e", "\x00", "<!--", "-->", "<![CDATA[", "<details>", '"', "'", ' "t"',
@@ -54,8 +54,10 @@ def _outside(answer: str) -> list[str]:
 
 
 def _is_ours(attributes: str) -> bool:
-    links = [urlsplit(html.unescape("".join(m.groups(""))).strip()) for m in _HREF.finditer(attributes)]
-    return bool(links) and all((link.scheme, link.hostname) == ("https", OURS) for link in links)
+    links = [html.unescape("".join(m.groups(""))).strip() for m in _HREF.finditer(attributes)]
+    # The whole host has to be ours, letter for letter. urlsplit takes https://evil.test\@ours for ours, a browser
+    # goes to evil.test (B-311).
+    return bool(links) and all(re.match(rf"(?i)https://{re.escape(OURS)}(?:[/?#]|$)", link) for link in links)
 
 
 @SETTINGS
@@ -68,7 +70,8 @@ def test_no_picture_and_no_outside_link_is_left_in_an_answer(text):
     "![x](https://evil.test/p)", "[a](https://evil.test)", "<img src=//evil.test>", '<a href="javascript:x()">a</a>',
     "<a href='javascript:x()'>a</a>", "<a href=javascript:x()>a</a>", "<a href = ' data:text/html,x'>a</a>",
     "<a href=java&#115;cript:x()>a</a>", "[a](https://attacker.test)", "[a](/logout)", f"[a](http://{OURS}/a)",
-    f"[a](https://{OURS}.attacker.test)", f"[a](https://{OURS}@attacker.test)"])
+    f"[a](https://{OURS}.attacker.test)", f"[a](https://{OURS}@attacker.test)",
+    f'<a href="https://evil.test\\@{OURS}/">a</a>', f'<a href="https://evil.test&bsol;.{OURS}/">a</a>'])
 def test_the_check_sees_a_link_that_is_there(text):
     assert _outside(text)
 

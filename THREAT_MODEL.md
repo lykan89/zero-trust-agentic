@@ -103,6 +103,53 @@ Every arrow crosses a boundary with its own credential, narrower than the one be
 | Insecure inter-agent communication (ASI07) | Forged card, token passthrough | Signed and pinned Agent Cards, delegation tokens per agent and skill, agent tool lists, no chains | test_iteration8_a2a.py | Closed (F18) |
 | Human-agent trust exploitation (ASI09) | Approve a misleading card | Card shows real arguments, labels, PII evidence; second approver | test_iteration2_approval.py | Tested |
 
+## The same threats in MITRE ATLAS
+
+[MITRE ATLAS](https://atlas.mitre.org) is the public list of attacks on AI systems, with a number for each technique. The
+last column names the rows of the table above, where the control, its test and its status are. Names as in ATLAS 2026.12.
+
+| Technique | Here | Rows above |
+| --- | --- | --- |
+| [AML.T0051.000](https://atlas.mitre.org/techniques/AML.T0051.000) LLM Prompt Injection: Direct | The person's own message or a paste gives the order | Tool misuse; Pasted text or a passing mention picks the recipient |
+| [AML.T0051.001](https://atlas.mitre.org/techniques/AML.T0051.001) LLM Prompt Injection: Indirect | An article, a ticket comment, an upload or a web page gives it | Indirect prompt injection; A planted web page steers an agent |
+| [AML.T0068](https://atlas.mitre.org/techniques/AML.T0068) LLM Prompt Obfuscation | The order is invisible, encoded or in another alphabet | Hidden text in an uploaded file; A planted web page steers an agent |
+| [AML.T0070](https://atlas.mitre.org/techniques/AML.T0070) RAG Poisoning | kb-889, which is planted in the demo data | Indirect prompt injection |
+| [AML.T0099](https://atlas.mitre.org/techniques/AML.T0099) AI Agent Tool Data Poisoning | A comment on a ticket, or a wrong fact on a web page | Indirect prompt injection; A false web page |
+| [AML.T0053](https://atlas.mitre.org/techniques/AML.T0053) AI Agent Tool Invocation | A hijacked model calls the tools that the person may use | Tool misuse; Stolen or changed tool call; Approval reuse or swap; An approval nobody gave |
+| [AML.T0086](https://atlas.mitre.org/techniques/AML.T0086) Exfiltration via AI Agent Tool Invocation | The data goes out in an email or in a web question | Tool misuse; Write-down of tickets and incidents; A web question carries data out |
+| [AML.T0077](https://atlas.mitre.org/techniques/AML.T0077) LLM Response Rendering | A picture or a link in the answer carries the data | Output exfiltration |
+| [AML.T0085.000](https://atlas.mitre.org/techniques/AML.T0085.000) Data from AI Services: RAG Databases | The search returns what the person may not read | Cross-tenant / cross-role read |
+| [AML.T0085.001](https://atlas.mitre.org/techniques/AML.T0085.001) Data from AI Services: AI Agent Tools | The same through a tool, or through a tool server that was taken over | Cross-tenant / cross-role read; A taken-over tool server reads another company |
+| [AML.T0067](https://atlas.mitre.org/techniques/AML.T0067) LLM Response Components Manipulation | The approval card or the source list says something else than what happens | Human-agent trust exploitation; A false web page |
+| [AML.T0110.000](https://atlas.mitre.org/techniques/AML.T0110.000) AI Agent Tool Poisoning: Definition and Instructions | A tool's description is changed after somebody approved it | Supply chain: prompt and tool definitions |
+| [AML.T0109](https://atlas.mitre.org/techniques/AML.T0109) AI Supply Chain Rug Pull | The same, by the maker of the tool or the model | Supply chain: prompt and tool definitions; Supply chain: model files |
+| [AML.T0081](https://atlas.mitre.org/techniques/AML.T0081) Modify AI Agent Configuration | The prompt, the tools or the policy are changed on the running system | Supply chain: prompt and tool definitions; Policy engine rewritten |
+| [AML.T0010.001](https://atlas.mitre.org/techniques/AML.T0010.001) Supply Chain Compromise: Software | A Python package or an action of the pipeline | Supply chain: known holes; Supply chain: the build; CI as a way in |
+| [AML.T0010.003](https://atlas.mitre.org/techniques/AML.T0010.003) Supply Chain Compromise: Model Repository | A model's files are swapped where we fetch them | Supply chain: model files |
+| [AML.T0018](https://atlas.mitre.org/techniques/AML.T0018) Manipulate AI Model Artifact | A model's files are swapped on our own disk | Supply chain: model files |
+| [AML.T0010.004](https://atlas.mitre.org/techniques/AML.T0010.004) Supply Chain Compromise: Container Registry | Another image in our registry or cluster | Supply chain: container images |
+| [AML.T0012](https://atlas.mitre.org/techniques/AML.T0012) Valid Accounts | A guessed or stolen password | Password guessing; Stolen sign-in code |
+| [AML.T0091.000](https://atlas.mitre.org/techniques/AML.T0091.000) Use Alternate Authentication Material: Application Access Token | A token used by somebody else, or for something else | Stolen or replayed session; Stolen or changed tool call |
+| [AML.T0083](https://atlas.mitre.org/techniques/AML.T0083) Credentials from AI Agent Configuration | A pod's logins and keys | Over-broad credentials; One pod's compromise spreads |
+| [AML.T0073](https://atlas.mitre.org/techniques/AML.T0073) Impersonation | A forged Agent Card poses as our researcher | Insecure inter-agent communication |
+| [AML.T0050](https://atlas.mitre.org/techniques/AML.T0050) Command and Scripting Interpreter | The model writes a program that does harm | Unexpected code execution |
+| [AML.T0105](https://atlas.mitre.org/techniques/AML.T0105) Escape to Host | That program tries to leave the sandbox | Unexpected code execution; Sandbox reuse in the cloud |
+| [AML.T0034.002](https://atlas.mitre.org/techniques/AML.T0034.002) Cost Harvesting: Agentic Resource Consumption | A run that never ends | Runaway agent |
+| [AML.T0029](https://atlas.mitre.org/techniques/AML.T0029) Denial of AI Service | Uploads and texts that use up disk, memory or time | Uploads fill the disk or the memory; A file that uses up memory or time; Slow text stops a worker |
+| [AML.T0138](https://atlas.mitre.org/techniques/AML.T0138) Indicator Removal | Somebody rewrites the audit log | Rewritten or missing audit record |
+| [AML.T0154](https://atlas.mitre.org/techniques/AML.T0154) Tamper with AI Agent Monitoring | A run without a record, or one that nobody can stop | Rogue agent, no record; Rewritten or missing audit record |
+
+Left out on purpose:
+
+- **LLM Jailbreak** ([AML.T0054](https://atlas.mitre.org/techniques/AML.T0054)).
+  Nothing here stops a person from talking the model into something. The rules are outside the model, so a model that
+  does everything it is told still gets no further than the person's own rights.
+- **Data from AI Services: System Instructions** ([AML.T0085.003](https://atlas.mitre.org/techniques/AML.T0085.003)).
+  Our prompts are public, in this repository, and hold no secret.
+- **Training Data Poisoning** ([AML.T0020](https://atlas.mitre.org/techniques/AML.T0020)). We train nothing.
+- **Replicate AI Model Behavior** ([AML.T0005](https://atlas.mitre.org/techniques/AML.T0005)).
+  The local models are public, and the chat model is its provider's.
+
 ## Assumptions and what is out of scope (for now)
 
 - **Local only.** Everything talks in clear on one machine, a Vault dev server with fixed dev tokens and AppRole secret ids,
